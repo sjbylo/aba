@@ -76,9 +76,21 @@ case "$_arch" in
 	aarch64) _mr= ;;
 	*) _mr=mirror-registry-${_arch}.tar.gz ;;
 esac
-for _blob in $_mr docker-reg-image.tgz omr-image.tgz; do
-	[ -n "$_blob" ] && [ -f "$ROOT/mirror/$_blob" ] && ln -s "$ROOT/mirror/$_blob" "$REPO/mirror/$_blob"
-done
+# Reuse a blob already on disk. The archives live under mirror/<vendor>/.
+# A file still at the old top-level path is linked into the new place so
+# this test does not download it again.
+_link_blob() {
+	local _dest="$1" _new="$2" _old="$3"
+	mkdir -p "$(dirname "$REPO/mirror/$_dest")"
+	if [ -f "$ROOT/mirror/$_new" ]; then
+		ln -s "$ROOT/mirror/$_new" "$REPO/mirror/$_dest"
+	elif [ -n "$_old" ] && [ -f "$ROOT/mirror/$_old" ]; then
+		ln -s "$ROOT/mirror/$_old" "$REPO/mirror/$_dest"
+	fi
+}
+_link_blob omr/omr-image.tgz omr/omr-image.tgz omr-image.tgz
+_link_blob docker/docker-reg-image.tgz docker/docker-reg-image.tgz docker-reg-image.tgz
+[ -n "$_mr" ] && _link_blob "quay/$_mr" "quay/$_mr" "$_mr"
 
 # Copy aba.conf and turn off the release payload and operators. If the
 # imageset guard ever regenerates, save then fails fast instead of mirroring

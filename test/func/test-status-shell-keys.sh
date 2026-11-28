@@ -36,6 +36,7 @@ expected_keys=(
 	cli_openshift_install
 	reg_installer_quay
 	reg_installer_docker
+	reg_installer_omr
 	saved_archives
 	mirror_installed
 	mirror_has_release

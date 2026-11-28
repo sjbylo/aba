@@ -49,9 +49,9 @@ Then restart the TUI." 0 0
 
 	local min_size=1000000
 	local has_quay="" has_docker="" has_omr=""
-	has_quay=$(find "$ABA_ROOT/mirror/" -maxdepth 1 -name "mirror-registry*.tar.gz" -size +${min_size}c 2>/dev/null | head -1)
-	has_docker=$(find "$ABA_ROOT/mirror/" -maxdepth 1 -name "docker-reg-image.tgz" -size +${min_size}c 2>/dev/null | head -1)
-	has_omr=$(find "$ABA_ROOT/mirror/" -maxdepth 1 -name "omr-image.tgz" -size +${min_size}c 2>/dev/null | head -1)
+	has_quay=$(find "$ABA_ROOT/mirror/quay" -maxdepth 1 -name "mirror-registry*.tar.gz" -size +${min_size}c 2>/dev/null | head -1)
+	has_docker=$(find "$ABA_ROOT/mirror/docker" -maxdepth 1 -name "docker-reg-image.tgz" -size +${min_size}c 2>/dev/null | head -1)
+	has_omr=$(find "$ABA_ROOT/mirror/omr" -maxdepth 1 -name "omr-image.tgz" -size +${min_size}c 2>/dev/null | head -1)
 	local _found=()
 	[[ -n "$has_quay" ]]   && _found+=("Quay")
 	[[ -n "$has_docker" ]] && _found+=("Docker")

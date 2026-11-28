@@ -12,9 +12,10 @@ reg_install_begin "$_OMR_VENDOR"
 
 aba_progress "DONE|reg_env"
 
-_OMR_IMAGE_FILE="omr-image.tgz"
-_OMR_BIN_DIR="omr"
+_OMR_BIN_DIR=$(aba_installer_dir omr)
+_OMR_IMAGE_FILE="$_OMR_BIN_DIR/omr-image.tgz"
 _OMR_BIN="$_OMR_BIN_DIR/mirror-registry"
+mkdir -p "$_OMR_BIN_DIR"
 
 ask "Install $_OMR_VENDOR registry on localhost ($(hostname -s)), accessible via $reg_hostport" || exit 1
 
@@ -57,7 +58,7 @@ else
 	# Install via mirror-registry, with WORKAROUND for OMR's 30s health-check
 	# timeout (start service / keep-data retry). See reg_omr_install_or_recover()
 	# and BACKLOG.md — remove when upstream timeout is fixed and re-tested.
-	if ! reg_omr_install_or_recover "./$_OMR_BIN" "$_OMR_IMAGE_FILE"; then
+	if ! reg_omr_install_or_recover "$_OMR_BIN" "$_OMR_IMAGE_FILE"; then
 		aba_abort \
 			"$_OMR_VENDOR install failed." \
 			"Check the output above for errors."

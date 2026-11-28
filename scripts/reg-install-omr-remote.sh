@@ -22,13 +22,13 @@ aba_progress "START|reg_download"
 
 aba_info "Installing $_OMR_VENDOR registry on remote host $reg_host ..."
 
-_image_file="omr-image.tgz"
-_bin_dir="omr"
+_bin_dir=$(aba_installer_dir omr)
+_image_file="$_bin_dir/omr-image.tgz"
 _bin="$_bin_dir/mirror-registry"
 
 if [ ! -f "$_image_file" ]; then
 	aba_info "Downloading $_OMR_VENDOR image ..."
-	make -s "$_image_file"
+	make -s download-omr-image
 fi
 
 # Ensure the install binary is extracted from the container image.

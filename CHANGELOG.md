@@ -2,11 +2,13 @@
 
 ### Changed
 
+- **Installer archives live in mirror/<vendor>** — Quay, Docker, and OMR downloads go to `mirror/quay`, `mirror/docker`, and `mirror/omr`. A command in a named mirror directory uses those same files. A light bundle of the directory named `mirror` includes them. The Quay download follows the redirect to the tarball. A file left at the top of `mirror/` is not used.
 - **A caller-owned ImageSet file skips catalog and version fetches** — `--imageset` copies the file into `mirror/data` and stamps `.created` older than it. The same skip applies when that file is already newer than `.created`.
 - **A standalone imageset-config.yaml is caller-owned** — a non-empty `mirror/data/imageset-config.yaml` with no `.created` beside it is kept by save, sync, bundle, and load. A file that is not newer than `.created` is still regenerated. Deleting `.created` no longer causes regeneration.
 
 ### Fixed
 
+- **An OMR reinstall writes a certificate for the new host** — When `ssl.cert` does not name that host, `ssl.cert`, `ssl.key`, and `rootCA.pem` are removed before install. The database and the admin password stay.
 - **The OpenShift Mirror Registry image pull logs in first** — `save` and a local `omr` install write the pull secret into the container auth files before `podman pull`. `registry.redhat.io` rejects the pull without that login.
 - **A bundle leaves a caller-owned ImageSet file locked** — `backup.sh` saves the file's timestamps, touches the copy that goes into the archive, then puts the timestamps back. An ABA-written file stays unlocked on the host that built the bundle.
 

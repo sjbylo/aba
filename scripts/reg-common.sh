@@ -46,6 +46,15 @@ reg_install_begin() {
 
 source scripts/include_all.sh
 
+# Installer archives live in <repo>/mirror/<vendor>/, including when this
+# command runs in a named mirror directory. cwd is that mirror directory.
+aba_installer_dir() {
+	local _vendor="${1:?}"
+	local _repo
+	_repo=$(cd .. && pwd)
+	printf '%s\n' "$_repo/mirror/$_vendor"
+}
+
 # Hidden backup path for regcreds — uses a dot-prefix so the glob
 # ~/.aba/mirror/*/state.sh won't match it and won't interfere with
 # the data-dir clash guard.
@@ -1048,6 +1057,21 @@ reg_docker_remove() {
 	fi
 }
 
+# OMR keeps ssl.cert on reinstall. A copied data dir still names the previous
+# host, and verify rejects the new one. No CA key is stored, so ABA cannot
+# mint a replacement. Remove the TLS files and let install write a chain for
+# this host. Same name: leave them. quay.db and the admin password stay.
+_reg_omr_drop_mismatched_certs() {
+	local _ssh="$1"
+	_reg_host_run "$_ssh" "
+		_cert='$reg_root/ssl.cert'
+		if [ -s \"\$_cert\" ] && ! openssl x509 -noout -ext subjectAltName -in \"\$_cert\" 2>/dev/null | grep -q 'DNS:${reg_host}\$'; then
+			echo '[ABA] Existing certificate does not match hostname ${reg_host} — removing it so install can write a new one ...'
+			rm -f \"\$_cert\" '$reg_root/ssl.key' '$reg_root/rootCA.pem'
+		fi
+	"
+}
+
 # --- reg_omr_install_or_recover -----------------------------------------------
 # Run mirror-registry install (fresh or reinstall-with-data), with a temporary
 # WORKAROUND for OMR's hardcoded 30s health-check timeout.
@@ -1081,6 +1105,7 @@ reg_omr_install_or_recover() {
 
 	# --- inner: one install attempt (fresh vs reinstall by admin-password) ---
 	_reg_omr_do_install() {
+		_reg_omr_drop_mismatched_certs "$ssh_cmd"
 		if [ -n "$ssh_cmd" ]; then
 			local _rbin="$remote_dir/mirror-registry"
 			local _rimg="$remote_dir/$(basename "$image_archive")"
@@ -1213,13 +1238,15 @@ reg_omr_install_or_recover() {
 # replaces a corrupt binary.
 # Used by: reg-install-omr.sh, reg-install-omr-remote.sh, reg_omr_remove().
 _omr_ensure_binary() {
-	local _bin_dir="omr"
+	local _bin_dir
+	_bin_dir=$(aba_installer_dir omr)
 	local _bin="$_bin_dir/mirror-registry"
-	local _image_file="omr-image.tgz"
+	local _image_file="$_bin_dir/omr-image.tgz"
+	mkdir -p "$_bin_dir"
 
 	# Already exists and healthy?
-	if [ -x "$_bin" ]; then
-		if ./"$_bin" version >/dev/null 2>&1; then
+		if [ -x "$_bin" ]; then
+		if "$_bin" version >/dev/null 2>&1; then
 			return 0
 		fi
 		aba_warn "Binary $_bin exists but appears corrupt — re-extracting"
@@ -1266,7 +1293,8 @@ reg_omr_remove() {
 	if [ -n "$ssh_cmd" ]; then
 		# Remote: ensure mirror-registry binary is on remote host
 		local _bin_dir="omr"
-		local _bin="$_bin_dir/mirror-registry"
+		local _bin
+		_bin="$(aba_installer_dir omr)/mirror-registry"
 
 		if ! $ssh_cmd "test -x '$reg_root/../$_bin_dir/mirror-registry' 2>/dev/null"; then
 			aba_info "mirror-registry binary not found on remote host, uploading ..."
@@ -1274,7 +1302,7 @@ reg_omr_remove() {
 			local _scp="scp -i $reg_ssh_key -F $ssh_conf_file"
 			local _target="$reg_ssh_user@$reg_host"
 			$ssh_cmd "mkdir -p '$reg_root/../$_bin_dir'" || true
-			$_scp "$_bin" "$_target:$reg_root/../$_bin_dir/" || \
+			$_scp "$_bin" "$_target:$reg_root/../$_bin_dir/mirror-registry" || \
 				aba_abort "Failed to copy mirror-registry binary to $reg_host"
 		fi
 
@@ -1287,14 +1315,15 @@ reg_omr_remove() {
 		fi
 	else
 		# Local
-		local _bin="omr/mirror-registry"
+		local _bin
+		_bin="$(aba_installer_dir omr)/mirror-registry"
 		_omr_ensure_binary
 
 		aba_info "Running: mirror-registry uninstall -data-dir $reg_root ..."
 		if [ "${REG_DELETE_DATA:-}" ]; then
-			./"$_bin" uninstall $_OMR_LOG_FLAG -data-dir "$reg_root" -auto-approve -purge || _uninst_rc=$?
+			"$_bin" uninstall $_OMR_LOG_FLAG -data-dir "$reg_root" -auto-approve -purge || _uninst_rc=$?
 		else
-			./"$_bin" uninstall $_OMR_LOG_FLAG -data-dir "$reg_root" -auto-approve || _uninst_rc=$?
+			"$_bin" uninstall $_OMR_LOG_FLAG -data-dir "$reg_root" -auto-approve || _uninst_rc=$?
 		fi
 	fi
 
@@ -1339,11 +1368,13 @@ reg_quay_remove() {
 		if ! $ssh_cmd "test -f '$_mirror_dir/mirror-registry' && test -f '$_mirror_dir/execution-environment.tar'"; then
 			aba_info "mirror-registry or supporting files not found on remote host, uploading ..."
 			local tarball=""
-			for f in mirror-registry-*.tar.gz; do
+			local _quay_dir
+			_quay_dir=$(aba_installer_dir quay)
+			for f in "$_quay_dir"/mirror-registry-*.tar.gz; do
 				[ -f "$f" ] && tarball="$f" && break
 			done
 			if [ -z "$tarball" ]; then
-				aba_abort "mirror-registry tarball not found in $(pwd). Run 'aba -d mirror uninstall' so the Makefile provides it."
+				aba_abort "mirror-registry tarball not found in $_quay_dir. Run 'aba -d mirror uninstall' so the Makefile provides it."
 			fi
 
 			local remote_tmp="/tmp/.aba-${reg_ssh_user}/reg-uninstall-$$"

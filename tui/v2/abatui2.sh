@@ -390,11 +390,12 @@ _validate_payload() {
 	[[ "$cli_ok" == "false" ]] && return 1
 
 	# 3. Registry install files: Quay (mirror-registry*.tar.gz) and/or Docker (docker-reg-image.tgz)
-	local has_quay has_docker
-	has_quay=$(find "$ABA_ROOT/mirror/" -maxdepth 1 -name "mirror-registry*.tar.gz" -size +${min_size}c 2>/dev/null | head -1)
-	has_docker=$(find "$ABA_ROOT/mirror/" -maxdepth 1 -name "docker-reg-image.tgz" -size +${min_size}c 2>/dev/null | head -1)
-	if [[ -z "$has_quay" && -z "$has_docker" ]]; then
-		tui_log "FAIL: No registry install files (mirror-registry*.tar.gz or docker-reg-image.tgz)"
+	local has_quay has_docker has_omr
+	has_quay=$(find "$ABA_ROOT/mirror/quay" -maxdepth 1 -name "mirror-registry*.tar.gz" -size +${min_size}c 2>/dev/null | head -1)
+	has_docker=$(find "$ABA_ROOT/mirror/docker" -maxdepth 1 -name "docker-reg-image.tgz" -size +${min_size}c 2>/dev/null | head -1)
+	has_omr=$(find "$ABA_ROOT/mirror/omr" -maxdepth 1 -name "omr-image.tgz" -size +${min_size}c 2>/dev/null | head -1)
+	if [[ -z "$has_quay" && -z "$has_docker" && -z "$has_omr" ]]; then
+		tui_log "FAIL: No registry install files (mirror/quay, mirror/docker, or mirror/omr)"
 		return 1
 	fi
 

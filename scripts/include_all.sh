@@ -7186,9 +7186,12 @@ _aba_isc_file() {
 }
 
 # Returns 0 when the caller owns the ImageSet file.
-# A non-empty file with no .created beside it was not written by ABA.
-# A file strictly newer than .created was edited after ABA wrote it.
-# Equal timestamps are not caller-owned.
+# ABA touches .created after every generation. A non-empty file with no
+# .created was placed by the caller. Treating that as "not generated yet"
+# would make the next save overwrite it.
+# A file strictly newer than .created was edited after that generation.
+# Equal timestamps are not an edit. s390x can leave them equal, and those
+# must still regenerate.
 aba_isc_is_user_managed() {
 	local _isc="${1:-mirror/data/imageset-config.yaml}"
 	local _created="${_isc%/*}/.created"

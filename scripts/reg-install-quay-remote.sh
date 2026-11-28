@@ -32,7 +32,8 @@ fi
 $_ssh "if [ ! -s ~/.ssh/quay_installer ]; then mkdir -p ~/.ssh && chmod 700 ~/.ssh && ssh-keygen -t ed25519 -f ~/.ssh/quay_installer -N '' >/dev/null && cat ~/.ssh/quay_installer.pub >> ~/.ssh/authorized_keys; fi"
 
 aba_info "Copying mirror-registry tarball to remote host ..."
-$_scp mirror-registry-*.tar.gz "$_target:$remote_dir/"
+_quay_dir=$(aba_installer_dir quay)
+$_scp "$_quay_dir"/mirror-registry-*.tar.gz "$_target:$remote_dir/"
 
 aba_progress "DONE|reg_download"
 aba_progress "START|reg_install"

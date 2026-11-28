@@ -134,9 +134,9 @@ if [ -f "$_transfer_tar" ]; then
 
 	_backup_configs
 
-	# A caller-owned file stays. That is a file newer than .created, or a
-	# non-empty file with no .created beside it. The transfer tar must not
-	# replace it.
+	# The transfer tar carries the connected side's file. Extracting it over a
+	# caller-owned file would throw away the disconnected side's copy: one
+	# edited after generation, or a non-empty file with no .created.
 	_tar_exclude=""
 	if aba_isc_is_user_managed data/imageset-config.yaml; then
 		aba_warn "Local imageset-config.yaml has been edited — preserving your version."
@@ -351,10 +351,11 @@ else
 	aba_success "Images loaded into $reg_host:$reg_port ($(dist_display) $_loaded_display)"
 fi
 
-# Bundle phase complete: unlock ISC so future config changes trigger regeneration.
-# touch .created makes it newer than ISC → reg-create-imageset-config.sh will regenerate.
-# Skip if .isc-pinned exists — user hand-edited the ISC and wants it preserved permanently.
-# Remove .bundle and .isc-pinned: this repo is now a normal disconnected tree.
+# Bundle phase complete. The images just loaded match this file, so an
+# unpinned file is unlocked: touch .created makes it newer and the next
+# save may regenerate it. A standalone file was kept through the extract
+# above, then unlocked here. .isc-pinned means the caller wants that file
+# to survive the next save. .bundle is removed: this repo is no longer a bundle.
 if [ ! -f data/.isc-pinned ]; then
 	touch data/.created
 fi

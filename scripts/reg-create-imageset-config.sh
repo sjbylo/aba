@@ -252,12 +252,13 @@ _resolve_operators_json() {
 }
 
 # ISC regeneration guard:
-#   Regenerate if: ISC doesn't exist or is empty, OR .created exists and the ISC
-#   is not strictly newer than it.
-#   Skip if: the ISC stands alone (no .created), or the caller edited it after
-#   ABA wrote it. Equal timestamps still regenerate (s390x).
-#   To force regeneration: aba --force -d mirror imagesetconf
-#   Deleting .created does not regenerate a file that is already there.
+#   Regenerate when ABA should write the file: it is missing or empty, or
+#   .created exists and the file is not strictly newer. That covers the
+#   generated copy, including equal timestamps on s390x.
+#   Skip when the caller owns it. A standalone file has no .created because
+#   the caller put it there. Regenerating would replace their mirror contents.
+#   Deleting .created does not regenerate: the file then stands alone and
+#   is caller-owned. Force with: aba --force -d mirror imagesetconf
 if [ "${_isc_force:-}" != "no" ] && [ -n "${_isc_force:-}" ] || \
    [ ! -s data/imageset-config.yaml ] || \
    { [ -f data/.created ] && [ ! data/imageset-config.yaml -nt data/.created ]; }; then

@@ -45,9 +45,9 @@ if [ ! -f mirror/Makefile ]; then
 fi
 
 # Save file state to restore later
-_SAVED_MR=$(ls mirror/mirror-registry-*.tar.gz 2>/dev/null || true)
-_SAVED_DR=$([ -f mirror/docker-reg-image.tgz ] && echo "yes" || echo "no")
-_SAVED_QN=$([ -f mirror/omr-image.tgz ] && echo "yes" || echo "no")
+_SAVED_MR=$(ls mirror/quay/mirror-registry-*.tar.gz 2>/dev/null || true)
+_SAVED_DR=$([ -f mirror/docker/docker-reg-image.tgz ] && echo "yes" || echo "no")
+_SAVED_QN=$([ -f mirror/omr/omr-image.tgz ] && echo "yes" || echo "no")
 _SAVED_MRB=$([ -f mirror/mirror-registry ] && echo "yes" || echo "no")
 
 cleanup() {
@@ -151,8 +151,8 @@ fi
 _log "Section 4: Per-vendor download — Quay tarball only"
 
 # Clean slate
-rm -f mirror/mirror-registry-*.tar.gz mirror/mirror-registry
-rm -f mirror/docker-reg-image.tgz mirror/omr-image.tgz
+rm -f mirror/quay/mirror-registry-*.tar.gz mirror/mirror-registry
+rm -f mirror/docker/docker-reg-image.tgz mirror/omr/omr-image.tgz
 scripts/run-once.sh -r -i "mirror:reg:download:quay" 2>/dev/null || true
 scripts/run-once.sh -r -i "mirror:reg:download:docker" 2>/dev/null || true
 scripts/run-once.sh -r -i "mirror:reg:download:omr" 2>/dev/null || true
@@ -161,19 +161,19 @@ scripts/run-once.sh -r -i "mirror:reg:install" 2>/dev/null || true
 # Download Quay tarball only
 make -sC mirror download-quay-tarball 2>&1
 
-if ls mirror/mirror-registry-*.tar.gz >/dev/null 2>&1; then
+if ls mirror/quay/mirror-registry-*.tar.gz >/dev/null 2>&1; then
 	_ok "Quay tarball downloaded"
 else
 	_fail "Quay tarball NOT downloaded"
 fi
 
-if [ -f mirror/docker-reg-image.tgz ]; then
+if [ -f mirror/docker/docker-reg-image.tgz ]; then
 	_fail "Docker image downloaded (should NOT be)"
 else
 	_ok "Docker image correctly skipped"
 fi
 
-if [ -f mirror/omr-image.tgz ]; then
+if [ -f mirror/omr/omr-image.tgz ]; then
 	_fail "OMR image downloaded (should NOT be)"
 else
 	_ok "OMR image correctly skipped"
@@ -184,13 +184,13 @@ _log "Section 5: Per-vendor download — Docker image only"
 
 make -sC mirror download-docker-image 2>&1
 
-if [ -f mirror/docker-reg-image.tgz ]; then
+if [ -f mirror/docker/docker-reg-image.tgz ]; then
 	_ok "Docker image downloaded"
 else
 	_fail "Docker image NOT downloaded"
 fi
 
-if [ -f mirror/omr-image.tgz ]; then
+if [ -f mirror/omr/omr-image.tgz ]; then
 	_fail "OMR image downloaded (should NOT be)"
 else
 	_ok "OMR image correctly skipped"
@@ -201,7 +201,7 @@ _log "Section 6: Per-vendor download — OMR image only"
 
 make -sC mirror download-omr-image 2>&1
 
-if [ -f mirror/omr-image.tgz ]; then
+if [ -f mirror/omr/omr-image.tgz ]; then
 	_ok "OMR image downloaded"
 else
 	_fail "OMR image NOT downloaded"
@@ -210,22 +210,22 @@ fi
 # ─────────────────────────────────────────────────────────────────────────
 _log "Section 7: download-registries downloads all three"
 
-rm -f mirror/mirror-registry-*.tar.gz mirror/mirror-registry
-rm -f mirror/docker-reg-image.tgz mirror/omr-image.tgz
+rm -f mirror/quay/mirror-registry-*.tar.gz mirror/mirror-registry
+rm -f mirror/docker/docker-reg-image.tgz mirror/omr/omr-image.tgz
 
 make -sC mirror download-registries 2>&1
 
 _all_present=true
-ls mirror/mirror-registry-*.tar.gz >/dev/null 2>&1 || { _fail "Quay tarball missing after download-registries"; _all_present=false; }
-[ -f mirror/docker-reg-image.tgz ] || { _fail "Docker image missing after download-registries"; _all_present=false; }
-[ -f mirror/omr-image.tgz ] || { _fail "OMR image missing after download-registries"; _all_present=false; }
+ls mirror/quay/mirror-registry-*.tar.gz >/dev/null 2>&1 || { _fail "Quay tarball missing after download-registries"; _all_present=false; }
+[ -f mirror/docker/docker-reg-image.tgz ] || { _fail "Docker image missing after download-registries"; _all_present=false; }
+[ -f mirror/omr/omr-image.tgz ] || { _fail "OMR image missing after download-registries"; _all_present=false; }
 [[ "$_all_present" == "true" ]] && _ok "download-registries created all three files"
 
 # ─────────────────────────────────────────────────────────────────────────
 _log "Section 8: mirror-registry (install path) — Quay only + extract"
 
-rm -f mirror/mirror-registry-*.tar.gz mirror/mirror-registry
-rm -f mirror/docker-reg-image.tgz mirror/omr-image.tgz
+rm -f mirror/quay/mirror-registry-*.tar.gz mirror/mirror-registry
+rm -f mirror/docker/docker-reg-image.tgz mirror/omr/omr-image.tgz
 scripts/run-once.sh -r -i "mirror:reg:download:quay" 2>/dev/null || true
 scripts/run-once.sh -r -i "mirror:reg:install" 2>/dev/null || true
 
@@ -237,13 +237,13 @@ else
 	_fail "mirror-registry binary NOT extracted"
 fi
 
-if [ -f mirror/docker-reg-image.tgz ]; then
+if [ -f mirror/docker/docker-reg-image.tgz ]; then
 	_fail "Docker image downloaded by mirror-registry target (should NOT be)"
 else
 	_ok "Docker image correctly skipped by mirror-registry target"
 fi
 
-if [ -f mirror/omr-image.tgz ]; then
+if [ -f mirror/omr/omr-image.tgz ]; then
 	_fail "OMR image downloaded by mirror-registry target (should NOT be)"
 else
 	_ok "OMR image correctly skipped by mirror-registry target"
@@ -253,12 +253,12 @@ fi
 _log "Section 9: Install then save — no re-download of Quay tarball"
 
 # Quay tarball and mirror-registry already exist from section 8
-_mr_before=$(md5sum mirror/mirror-registry-*.tar.gz 2>/dev/null | awk '{print $1}')
+_mr_before=$(md5sum mirror/quay/mirror-registry-*.tar.gz 2>/dev/null | awk '{print $1}')
 
 # Now download remaining vendors (simulating save path)
 make -sC mirror download-docker-image download-omr-image 2>&1
 
-_mr_after=$(md5sum mirror/mirror-registry-*.tar.gz 2>/dev/null | awk '{print $1}')
+_mr_after=$(md5sum mirror/quay/mirror-registry-*.tar.gz 2>/dev/null | awk '{print $1}')
 
 if [[ "$_mr_before" == "$_mr_after" ]]; then
 	_ok "Quay tarball unchanged (not re-downloaded)"
@@ -266,8 +266,8 @@ else
 	_fail "Quay tarball was re-downloaded (checksum changed)"
 fi
 
-[ -f mirror/docker-reg-image.tgz ] && _ok "Docker image downloaded after install" || _fail "Docker image missing"
-[ -f mirror/omr-image.tgz ] && _ok "OMR image downloaded after install" || _fail "OMR image missing"
+[ -f mirror/docker/docker-reg-image.tgz ] && _ok "Docker image downloaded after install" || _fail "Docker image missing"
+[ -f mirror/omr/omr-image.tgz ] && _ok "OMR image downloaded after install" || _fail "OMR image missing"
 
 # ─────────────────────────────────────────────────────────────────────────
 _log "Section 10: Shared functions — start_all / wait_all / ready"

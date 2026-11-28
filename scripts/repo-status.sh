@@ -99,9 +99,11 @@ _cli_openshift_install=false
 # Registry installer files available
 _reg_installer_quay=false
 _reg_installer_docker=false
+_reg_installer_omr=false
 _min_size=1000000
-find mirror/ -maxdepth 1 -name "mirror-registry*.tar.gz" -size +${_min_size}c 2>/dev/null | grep -q . && _reg_installer_quay=true
-find mirror/ -maxdepth 1 -name "docker-reg-image.tgz" -size +${_min_size}c 2>/dev/null | grep -q . && _reg_installer_docker=true
+find mirror/quay -maxdepth 1 -name "mirror-registry*.tar.gz" -size +${_min_size}c 2>/dev/null | grep -q . && _reg_installer_quay=true
+find mirror/docker -maxdepth 1 -name "docker-reg-image.tgz" -size +${_min_size}c 2>/dev/null | grep -q . && _reg_installer_docker=true
+find mirror/omr -maxdepth 1 -name "omr-image.tgz" -size +${_min_size}c 2>/dev/null | grep -q . && _reg_installer_omr=true
 
 # Saved image archives
 _saved_archives=false
@@ -190,6 +192,7 @@ shell)
 	echo "cli_openshift_install=$_cli_openshift_install"
 	echo "reg_installer_quay=$_reg_installer_quay"
 	echo "reg_installer_docker=$_reg_installer_docker"
+	echo "reg_installer_omr=$_reg_installer_omr"
 	echo "saved_archives=$_saved_archives"
 	echo "mirror_installed=$_mirror_installed"
 	echo "mirror_has_release=$_mirror_has_release"
@@ -230,6 +233,7 @@ shell)
 		aba_info "    Registry:         $([ "$_mirror_installed" = "true" ] && echo "installed" || echo "not installed")"
 		aba_info "    Quay installer:   $([ "$_reg_installer_quay" = "true" ] && echo "available" || echo "not found")"
 		aba_info "    Docker installer: $([ "$_reg_installer_docker" = "true" ] && echo "available" || echo "not found")"
+		aba_info "    OMR installer:    $([ "$_reg_installer_omr" = "true" ] && echo "available" || echo "not found")"
 		aba_info "    Saved archives:   $([ "$_saved_archives" = "true" ] && echo "yes" || echo "none")"
 
 		echo
@@ -273,7 +277,7 @@ shell)
 
 	if [ "$_mirror_installed" != "true" ] && [ "$_pull_secret_ok" = "true" ]; then
 		if [ "$_mode_detected" = "DISCO" ]; then
-			if [ "$_reg_installer_quay" != "true" ] && [ "$_reg_installer_docker" != "true" ]; then
+			if [ "$_reg_installer_quay" != "true" ] && [ "$_reg_installer_docker" != "true" ] && [ "$_reg_installer_omr" != "true" ]; then
 				_problems+=("No registry installer found (disconnected mode)")
 				_next_steps+=("Transfer a bundle containing registry installer files")
 			else
