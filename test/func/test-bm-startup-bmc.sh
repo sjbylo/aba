@@ -18,6 +18,8 @@ REPO=$WORK/repo
 CL=$REPO/bm1
 mkdir -p "$WORK/bin" "$WORK/home" "$CL/iso-agent-based/auth"
 cp -a "$ROOT/scripts" "$REPO/scripts"
+# The copy finds this directory as the root, so it runs the stubs below.
+printf '%s\n' '# Top level Makefile' > "$REPO/Makefile"
 
 # The recorder logs its args and brings the fake API up.
 printf '#!/bin/bash\necho "$*" >> %s\ntouch %s\n' "$WORK/power.log" "$WORK/api-up" > "$REPO/scripts/bm-power.sh"

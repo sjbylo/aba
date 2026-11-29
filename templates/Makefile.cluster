@@ -23,12 +23,18 @@ ocp_version := $(strip $(shell echo $(ocp_version)))
 # Unified install dependency chain for all platforms (bm / vmw / kvm).
 # BM asks (edit + boot) live in bm-ask-*.sh; VM stamps no-op when platform=bm.
 # Stamp names describe intent; user commands (upload/refresh/…) stay the same.
+# One choice for each hypervisor file: the cluster file when it exists,
+# otherwise the repo file. Install steps use hv_conf_dep. remove-cdrom uses
+# vmw_conf_dep on its own, because that target is VMware even when platform
+# is not set yet.
+vmw_conf_dep = $(if $(wildcard vmware.conf),vmware.conf,$(ABA_ROOT)/vmware.conf)
+kvm_conf_dep = $(if $(wildcard kvm.conf),kvm.conf,$(ABA_ROOT)/kvm.conf)
 ifeq ($(platform),vmw)
 	HV_PREFIX = vmw
-	hv_conf_dep = vmware.conf
+	hv_conf_dep = $(vmw_conf_dep)
 else ifeq ($(platform),kvm)
 	HV_PREFIX = kvm
-	hv_conf_dep = kvm.conf
+	hv_conf_dep = $(kvm_conf_dep)
 else
 	# bare-metal: no hypervisor scripts
 	HV_PREFIX =
@@ -67,9 +73,6 @@ $(ABA_ROOT)/aba.conf:
 
 init: .init
 .init:
-	@ln -fs $(TEMPLATES)
-	@ln -fs $(SCRIPTS)
-	@ln -fs $(ABA_ROOT)/cli
 	@_is=$$(grep '^image_source=' cluster.conf 2>/dev/null | cut -d= -f2 | sed 's/\#.*//' | awk '{print $$1}'); \
 	 _is=$${_is:-mirror}; \
 	 if [ "$$_is" != "direct" ] && [ "$$_is" != "proxy" ]; then \
@@ -78,7 +81,6 @@ init: .init
 	 fi
 	@if [ -f mirror/mirror.conf ]; then ln -fs mirror/mirror.conf; \
 	else rm -f mirror.conf && touch mirror.conf; fi
-	@ln -fs $(ABA_ROOT)/aba.conf
 	@touch .init
 	@echo [ABA] Initialized cluster directory `pwd` successfully
 
@@ -90,12 +92,11 @@ mirror.conf:
 	@if [ -f mirror/mirror.conf ]; then ln -fs mirror/mirror.conf; \
 	else rm -f mirror.conf && touch mirror.conf; fi
 
-vmware.conf: .init ## Use VMware vCenter or ESXi to create cluster.
+$(ABA_ROOT)/vmware.conf: ## Use VMware vCenter or ESXi to create cluster.
 	@bash -c 'source $(ABA_ROOT)/scripts/include_all.sh && ensure_vmware_conf "$(CURDIR)"'
 
-kvm.conf: .init ## Use KVM/libvirt to create cluster.
+$(ABA_ROOT)/kvm.conf: ## Use KVM/libvirt to create cluster.
 	@make -sC $(ABA_ROOT) kvm
-	@[ -f $(ABA_ROOT)/kvm.conf ] && [ ! -f kvm.conf ] && ln -s $(ABA_ROOT)/kvm.conf && echo [ABA] kvm.conf initialized || true
 
 # Order-only prereqs (after |): .cli, .init, and mirror.conf on cluster.conf are build-order
 # deps only — their timestamps must NOT trigger rebuilds of downstream targets.
@@ -272,14 +273,16 @@ mon:  ## Monitor for 'install complete' the agent-based installation of OpenShif
 bootstrap: .bootstrap-complete  ## Monitor for 'bootstrap complete' (runs config+ISO+VM chain first when needed).
 
 .PHONY: remove-cdrom
-remove-cdrom: vmware.conf  ## Remove the cdrom device from all VMs (VMware only).
+remove-cdrom: $(vmw_conf_dep)  ## Remove the cdrom device from all VMs (VMware only).
 	$(SCRIPTS)/vmw-remove-cdrom-device.sh
 
+# vmw and kvm write the repo default. A file in this directory overrides that
+# default for install steps and is not the file these two targets edit.
 .PHONY: vmw
-vmw: vmware.conf ## Configure vCenter/ESXi API credentials in vmware.conf file.
+vmw: $(ABA_ROOT)/vmware.conf ## Configure vCenter/ESXi API credentials in vmware.conf file.
 
 .PHONY: kvm
-kvm: kvm.conf ## Configure KVM/libvirt connection in kvm.conf file.
+kvm: $(ABA_ROOT)/kvm.conf ## Configure KVM/libvirt connection in kvm.conf file.
 
 .PHONY: noask
 noask:  ## Set 'ask' in aba.conf to 'false'.  ABA will assume all defaults and not prompt you for anything (allows for fully automated installations on vmw).

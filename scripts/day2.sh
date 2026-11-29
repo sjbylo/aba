@@ -53,11 +53,11 @@ if ! image_source_is_mirror; then
 fi
 
 # Progress: declare all steps upfront for TUI progress dialog
-scripts/progress-plan.sh day2
+"$ABA_ROOT/scripts/progress-plan.sh" day2
 
 aba_progress "START|access"
 
-scripts/cli-install-all.sh --wait oc
+"$ABA_ROOT/scripts/cli-install-all.sh" --wait oc
 
 aba_info "Accessing the cluster ..."
 
@@ -220,13 +220,13 @@ if [ -s "$regcreds_dir/rootCA.pem" ] && { [ ! "$cm_existing" ] || [ "$_cert_chan
 		export additional_trust_bundle="${_existing_bundle}
 $(cat "$regcreds_dir/rootCA.pem")"
 		aba_info "Appending new CA to existing trust bundle"
-		aba_debug "Running: scripts/j2 ... | oc apply -f - (trust bundle configmap)"
-		scripts/j2 templates/cm-additional-trust-bundle.j2 | oc apply -f -
+		aba_debug "Running: $ABA_ROOT/scripts/j2 ... | oc apply -f - (trust bundle configmap)"
+		"$ABA_ROOT/scripts/j2" "$ABA_ROOT/templates/cm-additional-trust-bundle.j2" | oc apply -f -
 	else
 		# No configmap at all -- create fresh
 		export additional_trust_bundle=$(cat "$regcreds_dir/rootCA.pem")
-		aba_debug "Running: scripts/j2 ... | oc apply -f - (trust bundle configmap)"
-		scripts/j2 templates/cm-additional-trust-bundle.j2 | oc apply -f -
+		aba_debug "Running: $ABA_ROOT/scripts/j2 ... | oc apply -f - (trust bundle configmap)"
+		"$ABA_ROOT/scripts/j2" "$ABA_ROOT/templates/cm-additional-trust-bundle.j2" | oc apply -f -
 	fi
 	aba_info "Using root CA file at $regcreds_display/rootCA.pem"
 

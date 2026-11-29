@@ -110,16 +110,16 @@ _resolve_operators_json() {
 	# Verify catalog index files exist
 	local _cat_errors=""
 	for _cat in $(dist_catalogs); do
-		if [ ! -s ".index/${_cat}-index-v${catalog_ver}" ]; then
+		if [ ! -s "$ABA_ROOT/.index/${_cat}-index-v${catalog_ver}" ]; then
 			_cat_errors=1
-			aba_warn "Missing operator catalog file: $PWD/.index/${_cat}-index-v${catalog_ver}" >&2
+			aba_warn "Missing operator catalog file: $ABA_ROOT/.index/${_cat}-index-v${catalog_ver}" >&2
 		fi
 	done
 	if [ "$_cat_errors" ]; then
 		aba_abort \
 			"Cannot add required operators to the image-set config file!" \
 			"Your options are:" \
-			"- Refresh any existing catalog files by running: 'cd $PWD; rm -f .index/redhat-operator-index-v${catalog_ver}*' and try again." \
+			"- Refresh any existing catalog files by running: 'rm -f $ABA_ROOT/.index/redhat-operator-index-v${catalog_ver}*' and try again." \
 			"- run 'aba show-operators --refresh' to download the catalog file again." \
 			"- Re-download the operator catalog:  aba show-operators --refresh" \
 			"- Check access to registry is working: 'curl -IL http://registry.redhat.io/v2'"
@@ -139,7 +139,7 @@ _resolve_operators_json() {
 		# Find which catalog contains this operator (priority: redhat, certified, community)
 		local _found_cat=""
 		for _cat in $(dist_catalogs); do
-			if _index_line=$(grep "^$_op " ".index/${_cat}-index-v${catalog_ver}" 2>/dev/null); then
+			if _index_line=$(grep "^$_op " "$ABA_ROOT/.index/${_cat}-index-v${catalog_ver}" 2>/dev/null); then
 				_found_cat="$_cat"
 				break
 			fi
@@ -184,9 +184,9 @@ _resolve_operators_json() {
 
 	# Process operator sets
 	for _set_name in $(echo "$op_sets" | tr "," " "); do
-		if [ -s "templates/operator-set-${_set_name}" ]; then
+		if [ -s "$ABA_ROOT/templates/operator-set-${_set_name}" ]; then
 			aba_info -n "${_set_name}: " >&2
-			for _op in $(sed -e 's/#.*//' -e '/^\s*$/d' -e 's/^\s*//g' -e 's/\s*$//g' "templates/operator-set-${_set_name}"); do
+			for _op in $(sed -e 's/#.*//' -e '/^\s*$/d' -e 's/^\s*//g' -e 's/\s*$//g' "$ABA_ROOT/templates/operator-set-${_set_name}"); do
 				echo_white -n "$_op " >&2
 				_resolve_op "$_op" "$_set_name"
 			done
@@ -409,7 +409,7 @@ if [ "${_isc_force:-}" != "no" ] && [ -n "${_isc_force:-}" ] || \
 
 	# Atomic write: render to temp file, then move into place
 	_tmp_isc=$(mktemp data/imageset-config.yaml.XXXXXX) || aba_abort "Cannot create temp file in data/"
-	scripts/j2 ./templates/imageset-config.yaml.j2 > "$_tmp_isc"
+	"$ABA_ROOT/scripts/j2" "$ABA_ROOT/templates/imageset-config.yaml.j2" > "$_tmp_isc"
 
 	[ "$excl_platform" ] && sed -i -E "/ platform:/,/ graph: (true|false)/ s/^/#/" "$_tmp_isc" && aba_debug "Excluded platform images (excl_platform=$excl_platform)"
 

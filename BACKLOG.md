@@ -4248,3 +4248,19 @@ Then re-download the main operators with that pin and replace the size data `est
 
 **Workaround:** None. The cost is paid on every `aba`.
 
+---
+
+## #B125: Put scripts, templates, and cli under /opt/aba
+
+**Severity:** LOW
+**Status:** Planned
+**Added:** 2026-11-29
+
+**Problem:** The ABA checkout is both the program and the working directory. `scripts/`, `templates/`, and `cli/` sit next to `mirror/`, cluster directories, and the config files. That mixes the program with the work, and every script has to find the program tree from whatever directory it was started in.
+
+**Root cause:** Repo files are read from `$ABA_ROOT`, and `$ABA_ROOT` is the checkout. The checkout is also where `aba mirror` and `aba cluster` create their directories.
+
+**Proposed fix:** Install `scripts/`, `templates/`, and `cli/` under a prefix such as `/opt/aba`. Scripts read the program from that prefix. The working directory keeps `aba.conf`, `vmware.conf`, `kvm.conf`, mirrors, and clusters. `scripts/init.sh` already sources `$PREFIX/scripts/include_all.sh` with `PREFIX=/opt/aba` for one installed layout. This item is the layout for the whole program, not that one line.
+
+**Workaround:** None. The three directories stay in the checkout.
+

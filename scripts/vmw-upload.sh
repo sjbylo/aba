@@ -12,7 +12,7 @@ aba_debug "Starting: $0 $* in $PWD"
 
 
 
-if [ -s vmware.conf ]; then
+if aba_hv_conf_ready vmware.conf; then
 	source <(normalize-vmware-conf)  # This is needed for $VC_FOLDER
 else
 	aba_info "vmware.conf file not defined. Run 'aba vmw' to create it if needed"
@@ -20,8 +20,8 @@ else
 fi
 
 if [ ! "$CLUSTER_NAME" ]; then
-	scripts/cluster-config-check.sh || exit 1
-	eval "$(scripts/cluster-config.sh)" || exit 1
+	"$ABA_ROOT/scripts/cluster-config-check.sh" || exit 1
+	eval "$($ABA_ROOT/scripts/cluster-config.sh)" || exit 1
 fi
 
 [ ! "$ISO_DATASTORE" ] && ISO_DATASTORE=$GOVC_DATASTORE

@@ -124,11 +124,6 @@ help: ## Help
 
 init: .init 
 .init: $(ABA_ROOT)/aba.conf
-	ln -fs $(TEMPLATES) 
-	ln -fs $(SCRIPTS) 
-	ln -fs $(ABA_ROOT)/cli
-	ln -fs $(ABA_ROOT)/aba.conf
-	[ -L .index ] || { rm -rf .index 2>/dev/null; ln -fs $(ABA_ROOT)/.index; }
 	mkdir -p ~/.aba/mirror/$$(basename $$PWD)
 	ln -sfn ~/.aba/mirror/$$(basename $$PWD) regcreds
 	touch .init
@@ -332,7 +327,7 @@ $(DOCKER_REG_FILE):
 OMR_IMAGE ?= registry.redhat.io/openshift/mirror-registry-rhel9:v3.0
 $(OMR_FILE):
 	@mkdir -p $(dir $@)
-	@scripts/create-containers-auth.sh
+	@$(SCRIPTS)/create-containers-auth.sh
 	@echo "[ABA] Pulling $(OMR_IMAGE) and saving to $@ ..."
 	@podman pull $(OMR_IMAGE) && podman save -o $@ $(OMR_IMAGE)
 

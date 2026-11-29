@@ -36,7 +36,7 @@ aba_progress "START|reg_config"
 
 # Dispatch: remote (SSH) or local
 if [ "$reg_ssh_key" ]; then
-	exec scripts/reg-install-${vendor}-remote.sh "$@"
+	exec "$ABA_ROOT/scripts/reg-install-${vendor}-remote.sh" "$@"
 else
-	exec scripts/reg-install-${vendor}.sh "$@"
+	exec "$ABA_ROOT/scripts/reg-install-${vendor}.sh" "$@"
 fi

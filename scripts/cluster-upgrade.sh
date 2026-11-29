@@ -5,7 +5,7 @@
 # Target version resolution: --to flag > mirror.conf:ocp_upgrade_to >
 # auto-detect (highest z-stream in mirror) > error.
 
-[ ! -f scripts/include_all.sh ] && echo "Error: Cluster directory $PWD not yet initialized! See: aba cluster --help" >&2 && exit 1
+[ ! -f .init ] && echo "Error: Cluster directory $PWD not yet initialized! See: aba cluster --help" >&2 && exit 1
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
@@ -65,9 +65,9 @@ source <(normalize-mirror-conf)
 # Ask day-2 for its steps only when this upgrade will run day-2.
 # --skip-day2 and a connected cluster (direct/proxy) do not.
 if [ ! "$opt_skip_day2" ] && image_source_is_mirror; then
-	scripts/progress-plan.sh cluster-upgrade --with-day2
+	"$ABA_ROOT/scripts/progress-plan.sh" cluster-upgrade --with-day2
 else
-	scripts/progress-plan.sh cluster-upgrade
+	"$ABA_ROOT/scripts/progress-plan.sh" cluster-upgrade
 fi
 aba_progress "START|ug_preflight"
 
@@ -81,7 +81,7 @@ fi
 export KUBECONFIG
 
 # Ensure container auth is configured (skopeo needs mirror creds in ~/.docker/config.json)
-scripts/create-containers-auth.sh --load >/dev/null
+"$ABA_ROOT/scripts/create-containers-auth.sh" --load >/dev/null
 
 ensure_oc
 
@@ -361,7 +361,7 @@ if [ ! "$upgrade_already_running" ]; then
 	if [ ! "$opt_skip_day2" ]; then
 		aba_progress "DONE|ug_preflight"
 		aba_info "Running 'aba day2' to apply mirror resources, signatures, and catalog sources ..."
-		scripts/day2.sh || exit 1
+		"$ABA_ROOT/scripts/day2.sh" || exit 1
 	else
 		aba_progress "DONE|ug_preflight"
 		aba_warn "--skip-day2 specified. Skipping day2 configuration — upgrade may fail without signatures or mirror configuration."
@@ -532,7 +532,7 @@ if [ ! "$upgrade_already_running" ]; then
 			echo
 			aba_info "The 'cincinnati-operator' package is available in OperatorHub."
 			if ask "Install OSUS (OpenShift Update Service) now before upgrading (recommended)"; then
-				scripts/day2-config-osus.sh || exit 1
+				"$ABA_ROOT/scripts/day2-config-osus.sh" || exit 1
 				osus_upstream=$(oc get clusterversion version \
 					-o jsonpath='{.spec.upstream}' 2>/dev/null) || true
 				if [ "$osus_upstream" ]; then

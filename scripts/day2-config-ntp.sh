@@ -11,7 +11,7 @@ umask 077
 source <(normalize-aba-conf)
 source <(normalize-cluster-conf)
 
-scripts/progress-plan.sh day2-ntp
+"$ABA_ROOT/scripts/progress-plan.sh" day2-ntp
 aba_progress "START|ntp_access"
 
 verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
@@ -19,7 +19,7 @@ verify-cluster-conf || exit 1
 
 [ ! "$ntp_servers" ] && aba_abort "Define 'ntp_servers' value in 'aba.conf' to configure NTP" 
 
-scripts/cli-install-all.sh --wait oc butane
+"$ABA_ROOT/scripts/cli-install-all.sh" --wait oc butane
 
 # Check the API before writing chrony files. A down cluster used to leave new
 # .bu and yaml files behind and then abort.

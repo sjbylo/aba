@@ -123,6 +123,8 @@ unit_tests=(
 	test/func/test-aba-root-only-in-aba-sh.sh
 	test/func/test-aba-root-walk.sh
 	test/func/test-symlinks-exist.sh
+	test/func/test-hv-conf-resolve.sh
+	test/func/test-hv-conf-make.sh
 	test/func/test-preflight-check.sh
 	test/func/test-externalized-targets.sh
 

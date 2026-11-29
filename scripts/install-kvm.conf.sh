@@ -86,7 +86,7 @@ else
 		cp ~/.kvm.conf kvm.conf
 	else
 		aba_info "Copying 'kvm.conf' from 'templates/kvm.conf'"
-		cp templates/kvm.conf .
+		cp "$ABA_ROOT/templates/kvm.conf" .
 
 		# Set arch-appropriate defaults for boot and graphics
 		if [ "$ARCH" = "s390x" ]; then

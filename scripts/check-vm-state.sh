@@ -16,11 +16,11 @@ aba_debug "Starting: $0 $* in $PWD"
 [ -f .vms-ready ] || exit 0
 
 # Determine platform from config files (same detection as the Makefile)
-if [ -s vmware.conf ]; then
+if aba_hv_conf_ready vmware.conf; then
 	_hv=vmw
 	ensure_govc
 	source <(normalize-vmware-conf)
-elif [ -s kvm.conf ]; then
+elif aba_hv_conf_ready kvm.conf; then
 	_hv=kvm
 	ensure_virsh
 	source <(normalize-kvm-conf)
@@ -29,8 +29,8 @@ else
 fi
 
 if [ ! "$CLUSTER_NAME" ]; then
-	scripts/cluster-config-check.sh || exit 1
-	eval "$(scripts/cluster-config.sh)" || exit 1
+	"$ABA_ROOT/scripts/cluster-config-check.sh" || exit 1
+	eval "$($ABA_ROOT/scripts/cluster-config.sh)" || exit 1
 fi
 
 source "$ABA_ROOT/scripts/vm-provider.sh"

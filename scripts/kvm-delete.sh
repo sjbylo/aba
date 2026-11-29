@@ -4,7 +4,7 @@
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
-if [ -s kvm.conf ]; then
+if aba_hv_conf_ready kvm.conf; then
 	ensure_virsh
 	source <(normalize-kvm-conf)
 else
@@ -17,8 +17,8 @@ if [ ! "$CLUSTER_NAME" ]; then
 		aba_info "Cluster config files missing -- nothing to delete"
 		exit 0
 	fi
-	scripts/cluster-config-check.sh || exit 1
-	eval "$(scripts/cluster-config.sh)" || exit 1
+	"$ABA_ROOT/scripts/cluster-config-check.sh" || exit 1
+	eval "$($ABA_ROOT/scripts/cluster-config.sh)" || exit 1
 fi
 
 # Always invoked from the cluster dir (make / aba -d <cluster> delete) → .. is repo root.
@@ -28,7 +28,7 @@ verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
 
 # Capture via || so the ERR trap does not treat "no VMs" (exit 1) as fatal.
 _exists_rc=0
-scripts/kvm-exists.sh || _exists_rc=$?
+"$ABA_ROOT/scripts/kvm-exists.sh" || _exists_rc=$?
 if [ $_exists_rc -eq 2 ]; then
 	aba_abort "Cannot reach KVM host — refusing to skip VM cleanup (VMs may still exist)"
 elif [ $_exists_rc -ne 0 ]; then

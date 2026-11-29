@@ -19,6 +19,8 @@ REPO=$WORK/repo
 CL=$REPO/vm1
 mkdir -p "$WORK/bin" "$CL/iso-agent-based/auth"
 cp -a "$ROOT/scripts" "$REPO/scripts"
+# The copy finds this directory as the root, so it runs the stubs below.
+printf '%s\n' '# Top level Makefile' > "$REPO/Makefile"
 printf '#!/bin/bash\nexit 0\n' > "$REPO/scripts/cli-install-all.sh"
 chmod +x "$REPO/scripts/cli-install-all.sh"
 ln -s "$REPO/scripts" "$CL/scripts"

@@ -139,7 +139,7 @@ else
 		cp ~/.vmware.conf vmware.conf   # The working user edited file, if it exists
 	else
 		aba_info "Copying 'vmware.conf' from 'templates/vmware.conf'"
-		cp templates/vmware.conf .  # The default template 
+		cp "$ABA_ROOT/templates/vmware.conf" .  # The default template
 	fi
 
 	trap - ERR

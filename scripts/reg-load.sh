@@ -219,7 +219,7 @@ else
 fi
 
 aba_debug "Creating containers auth file for load operation"
-scripts/create-containers-auth.sh --load || exit 1   # --load option indicates that the public pull secret is NOT needed.
+"$ABA_ROOT/scripts/create-containers-auth.sh" --load || exit 1   # --load option indicates that the public pull secret is NOT needed.
 
 # Check if the cert needs to be updated
 aba_debug "Checking for root CA certificate"
@@ -248,7 +248,7 @@ ensure_sigstore_mirror_config "$reg_host:$reg_port"
 # Reassure the user: summarize what this load will apply (tag-based ISC).
 # Reuse transfer-info.sh (same parser as TUI / aba transfer-info) — do not
 # invent a second ISC parser. Prefer transfer tar content when present.
-scripts/mirror-status.sh op=load
+"$ABA_ROOT/scripts/mirror-status.sh" op=load
 
 # Abort early if imageset has no active content — oc-mirror would fail with "no images to copy"
 if ! sed -n '/^mirror:/,$ p' data/imageset-config.yaml 2>/dev/null | grep -q '^  [^#]'; then

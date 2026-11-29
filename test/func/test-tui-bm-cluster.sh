@@ -25,7 +25,9 @@ echo "  Host: $_TUI_HOST"
 echo "  Cluster: $_CLUSTER (starting=$_lab_starting_ip)"
 echo ""
 
-_saved_platform=$($_TUI_SSH "grep '^platform=' ~/aba/aba.conf 2>/dev/null | head -1 | cut -d= -f2")
+# The platform line carries an inline comment. aba --platform accepts only
+# vmw, kvm, or bm, so the comment has to be stripped before the restore.
+_saved_platform=$($_TUI_SSH "grep '^platform=' ~/aba/aba.conf 2>/dev/null | head -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | tr -d '[:space:]'")
 _saved_platform="${_saved_platform:-vmw}"
 
 _restore_platform() {
@@ -726,7 +728,7 @@ else
 	echo "  ✗ FAIL: delete did not keep cluster.conf and drop agent-config.yaml"
 	_TUI_FAIL=$(( _TUI_FAIL + 1 ))
 fi
-_now=$($_TUI_SSH "grep '^platform=' ~/aba/aba.conf | head -1 | cut -d= -f2")
+_now=$($_TUI_SSH "grep '^platform=' ~/aba/aba.conf | head -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | tr -d '[:space:]'")
 if [ "$_now" = "$_saved_platform" ]; then
 	tui_pass "platform restored to $_saved_platform"
 else

@@ -14,7 +14,7 @@ for _arg in "$@"; do
 done
 [ "$1" = "wait=1" ] && wait=1 && shift
 
-scripts/progress-plan.sh cluster-shutdown
+"$ABA_ROOT/scripts/progress-plan.sh" cluster-shutdown
 aba_progress "START|sd_preflight"
 
 source <(normalize-aba-conf)
@@ -34,7 +34,7 @@ fi
 export KUBECONFIG="$_kc"
 
 #aba_info "Ensuring CLI binaries are installed"
-scripts/cli-install-all.sh --wait oc
+"$ABA_ROOT/scripts/cli-install-all.sh" --wait oc
 
 server_url=$(grep " server: " "$KUBECONFIG" | awk '{print $NF}' | head -1)
 
@@ -88,7 +88,7 @@ aba_info Start of shutdown $(date) > $logfile
 # For imported clusters, install-config.yaml/agent-config.yaml don't exist —
 # fall back to discovering node IPs from the live cluster API.
 if [ -s install-config.yaml ] && [ -s agent-config.yaml ]; then
-	eval "$(scripts/cluster-config.sh)" 2>/dev/null || true
+	eval "$($ABA_ROOT/scripts/cluster-config.sh)" 2>/dev/null || true
 fi
 
 # --- Certificate expiry warnings ---
@@ -227,11 +227,11 @@ fi
 
 # Hypervisor, so a VM that is already off is not SSH'd or debugged.
 _sd_hv=
-if [ -s vmware.conf ]; then
+if aba_hv_conf_ready vmware.conf; then
 	_sd_hv=vmw
 	ensure_govc
 	source <(normalize-vmware-conf)
-elif [ -s kvm.conf ]; then
+elif aba_hv_conf_ready kvm.conf; then
 	_sd_hv=kvm
 	ensure_virsh
 	source <(normalize-kvm-conf)
@@ -376,12 +376,12 @@ done
 # No names to check is "not confirmed", not success.
 _shutdown_all_nodes_off() {
 	local names name node node_info power_state state
-	if [ -s vmware.conf ]; then
+	if aba_hv_conf_ready vmware.conf; then
 		ensure_govc
 		source <(normalize-vmware-conf)
 		if [ ! "$CLUSTER_NAME" ]; then
-			scripts/cluster-config-check.sh || return 1
-			eval "$(scripts/cluster-config.sh)" || return 1
+			"$ABA_ROOT/scripts/cluster-config-check.sh" || return 1
+			eval "$($ABA_ROOT/scripts/cluster-config.sh)" || return 1
 		fi
 		names=$(echo ${CP_NAMES:-} ${WORKER_NAMES:-})
 		[ -n "$names" ] || return 1
@@ -396,12 +396,12 @@ _shutdown_all_nodes_off() {
 		done
 		return 0
 	fi
-	if [ -s kvm.conf ]; then
+	if aba_hv_conf_ready kvm.conf; then
 		ensure_virsh
 		source <(normalize-kvm-conf)
 		if [ ! "$CLUSTER_NAME" ]; then
-			scripts/cluster-config-check.sh || return 1
-			eval "$(scripts/cluster-config.sh)" || return 1
+			"$ABA_ROOT/scripts/cluster-config-check.sh" || return 1
+			eval "$($ABA_ROOT/scripts/cluster-config.sh)" || return 1
 		fi
 		names=$(echo ${CP_NAMES:-} ${WORKER_NAMES:-})
 		[ -n "$names" ] || return 1
@@ -455,10 +455,10 @@ _shutdown_wait_poll() {
 # only when --wait is set and the platform is VMware or KVM.
 aba_progress "DONE|sd_shutdown"
 aba_progress "START|sd_poweroff"
-if [ "$wait" ] && ! { [ -s vmware.conf ] || [ -s kvm.conf ]; }; then
+if [ "$wait" ] && ! { aba_hv_conf_ready vmware.conf || aba_hv_conf_ready kvm.conf; }; then
 	aba_info "--wait: bare-metal has no hypervisor to query power state — cannot wait for power-off"
 fi
-if [ "$wait" ] && { [ -s vmware.conf ] || [ -s kvm.conf ]; }; then
+if [ "$wait" ] && { aba_hv_conf_ready vmware.conf || aba_hv_conf_ready kvm.conf; }; then
 	# Names for the power poll when install-config was not loaded.
 	if [ -z "${CP_NAMES:-}${WORKER_NAMES:-}" ]; then
 		CP_NAMES=

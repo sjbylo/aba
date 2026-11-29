@@ -55,13 +55,19 @@ in the directory that owns the work:
 
 - Mirror operations run in `aba/mirror/` or another mirror directory (`aba/mymirror/`).
 - Cluster operations run in `aba/<cluster>/` (for example `aba/mycluster/`).
+  A cluster directory is always a direct child of the checkout. It is never
+  nested (`aba/labs/<cluster>/` is not a cluster directory). `aba -d <name>`
+  recreates a missing directory only when the parent of that path is the
+  checkout. See Externalized state.
 - Global operations run in `aba/`.
 - `make` runs in the directory next to the Makefile it drives: `aba/`, `aba/cli/`, `aba/mirror/`, `aba/mymirror/`, or `aba/<cluster>/`.
 
-Most scripts run in that same directory. From there they find `scripts/`,
-`cli/`, `templates/`, and the other repo directories by relative path.
-`$ABA_ROOT` is set by `aba.sh`. `scripts/include_all.sh` and the files under
-`tui/v2/` also read it. Other scripts use relative paths.
+Most scripts run in that same directory. Work-directory files (`mirror.conf`,
+`cluster.conf`, `data/`, the image set) stay relative to that directory.
+Repo files (`scripts/`, `templates/`, `cli/`, `aba.conf`, catalogs) are
+read from `$ABA_ROOT`. `aba.sh` sets `$ABA_ROOT` from the current directory.
+`scripts/include_all.sh` sets it from the script path when it is empty.
+The TUI entry point sets it when it is empty. See ADR-020.
 
 ---
 
@@ -462,7 +468,7 @@ remove these -- only Makefiles may.
 
 | Marker | Location | Meaning |
 |--------|----------|---------|
-| `.init` | mirror/, cluster/, cli/ | Directory initialized (symlinks, configs created) |
+| `.init` | mirror/, cluster/, cli/ | Directory initialized (image-source link, regcreds, configs) |
 | `.available` | mirror/ | Mirror registry installed and reachable |
 | `.unavailable` | mirror/ | Registry explicitly marked as not present |
 | `.install-complete` | cluster/ | Cluster installation finished |
@@ -753,7 +759,7 @@ re-download. Affected: `cli/Makefile`, `templates/Makefile.mirror`,
 ## Script Calling Rules
 
 1. Scripts under `scripts/` are called ONLY via Make targets or `aba` CLI
-2. `$ABA_ROOT` is set by `aba.sh`. `scripts/include_all.sh` and the files under `tui/v2/` also read it. Other scripts use relative paths
+2. Repo files are `$ABA_ROOT/...`. Work-directory files stay relative to the directory the command runs in. `$ABA_ROOT` is assigned only in `aba.sh`, `scripts/include_all.sh`, and `tui/v2/abatui2.sh` (ADR-020)
 3. Scripts that `cd` from `$0` must resolve symlinks:
    `SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"`
 4. A runtime guardrail (env var check) is planned to enforce rule 1 (backlog)

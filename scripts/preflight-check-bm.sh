@@ -914,7 +914,7 @@ _bm_probe_l5_lenovo() {
 if ! declare -F _bm_state_write_mac >/dev/null && [ -f "$ABA_ROOT/scripts/bmc-boot.sh" ]; then
 	source <(sed -n -e '/^_BMC_BOOT_VERSION=/p' \
 		-e '/^_bm_bmc_conf_hash() {$/,/^}$/p' \
-		-e '/^_bm_state_write_mac() {$/,/^}$/p' scripts/bmc-boot.sh)
+		-e '/^_bm_state_write_mac() {$/,/^}$/p' "$ABA_ROOT/scripts/bmc-boot.sh")
 fi
 
 # Discovery's Redfish calls go through _redfish_request, which needs a session

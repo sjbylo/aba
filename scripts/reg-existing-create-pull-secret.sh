@@ -20,7 +20,7 @@ export enc_password=$(echo -n "$reg_user:$reg_pw" | base64 -w0)
 
 mkdir -p "$regcreds_dir"
 # Inputs: enc_password, reg_host and reg_port
-scripts/j2 ./templates/pull-secret-mirror.json.j2 > "$regcreds_dir/.pull-secret-mirror.json"
+"$ABA_ROOT/scripts/j2" "$ABA_ROOT/templates/pull-secret-mirror.json.j2" > "$regcreds_dir/.pull-secret-mirror.json"
 
 # Login writes only --authfile. logout --all would clear every registry in
 # the default store, including logins this command did not create.

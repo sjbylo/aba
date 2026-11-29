@@ -496,8 +496,12 @@ e2e_run_remote "Pre-built: install-config.yaml present" \
 e2e_run_remote "Pre-built: agent-config.yaml present" \
     "test -f ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/agent-config.yaml"
 
-e2e_run_remote "Pre-built: vmware.conf is regular file (not symlink)" \
-    "test -f ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/vmware.conf && test ! -L ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/vmware.conf"
+# The cluster dir no longer carries vmware.conf. aba_hv_conf reads the
+# repo file, and a primed extract must keep that file as a regular file.
+e2e_run_remote "Pre-built: repo vmware.conf is a regular file" \
+    "test -f ~/$PRIMED_EXTRACT_DIR/aba/vmware.conf && test ! -L ~/$PRIMED_EXTRACT_DIR/aba/vmware.conf"
+e2e_run_remote "Pre-built: cluster dir has no vmware.conf" \
+    "test ! -e ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/vmware.conf"
 
 e2e_run_remote "Pre-built: mirror.conf is regular file (not symlink)" \
     "test -f ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/mirror.conf && test ! -L ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/mirror.conf"
@@ -533,8 +537,11 @@ e2e_run_remote "Conf-only: Make WOULD generate install-config" \
 e2e_run_remote "Pre-built: Makefile symlink resolves" \
     "test -e ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/Makefile"
 
-e2e_run_remote "Pre-built: scripts symlink resolves" \
-    "test -d ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/scripts"
+# scripts/ lives in the checkout. A cluster dir no longer has a scripts link.
+e2e_run_remote "Pre-built: repo scripts directory is present" \
+    "test -d ~/$PRIMED_EXTRACT_DIR/aba/scripts && test ! -L ~/$PRIMED_EXTRACT_DIR/aba/scripts"
+e2e_run_remote "Pre-built: cluster dir has no scripts link" \
+    "test ! -e ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/scripts"
 
 test_end 0
 
@@ -593,8 +600,9 @@ test_end 0
 # ============================================================================
 # 14. Primed bundle: verify source repo restored on conN
 #
-#     After backup.sh runs, the EXIT trap must restore original symlinks
-#     and remove .primed markers from the source repo.
+#     After backup.sh runs, the EXIT trap must restore the mirror.conf
+#     symlink and remove .primed markers. vmware.conf stays the repo file;
+#     the cluster dir does not get a copy.
 # ============================================================================
 test_begin "Primed bundle: verify source repo restored"
 
@@ -604,8 +612,10 @@ e2e_run "Source repo: no .primed marker in pre-built dir" \
 e2e_run "Source repo: no .primed marker in conf-only dir" \
     "test ! -f $PRIMED_COMPACT/.primed"
 
-e2e_run "Source repo: vmware.conf is still a symlink" \
-    "test -L $PRIMED_SNO/vmware.conf"
+e2e_run "Source repo: cluster dir has no vmware.conf" \
+    "test ! -e $PRIMED_SNO/vmware.conf"
+e2e_run "Source repo: vmware.conf is a regular file" \
+    "test -f vmware.conf && test ! -L vmware.conf"
 
 e2e_run "Source repo: mirror.conf is still a symlink" \
     "test -L $PRIMED_SNO/mirror.conf"

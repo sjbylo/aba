@@ -38,7 +38,7 @@ aba_debug "openshift_install_mirror=$openshift_install_mirror"
 
 # Output the cluster configuration, to be installed. FIXME: put into function
 
-config=$(scripts/cluster-config.sh) 
+config=$("$ABA_ROOT/scripts/cluster-config.sh")
 conf_display=$(echo "$config" | grep -v "MAC_ADDRS" | sed "s/export /  /g"  | sed -e "s/=\"/=/g" -e "s/\"$//g"| tr "=" " " | column -t --output-separator " | ")
 len=$(echo "$conf_display" | longest_line)
 printf '=%.0s' $(seq 1 "$len")

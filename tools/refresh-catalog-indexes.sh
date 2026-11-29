@@ -305,7 +305,7 @@ if [[ ${#needs_download[@]} -gt 0 ]]; then
 		printf -v _label "%-18s  v%-5s" "$catalog" "$ver"
 
 		echo "  ${_label} ..."
-		if scripts/download-catalog-index.sh "$catalog" "$ver"; then
+		if "$ABA_ROOT/scripts/download-catalog-index.sh" "$catalog" "$ver"; then
 			# Save content layer digest for future change detection
 			local cld
 			cld=$(_get_content_layer_digest "$remote_ref") || cld=""

@@ -16,7 +16,7 @@ if [ ! -s data/imageset-config.yaml ]; then
 	exit 0
 fi
 
-install_rpms $(cat templates/rpms-external.txt) || exit 1
+install_rpms $(cat "$ABA_ROOT/templates/rpms-external.txt") || exit 1
 
 source <(normalize-aba-conf)
 export regcreds_dir=$HOME/.aba/mirror/$(basename "$PWD")

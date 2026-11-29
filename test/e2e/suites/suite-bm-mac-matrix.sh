@@ -406,14 +406,14 @@ e2e_run "Drop any previous YAML and ask stamps" \
 	"rm -f $MAC_DIR/agent-config.yaml $MAC_DIR/.bm-config-asked $MAC_DIR/.bm-config-reviewed"
 
 e2e_run "Generate agent-config.yaml" \
-	"cd $MAC_DIR && scripts/create-agent-config.sh > \$HOME/tmp/e2e-tests/bm-few-gen.out 2>&1"
+	"cd $MAC_DIR && ~/aba/scripts/create-agent-config.sh > \$HOME/tmp/e2e-tests/bm-few-gen.out 2>&1"
 e2e_run "YAML contains the one real MAC" \
 	"grep -q '00:50:56:BE:E2:01' $MAC_DIR/agent-config.yaml"
 e2e_run "YAML contains the placeholder for the missing slot" \
 	"grep -q 'xx:xx:xx:xx:xx:xx' $MAC_DIR/agent-config.yaml"
 
 e2e_run_must_fail "Review gate stops while the placeholder remains" \
-	"cd $MAC_DIR && ASK_OVERRIDE=1 scripts/bm-ask-edit.sh > \$HOME/tmp/e2e-tests/bm-few-ask.out 2>&1"
+	"cd $MAC_DIR && ASK_OVERRIDE=1 ~/aba/scripts/bm-ask-edit.sh > \$HOME/tmp/e2e-tests/bm-few-ask.out 2>&1"
 
 e2e_run "Stop names the placeholder" \
 	"grep -q 'still contains placeholder' \$HOME/tmp/e2e-tests/bm-few-ask.out"
@@ -427,7 +427,7 @@ e2e_run "Backdate YAML, macs.conf, and cluster.conf" \
 e2e_run "Ask stamp is newer than that YAML" \
 	"touch -d '2020-01-02 00:00:00' $MAC_DIR/.bm-config-asked"
 e2e_run_must_fail "Same file already asked does not prompt again" \
-	"cd $MAC_DIR && ASK_OVERRIDE=1 scripts/bm-ask-edit.sh > \$HOME/tmp/e2e-tests/bm-few-again.out 2>&1"
+	"cd $MAC_DIR && ASK_OVERRIDE=1 ~/aba/scripts/bm-ask-edit.sh > \$HOME/tmp/e2e-tests/bm-few-again.out 2>&1"
 
 e2e_run "Second stop still names the placeholder" \
 	"grep -q 'still contains placeholder' \$HOME/tmp/e2e-tests/bm-few-again.out"
@@ -449,7 +449,7 @@ e2e_run "Drop previous YAML and ask stamps" \
 e2e_run "Two copies of one MAC" \
 	"printf '%s\n' '00:50:56:BE:E2:01' '00:50:56:BE:E2:01' > $MAC_DIR/macs.conf"
 e2e_run_must_fail "Generator rejects the duplicate" \
-	"cd $MAC_DIR && scripts/create-agent-config.sh > \$HOME/tmp/e2e-tests/bm-dup.out 2>&1"
+	"cd $MAC_DIR && ~/aba/scripts/create-agent-config.sh > \$HOME/tmp/e2e-tests/bm-dup.out 2>&1"
 
 e2e_run "Duplicate message names the problem" \
 	"grep -q 'Duplicate MAC' \$HOME/tmp/e2e-tests/bm-dup.out"
@@ -463,7 +463,7 @@ e2e_run "Repeat sits after the two needed slots" \
 e2e_run "Drop YAML so a rejected run cannot leave one behind" \
 	"rm -f $MAC_DIR/agent-config.yaml"
 e2e_run_must_fail "Generator rejects the duplicate past the needed count" \
-	"cd $MAC_DIR && scripts/create-agent-config.sh > \$HOME/tmp/e2e-tests/bm-dup2.out 2>&1"
+	"cd $MAC_DIR && ~/aba/scripts/create-agent-config.sh > \$HOME/tmp/e2e-tests/bm-dup2.out 2>&1"
 
 e2e_run "Duplicate message reports 3 total, 2 unique" \
 	"grep -q '3 total, 2 unique' \$HOME/tmp/e2e-tests/bm-dup2.out"
@@ -484,7 +484,7 @@ e2e_run "Drop previous YAML" \
 e2e_run "macs.conf has no valid MAC" \
 	"printf '%s\n' 'not-a-mac' '00:zz:zz:zz:zz:zz' > $MAC_DIR/macs.conf"
 e2e_run_must_fail "Generator rejects the corrupt file" \
-	"cd $MAC_DIR && scripts/create-agent-config.sh > \$HOME/tmp/e2e-tests/bm-bad.out 2>&1"
+	"cd $MAC_DIR && ~/aba/scripts/create-agent-config.sh > \$HOME/tmp/e2e-tests/bm-bad.out 2>&1"
 
 e2e_run "Corrupt file names the expected form" \
 	"grep -q 'No valid MAC addresses' \$HOME/tmp/e2e-tests/bm-bad.out"
@@ -503,7 +503,7 @@ e2e_run "Three unique MACs, SNO needs one" \
 e2e_run "cluster.conf newer than macs.conf" \
 	"touch $MAC_DIR/cluster.conf"
 e2e_run "Generate agent-config.yaml" \
-	"cd $MAC_DIR && scripts/create-agent-config.sh > \$HOME/tmp/e2e-tests/bm-extra.out 2>&1"
+	"cd $MAC_DIR && ~/aba/scripts/create-agent-config.sh > \$HOME/tmp/e2e-tests/bm-extra.out 2>&1"
 
 e2e_run "Warning says the first MAC is used" \
 	"grep -q 'Using the first 1' \$HOME/tmp/e2e-tests/bm-extra.out"
@@ -530,14 +530,14 @@ e2e_run "Hand-written YAML" \
 e2e_run "cluster.conf is older than the YAML" \
 	"touch -d '2020-01-01 00:00:00' $MAC_DIR/cluster.conf && touch $MAC_DIR/agent-config.yaml"
 e2e_run "Generate, which should keep the YAML" \
-	"cd $MAC_DIR && INFO_ABA=1 scripts/create-agent-config.sh > \$HOME/tmp/e2e-tests/bm-keep.out 2>&1"
+	"cd $MAC_DIR && INFO_ABA=1 ~/aba/scripts/create-agent-config.sh > \$HOME/tmp/e2e-tests/bm-keep.out 2>&1"
 e2e_run "Keep message was printed" \
 	"grep -q 'keeping existing agent-config.yaml' \$HOME/tmp/e2e-tests/bm-keep.out"
 e2e_run "Hand-written MAC is still in the YAML" \
 	"grep -q '00:50:56:BE:E9:99' $MAC_DIR/agent-config.yaml"
 
 e2e_run "Review gate" \
-	"cd $MAC_DIR && INFO_ABA=1 ASK_OVERRIDE=1 scripts/bm-ask-edit.sh > \$HOME/tmp/e2e-tests/bm-keep-ask.out 2>&1"
+	"cd $MAC_DIR && INFO_ABA=1 ASK_OVERRIDE=1 ~/aba/scripts/bm-ask-edit.sh > \$HOME/tmp/e2e-tests/bm-keep-ask.out 2>&1"
 e2e_run "Gate says it is keeping the YAML" \
 	"grep -q 'Keeping agent-config.yaml' \$HOME/tmp/e2e-tests/bm-keep-ask.out"
 e2e_run "Gate left the hand-written MAC in place" \
@@ -567,7 +567,7 @@ e2e_run "YAML is newer than macs.conf" \
 e2e_run "cluster.conf is the newest file" \
 	"touch -d '2020-01-01 00:00:04' $MAC_DIR/cluster.conf"
 e2e_run "Regenerate agent-config.yaml" \
-	"cd $MAC_DIR && scripts/create-agent-config.sh > \$HOME/tmp/e2e-tests/bm-rank.out 2>&1"
+	"cd $MAC_DIR && ~/aba/scripts/create-agent-config.sh > \$HOME/tmp/e2e-tests/bm-rank.out 2>&1"
 e2e_run "YAML has the MAC from macs.conf" \
 	"grep -q '00:50:56:BE:E2:22' $MAC_DIR/agent-config.yaml"
 e2e_run "YAML no longer has the hand-written MAC" \
@@ -616,14 +616,14 @@ e2e_run "Remove macs.conf, YAML, and ask stamps" \
 e2e_run "Touch cluster.conf so a missing YAML is regenerated" \
 	"touch $MAC_DIR/cluster.conf"
 e2e_run "Generate agent-config.yaml" \
-	"cd $MAC_DIR && scripts/create-agent-config.sh > \$HOME/tmp/e2e-tests/bm-vmw-gen.out 2>&1"
+	"cd $MAC_DIR && ~/aba/scripts/create-agent-config.sh > \$HOME/tmp/e2e-tests/bm-vmw-gen.out 2>&1"
 e2e_run "YAML has an invented VMware MAC" \
 	"grep -q '00:50:56:' $MAC_DIR/agent-config.yaml"
 e2e_run "YAML has no bare-metal placeholder" \
 	"! grep -q 'xx:xx:xx:xx:xx:xx' $MAC_DIR/agent-config.yaml"
 
 e2e_run "Run the review gate" \
-	"cd $MAC_DIR && ASK_OVERRIDE=1 scripts/bm-ask-edit.sh > \$HOME/tmp/e2e-tests/bm-vmw-ask.out 2>&1"
+	"cd $MAC_DIR && ASK_OVERRIDE=1 ~/aba/scripts/bm-ask-edit.sh > \$HOME/tmp/e2e-tests/bm-vmw-ask.out 2>&1"
 e2e_run "Gate did not ask the bare-metal question" \
 	"! grep -q 'Bare-metal MAC check' \$HOME/tmp/e2e-tests/bm-vmw-ask.out"
 e2e_run "Invented MAC is still in the YAML" \

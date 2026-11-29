@@ -708,11 +708,13 @@ normalize-aba-conf() {
 	# Output only the values from aba.conf (with defaults for backwards compat).
 	# Coerce the same key (ask=0/false, domain case). Do not emit derived names
 	# (ocp_major, prefix_length) — those are helpers. See ADR-005.
-	[ ! -s aba.conf ] && echo "ask=true" && return 0  # if aba.conf is missing, output a safe default, "ask=true"
+	# The repo file. A work directory does not keep its own copy.
+	local _aba_conf="$ABA_ROOT/aba.conf"
+	[ ! -s "$_aba_conf" ] && echo "ask=true" && return 0  # if aba.conf is missing, output a safe default, "ask=true"
 
 	# Sanitize config and normalize boolean flags (users may write =0/=1/=true/=false).
 	# RFC 1123: domain must be lowercase for Kubernetes.
-	_normalize_export < aba.conf | \
+	_normalize_export < "$_aba_conf" | \
 		sed -E	\
 			-e "s/ask=0\b/ask=/g" -e "s/ask=false/ask=/g" \
 			-e "s/ask=1\b/ask=true/g" \
@@ -727,9 +729,9 @@ normalize-aba-conf() {
 			-e 's/^(export domain=)(.*)/\1\L\2/'
 
 	# Default verify_conf to "all" if not set or empty in config
-	grep -q '^verify_conf=\S' aba.conf 2>/dev/null || echo "export verify_conf=all"
+	grep -q '^verify_conf=\S' "$_aba_conf" 2>/dev/null || echo "export verify_conf=all"
 	# A file with no distribution= line is OpenShift.
-	grep -q '^distribution=\S' aba.conf 2>/dev/null || echo "export distribution=ocp"
+	grep -q '^distribution=\S' "$_aba_conf" 2>/dev/null || echo "export distribution=ocp"
 }
 
 warn_if_cluster_unstable() {
@@ -857,8 +859,9 @@ auto_complete_install() {
 verify-aba-conf() {
 	apply_cidr_split
 	[ "$verify_conf" = "off" ] && return 0
-	[ -f aba.conf ] && [ ! -s aba.conf ] && echo_red "$PWD/aba.conf file is empty!" && return 1
-	[ ! -s aba.conf ] && return 0
+	local _aba_conf="$ABA_ROOT/aba.conf"
+	[ -f "$_aba_conf" ] && [ ! -s "$_aba_conf" ] && echo_red "$_aba_conf file is empty!" && return 1
+	[ ! -s "$_aba_conf" ] && return 0
 
 	local ret=0
 
@@ -878,7 +881,7 @@ verify-aba-conf() {
 		for f in $(echo $op_sets | tr , " ")
 		do
 			[ "$f" = "all" ] && continue # Skip checking this since 'all' means all operators
-			test -s templates/operator-set-$f || { echo_red "Error: No such operator set [templates/operator-set-$f]!" >&2; ret=1; }
+			test -s "$ABA_ROOT/templates/operator-set-$f" || { echo_red "Error: No such operator set [templates/operator-set-$f]!" >&2; ret=1; }
 		done
 	fi
 
@@ -2519,7 +2522,7 @@ _state_override_mirror() {
 	# mirror_ocp_version and mirror_ocp_upgrade_from are the mirror-fact equivalents:
 	# they track what's actually in the mirror registry (set by reg-sync.sh / reg-load.sh).
 	local _status="reg_host reg_port reg_path reg_root reg_user reg_pw mirror_ocp_version mirror_ocp_upgrade_from last_action last_action_at"
-	local _field _sval _cval _drifted=""
+	local _field _sval _cval _drifted="" _change
 
 	source "$_state"
 
@@ -2540,9 +2543,15 @@ _state_override_mirror() {
 	# Show drift warning once per aba invocation (file flag using parent PID)
 	if [ -n "$_drifted" ] && [ ! -f "$ABA_TMP/drift.$$" ]; then
 		touch "$ABA_TMP/drift.$$"
+		# uninstall refuses reg_vendor=existing. unregister is the command that drops it.
+		if grep -qx 'reg_vendor=existing' "$_state"; then
+			_change="To change, run '$(aba_cmd unregister)' first, then edit mirror.conf."
+		else
+			_change="To change, run '$(aba_cmd uninstall)' first, then edit mirror.conf."
+		fi
 		aba_warn \
 			"mirror.conf differs from installed registry: $_drifted" \
-			"Using installed values. To change, run '$(aba_cmd uninstall)' first, then edit mirror.conf."
+			"Using installed values. $_change"
 	fi
 }
 
@@ -2769,13 +2778,40 @@ verify-cluster-conf() {
 	return $ret
 }
 
+# Path of a hypervisor config file.
+# A file in the work directory is a per-cluster override, including an old
+# symlink to the repo file. Otherwise the repo file is the default.
+# Prints the path. Returns 1 when neither exists.
+aba_hv_conf() {
+	local _name="${1:-}"
+	[ -n "$_name" ] || return 1
+	if [ -f "$_name" ]; then
+		printf '%s\n' "$_name"
+		return 0
+	fi
+	if [ -n "${ABA_ROOT:-}" ] && [ -f "$ABA_ROOT/$_name" ]; then
+		printf '%s\n' "$ABA_ROOT/$_name"
+		return 0
+	fi
+	return 1
+}
+
+# True when the resolved hypervisor config exists and is not empty.
+aba_hv_conf_ready() {
+	local _path
+	_path=$(aba_hv_conf "$1") || return 1
+	[ -s "$_path" ]
+}
+
 normalize-vmware-conf()
 {
 	# Determine if ESXi or vCenter and adjust VC_FOLDER accordingly
 
-	[ ! -s vmware.conf ] &&                                                              return 0  # vmware.conf can be empty
+	local _hv
+	_hv=$(aba_hv_conf vmware.conf) || return 0
+	[ ! -s "$_hv" ] && return 0  # vmware.conf can be empty
 
-	vars=$(_normalize_export < vmware.conf)
+	vars=$(_normalize_export < "$_hv")
 	eval "$vars"
 
 	# Temporarily unset datacenter/cluster before ESXi detection.
@@ -2950,10 +2986,12 @@ bmc_redact_env()
 
 normalize-kvm-conf()
 {
-	[ ! -s kvm.conf ] && return 0
+	local _hv
+	_hv=$(aba_hv_conf kvm.conf) || return 0
+	[ ! -s "$_hv" ] && return 0
 
 	local vars
-	vars=$(_normalize_export < kvm.conf)
+	vars=$(_normalize_export < "$_hv")
 	eval "$vars"
 	echo "$vars"
 
@@ -6008,9 +6046,9 @@ wait_for_all_catalogs() {
 _populate_shipped_indexes() {
 	local f target
 	# .index/ is an empty directory in the repo. Do not create it here.
-	for f in catalogs/*-operator-index-v*; do
+	for f in "$ABA_ROOT"/catalogs/*-operator-index-v*; do
 		[[ -s "$f" ]] || continue
-		target=".index/$(basename "$f")"
+		target="$ABA_ROOT/.index/$(basename "$f")"
 		[[ -s "$target" ]] && continue
 		cp "$f" "$target"
 	done
@@ -6112,7 +6150,7 @@ _oc_mirror_pin_catalogs_by_digest() {
 	for ocp_ver_major in "$@"; do
 		[ -z "$ocp_ver_major" ] && continue
 		for catalog_name in $(dist_catalogs); do
-			local digest_file="../.index/.${catalog_name}-index-v${ocp_ver_major}.digest"
+			local digest_file="$ABA_ROOT/.index/.${catalog_name}-index-v${ocp_ver_major}.digest"
 			[ -s "$digest_file" ] || continue
 			local digest
 			digest=$(cat "$digest_file")
@@ -7309,21 +7347,19 @@ ensure_govc() {
 
 ensure_vmware_conf() {
 	local cluster_dir="${1:?usage: ensure_vmware_conf <cluster-dir>}"
-	# The cluster Makefile's vmw target depends on vmware.conf, whose recipe
-	# calls this function. make must run at the repo, or that target calls
-	# this function again until the shell is killed.
+	# The cluster Makefile builds $(ABA_ROOT)/vmware.conf by calling this.
+	# make must run at the repo, or the cluster vmw target calls this again
+	# until the shell is killed. A file already in the cluster directory is
+	# an override and is not replaced. No symlink is created.
+	aba_debug "ensure_vmware_conf: repo file, cluster dir $cluster_dir"
 	cd "$ABA_ROOT" || return 1
 	if [ -f vmware.conf ]; then
-		[ -f "$cluster_dir/vmware.conf" ] || ln -s ../vmware.conf "$cluster_dir/vmware.conf"
 		echo "[ABA] vmware.conf initialized"
-	else
-		ensure_govc
-		make -s vmw
-		if [ -f vmware.conf ] && [ ! -f "$cluster_dir/vmware.conf" ]; then
-			ln -s ../vmware.conf "$cluster_dir/vmware.conf"
-			echo "[ABA] vmware.conf initialized"
-		fi
+		return 0
 	fi
+	ensure_govc
+	make -s vmw
+	[ -f vmware.conf ]
 }
 
 ensure_virsh() {

@@ -836,7 +836,7 @@ _vsphere_probe_privileges >"$_smoke_out" 2>&1 || true
 miss=$(grep -c "missing privilege 'VirtualMachine.Provisioning.Clone'" "$_smoke_out" || true)
 total_miss=$(grep -c "missing privilege '" "$_smoke_out" || true)
 summary=$(grep -c 'vSphere: 1 privilege gap(s) across 1 scope(s)' "$_smoke_out" || true)
-next_step=$(grep -c 'Next: review the curated list at scripts/vmware-required-privileges.sh' "$_smoke_out" || true)
+next_step=$(grep -c "Next: review the curated list at $ABA_ROOT/scripts/vmware-required-privileges.sh" "$_smoke_out" || true)
 grant=$(grep -c 'Grant the missing privileges to the vCenter user or role and re-run aba install' "$_smoke_out" || true)
 if [ "$miss" -eq 1 ] && [ "$total_miss" -eq 1 ] && [ "$summary" -eq 1 ] && [ "$next_step" -eq 1 ] && [ "$grant" -eq 1 ] && [ "$_preflight_errors" -eq 1 ]; then
 	test_pass "Path X: one gap -> 1 per-gap warning + D-17 summary + errors=1 (D-18 no double-count)"

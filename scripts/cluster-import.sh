@@ -30,7 +30,7 @@ while [ $# -gt 0 ]; do
 		--force|-f)
 			_force=true; shift ;;
 		--help|-h)
-			cat others/help-import.txt >&2
+			cat "$ABA_ROOT/others/help-import.txt" >&2
 			exit 0 ;;
 		*)
 			aba_abort "Unknown option: $1. Use --help for usage." ;;
@@ -276,7 +276,7 @@ worker_mem=
 data_disk=
 EOF
 
-# Run make init to create symlinks (scripts/, templates/, cli/, aba.conf, mirror, regcreds, mirror.conf)
+# Run make init. It links the image-source mirror, regcreds, and mirror.conf.
 make -s init
 
 # --- Externalize state ---

@@ -80,7 +80,7 @@ reg_load_config() {
 	verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
 	verify-mirror-conf || aba_abort "Invalid or incomplete mirror.conf. Check the errors above and fix mirror/mirror.conf."
 
-	scripts/install-rpms.sh internal
+	"$ABA_ROOT/scripts/install-rpms.sh" internal
 
 	export reg_hostport="$reg_host:$reg_port"
 	export reg_url="https://$reg_hostport"
@@ -195,7 +195,8 @@ reg_mark_installing() {
 # it did not create.
 #
 # Also aborts if ABA already manages a registry at this host (state.sh with
-# matching reg_host).  There is no "reinstall" -- user must uninstall first.
+# matching reg_host).  There is no "reinstall". A registered registry
+# (reg_vendor=existing) is dropped with unregister; uninstall refuses it.
 #
 # If state.sh has reg_status=installing (previous install failed midway),
 # check if the service actually came up.  If healthy, return 0 and let the
@@ -203,7 +204,7 @@ reg_mark_installing() {
 # partial state and retry from scratch.
 reg_detect_existing() {
 	if [ -s "$regcreds_dir/state.sh" ]; then
-		local _reg_status=""
+		local _reg_status="" _cleanup
 		_reg_status=$(grep "^[[:space:]]*reg_status=" "$regcreds_dir/state.sh" 2>/dev/null | tail -1 | cut -d= -f2) || true
 
 		if [ "$_reg_status" = "installing" ]; then
@@ -224,8 +225,13 @@ reg_detect_existing() {
 			aba_debug "Registry already installed and healthy at $reg_host -- skipping install"
 			exit 0
 		else
+			if grep -qx 'reg_vendor=existing' "$regcreds_dir/state.sh"; then
+				_cleanup="If the registry was removed externally, run '$(aba_cmd unregister)' to drop this registration."
+			else
+				_cleanup="If the registry was removed externally, run '$(aba_cmd uninstall)' to clean up, then re-install."
+			fi
 			aba_abort "Registry at $reg_host is unreachable but state.sh still exists." \
-				"If the registry was removed externally, run '$(aba_cmd uninstall)' to clean up, then re-install." \
+				"$_cleanup" \
 				"If the host is temporarily down, wait and retry."
 		fi
 	fi
@@ -676,7 +682,7 @@ reg_post_install() {
 	aba_info "Generating $regcreds_display/pull-secret-mirror.json"
 	export enc_password
 	enc_password=$(echo -n "$reg_user:$reg_pw" | base64 -w0)
-	scripts/j2 ./templates/pull-secret-mirror.json.j2 > "$regcreds_dir/pull-secret-mirror.json"
+	"$ABA_ROOT/scripts/j2" "$ABA_ROOT/templates/pull-secret-mirror.json.j2" > "$regcreds_dir/pull-secret-mirror.json"
 
 	# Write persistent state for uninstall (survives aba clean/reset)
 	cat > "$regcreds_dir/state.sh" <<-EOF
@@ -1581,8 +1587,8 @@ reg_remote_pre_install() {
 	# Not rpms-internal.txt. A remote mirror host does not run make, python,
 	# or nmstate. acl is on this list because mirror-registry's Ansible
 	# runs setfacl on the SSH target. htpasswd stays in the Docker script.
-	# mirror/.init links templates/ here, same as the other RPM lists.
-	reg_ensure_remote_pkgs "$_ssh" $(cat templates/rpms-remote.txt)
+	# The list lives in the repo. A mirror directory does not link templates/.
+	reg_ensure_remote_pkgs "$_ssh" $(cat "$ABA_ROOT/templates/rpms-remote.txt")
 
 	$_ssh "podman images" >> .remote_host_check.out 2>&1 || \
 		aba_abort "podman is not working on remote host '$reg_host'." \

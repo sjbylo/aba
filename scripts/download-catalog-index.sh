@@ -96,13 +96,13 @@ aba_debug "Catalog: $catalog_name, version: $ocp_ver_major"
 if [[ -z "${_ABA_SKIP_AUTH:-}" ]]; then
 	export regcreds_dir=$HOME/.aba/mirror/mirror
 	aba_debug "Creating container auth file (regcreds_dir=$regcreds_dir)"
-	scripts/create-containers-auth.sh >/dev/null || exit 1
+	"$ABA_ROOT/scripts/create-containers-auth.sh" >/dev/null || exit 1
 fi
 
 # Setup paths - must be run from aba root directory.
 # .index/ is an empty directory in the repo. Do not create it here.
-index_file=".index/${catalog_name}-index-v${ocp_ver_major}"
-tmp_file=".index/.${catalog_name}-index-v${ocp_ver_major}.downloading"
+index_file="$ABA_ROOT/.index/${catalog_name}-index-v${ocp_ver_major}"
+tmp_file="$ABA_ROOT/.index/.${catalog_name}-index-v${ocp_ver_major}.downloading"
 
 yaml_file="mirror/imageset-config-${catalog_name}-catalog-v${ocp_ver_major}.yaml"
 
@@ -151,7 +151,7 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 
 remote_ref="docker://${catalog_url}"
-content_layer_file=".index/.${catalog_name}-index-v${ocp_ver_major}.content-layer-digest"
+content_layer_file="$ABA_ROOT/.index/.${catalog_name}-index-v${ocp_ver_major}.content-layer-digest"
 
 # Resolve manifest list → arch-specific manifest → extract content layer digest.
 # FBC catalog images have a stable 5-layer structure: layers[0-3] are shared base
@@ -251,7 +251,7 @@ fi
 
 # Capture manifest digest for runtime catalog pinning.
 # When oc-mirror sees a digest ref it skips upstream tag resolution -- critical for air-gap.
-digest_file=".index/.${catalog_name}-index-v${ocp_ver_major}.digest"
+digest_file="$ABA_ROOT/.index/.${catalog_name}-index-v${ocp_ver_major}.digest"
 catalog_digest=$(podman image inspect --format '{{.Digest}}' "$catalog_url" 2>/dev/null) || catalog_digest=""
 if [ "$catalog_digest" ]; then
 	echo "$catalog_digest" > "$digest_file"
@@ -410,7 +410,7 @@ _skipped_file="$tmp_dir/.skipped-dirs"
 _extract_catalog_dir "$tmp_dir/configs" "$tmp_file" "$_skipped_file"
 
 # Record expected operator count (exclude internal metadata dirs starting with _)
-expected_count_file=".index/.${catalog_name}-index-v${ocp_ver_major}.expected-count"
+expected_count_file="$ABA_ROOT/.index/.${catalog_name}-index-v${ocp_ver_major}.expected-count"
 find "$tmp_dir/configs" -mindepth 1 -maxdepth 1 -type d -not -name '_*' 2>/dev/null | wc -l > "$expected_count_file"
 
 if [ ! -s "$tmp_file" ]; then

@@ -136,12 +136,11 @@ if echo "$_scr" | grep -qi "Bare Metal\|VMware\|KVM"; then
 	tui_assert_contains "VMware" "VMware option"
 	tui_assert_contains "KVM" "KVM option"
 
-	# Select VMware to see config form
+	# Select VMware to see config form. The highlighted row is the
+	# configured platform, which is not always VMware.
 	echo ""
 	echo "--- 2a. VMware config form fields ---"
-	# VMware should be highlighted (current platform)
-	# Navigate to VMware and press Enter
-	tui_keys Enter  # Select whatever is highlighted
+	tui_keys V; sleep 0.3; tui_keys Enter
 	sleep 2
 	tui_screenshot "mc-02a-vmw-form"
 

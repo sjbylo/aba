@@ -206,6 +206,26 @@ _rc=0
 _output=$( (reg_detect_existing) 2>&1 ) || _rc=$?
 assert_eq "exits non-zero (abort — installed but unreachable)" "1" "$_rc"
 assert_contains "error mentions state.sh" "state.sh" "$_output"
+assert_contains "installed registry tells the user to uninstall" "uninstall" "$_output"
+
+echo ""
+echo "=== Test: reg_detect_existing — registered + NOT healthy ==="
+cat > "$regcreds_dir/state.sh" <<-EOF
+reg_status=installed
+reg_vendor=existing
+reg_host=localhost
+reg_port=59998
+EOF
+_output=""
+_rc=0
+_output=$( (reg_detect_existing) 2>&1 ) || _rc=$?
+assert_eq "exits non-zero (abort — registered but unreachable)" "1" "$_rc"
+assert_contains "registered registry tells the user to unregister" "unregister" "$_output"
+if echo "$_output" | grep -q 'uninstall'; then
+	fail "registered registry must not tell the user to uninstall"
+else
+	pass "registered registry does not say uninstall"
+fi
 # Restore port
 export reg_port="59999"
 export reg_url="https://localhost:59999"

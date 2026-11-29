@@ -20,6 +20,7 @@
 set -e
 
 cd "$(dirname "$0")/.." || exit 1
+root=$(pwd)
 
 version="${1:-4.22}"
 [[ "$version" == "--fix" ]] && version="4.22"
@@ -32,7 +33,7 @@ NC='\033[0m'
 echo -e "${YELLOW}=== Operator Set Dependency Verification (OCP ${version}) ===${NC}\n"
 
 # Collect all operators across all sets
-all_ops=$(grep -hv '^#' templates/operator-set-* | grep -v '^$' | awk '{print $1}' | sort -u)
+all_ops=$(grep -hv '^#' "$root"/templates/operator-set-* | grep -v '^$' | awk '{print $1}' | sort -u)
 op_count=$(echo "$all_ops" | wc -l)
 echo -e "Operators in sets: ${op_count}\n"
 
@@ -80,7 +81,7 @@ echo -e "${YELLOW}Checking per-set dependencies...${NC}\n"
 missing_count=0
 sets_checked=0
 
-for setfile in templates/operator-set-*; do
+for setfile in "$root"/templates/operator-set-*; do
 	[ -f "$setfile" ] || continue
 	setname="${setfile##*operator-set-}"
 	set_ops=$(grep -v '^#' "$setfile" | grep -v '^$' | awk '{print $1}' | sort -u)

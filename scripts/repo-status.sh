@@ -37,7 +37,7 @@ _aba_version="${ABA_VERSION:-$(cat VERSION 2>/dev/null || echo unknown)}"
 
 # Config
 _aba_conf_exists=false
-[ -f aba.conf ] && _aba_conf_exists=true
+[ -f "$ABA_ROOT/aba.conf" ] && _aba_conf_exists=true
 
 _ocp_version=""
 _ocp_channel=""
@@ -127,7 +127,7 @@ if [ "$_mirror_installed" = "true" ]; then
 	if [ "$_use_cache" = "true" ]; then
 		_mirror_has_release=$(cat "$_cache_file")
 	else
-		_ms_out=$(cd mirror && "$ABA_ROOT"/scripts/mirror-status.sh --shell 2>/dev/null) || true
+		_ms_out=$(cd mirror && "$ABA_ROOT/scripts/mirror-status.sh" --shell 2>/dev/null) || true
 		if echo "$_ms_out" | grep -q '^mirror_has_release=true'; then
 			_mirror_has_release=true
 		fi
@@ -242,7 +242,7 @@ shell)
 		# In --all mode, also run cluster-status if clusters exist
 		if [ $_cluster_count -gt 0 ]; then
 			echo
-			"$ABA_ROOT"/scripts/cluster-status.sh
+			"$ABA_ROOT/scripts/cluster-status.sh"
 		fi
 
 		echo

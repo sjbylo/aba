@@ -71,7 +71,7 @@ fi
 if [ ! -f .primed ]; then
 	if [ ! -f agent-config.yaml ] || macs_should_apply || cluster_conf_outranks_agent; then
 		aba_info "Generating agent-config.yaml for review (cluster.conf + MACs from macs.conf, or placeholders) ..."
-		scripts/create-agent-config.sh || {
+		"$ABA_ROOT/scripts/create-agent-config.sh" || {
 			aba_progress "FAIL|ci_config"
 			aba_abort "Failed to generate agent-config.yaml for review"
 		}
@@ -288,7 +288,7 @@ fi
 
 if [ "$_do_regen" -eq 1 ] && [ ! -f .primed ]; then
 	aba_info "Regenerating agent-config.yaml from cluster.conf / macs.conf ..."
-	scripts/create-agent-config.sh || {
+	"$ABA_ROOT/scripts/create-agent-config.sh" || {
 		aba_progress "FAIL|ci_config"
 		aba_abort "Failed to regenerate agent-config.yaml"
 	}

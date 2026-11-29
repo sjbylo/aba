@@ -396,6 +396,55 @@ else
 	_fail "--reg-port outside a mirror directory was accepted"
 fi
 
+# A registered or installed registry locks vendor and port. Same value is allowed.
+_prep_locked_reg() {
+	mkdir -p "$SANDBOX_HOME/.aba/mirror/mirror"
+	cat >"$SANDBOX_HOME/.aba/mirror/mirror/state.sh" <<EOF
+reg_vendor=$1
+reg_host=con4.example.com
+reg_port=$2
+EOF
+}
+_prep=_prep_locked_existing
+_prep_locked_existing() { _prep_locked_reg existing 9444; }
+
+_invoke --dir mirror --vendor docker --help
+if [ "$(_rc)" -ne 0 ] && grep -q 'unregister' "$WORK/err" && grep -q 'reg_vendor is locked' "$WORK/err"; then
+	_pass "--vendor refused while a registry is registered"
+	_unchanged "--vendor while registered"
+else
+	_fail "--vendor while registered (exit $(_rc))"
+	_show_err
+fi
+
+_prep=_prep_locked_existing
+_invoke --dir mirror --reg-port 5002 --help
+if [ "$(_rc)" -ne 0 ] && grep -q 'unregister' "$WORK/err" && grep -q 'reg_port is locked to' "$WORK/err"; then
+	_pass "--reg-port refused while a registry is registered"
+	_unchanged "--reg-port while registered"
+else
+	_fail "--reg-port while registered (exit $(_rc))"
+	_show_err
+fi
+
+_prep=_prep_locked_existing
+if _run "--reg-port same as registered state" --dir mirror --reg-port 9444 --help; then
+	_expect "$REPO/mirror/mirror.conf" reg_port 9444
+fi
+
+_prep_locked_docker() { _prep_locked_reg docker 8443; }
+_prep=_prep_locked_docker
+_invoke --dir mirror --vendor quay --help
+if [ "$(_rc)" -ne 0 ] && grep -q 'uninstall' "$WORK/err" && grep -q 'reg_vendor is locked' "$WORK/err"; then
+	_pass "--vendor refused while a registry is installed"
+	_unchanged "--vendor while installed"
+else
+	_fail "--vendor while installed (exit $(_rc))"
+	_show_err
+fi
+
+rm -rf "$SANDBOX_HOME/.aba/mirror/mirror"
+
 _invoke --dir mirror --data-dir relative --help
 if [ "$(_rc)" -ne 0 ] && cmp -s "$SNAP_MIRROR" "$REPO/mirror/mirror.conf"; then
 	_pass "--data-dir relative is rejected"

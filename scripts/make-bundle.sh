@@ -17,7 +17,7 @@ _wait_for_cli_downloads() {
 	aba_progress "START|bnd_cli_wait"
 	local _max=3
 	for (( _try=1; _try<=_max; _try++ )); do
-		if scripts/cli-download-all.sh --wait >&2; then
+		if "$ABA_ROOT/scripts/cli-download-all.sh" --wait >&2; then
 			# Optional convenience CLIs (warn-and-continue — not required by ABA)
 			cli_download_extra_clis --wait >&2
 			aba_progress "DONE|bnd_cli_wait"
@@ -25,7 +25,7 @@ _wait_for_cli_downloads() {
 		fi
 		[ $_try -lt $_max ] || { aba_progress "FAIL|bnd_cli_wait"; aba_info "CLI download failed after $_max attempts." >&2; return 1; }
 		aba_info "CLI download failed (attempt $_try/$_max), resetting and retrying in 30s ..." >&2
-		scripts/cli-download-all.sh --reset >&2
+		"$ABA_ROOT/scripts/cli-download-all.sh" --reset >&2
 		sleep 30
 	done
 }
@@ -73,7 +73,7 @@ aba_debug "Config: aba.conf ask=$ask ASK_OVERRIDE=$ASK_OVERRIDE"
 
 # This will have been completed beforehand, but just in case!
 aba_debug "Installing required RPMs from templates/rpms-external.txt"
-install_rpms $(cat templates/rpms-external.txt) || exit 1
+install_rpms $(cat "$ABA_ROOT/templates/rpms-external.txt") || exit 1
 
 
 aba_debug "Normalizing and verifying aba.conf"
@@ -81,7 +81,7 @@ source <(normalize-aba-conf)
 verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
 aba_debug "Configuration verified: ocp_version=$ocp_version ocp_channel=$ocp_channel"
 
-scripts/progress-plan.sh bundle
+"$ABA_ROOT/scripts/progress-plan.sh" bundle
 aba_progress "START|bnd_preflight"
 
 # Warn if release images are excluded — bundle can't install a cluster
@@ -93,7 +93,7 @@ fi
 
 # Kick off CLI downloads early (non-blocking) so they run in parallel with oc-mirror
 aba_debug "Starting CLI downloads in background (will be waited on later)"
-scripts/cli-download-all.sh
+"$ABA_ROOT/scripts/cli-download-all.sh"
 cli_download_extra_clis
 
 if [ "$bundle_dest_file" = "-" ]; then

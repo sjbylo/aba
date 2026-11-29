@@ -18,10 +18,10 @@ verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
 verify-cluster-conf || exit 1
 verify-mirror-conf || aba_abort "Invalid or incomplete mirror.conf. Check the errors above and fix mirror/mirror.conf."
 
-scripts/progress-plan.sh day2-osus
+"$ABA_ROOT/scripts/progress-plan.sh" day2-osus
 aba_progress "START|osus_access"
 
-scripts/cli-install-all.sh --wait oc
+"$ABA_ROOT/scripts/cli-install-all.sh" --wait oc
 
 # Stop processing (CatalogSources and Signatures etc) if this cluster is a connected cluster!
 if ! image_source_is_mirror; then
@@ -163,7 +163,7 @@ if ! oc get catalogsource -n openshift-marketplace -o name 2>/dev/null | grep -q
 	aba_warn "No CatalogSources found in OperatorHub." \
 		"'aba day2' must run first to configure OperatorHub before OSUS can be installed."
 	if ask "Run 'aba day2' now"; then
-		scripts/day2.sh || exit 1
+		"$ABA_ROOT/scripts/day2.sh" || exit 1
 	else
 		aba_abort "Cannot install OSUS without CatalogSources. Run 'aba day2' first."
 	fi

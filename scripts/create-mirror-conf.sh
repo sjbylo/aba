@@ -30,7 +30,7 @@ if [ -z "$ocp_major" ]; then
 fi
 export hostname
 hostname=$(hostname -s)
-if ! scripts/j2 templates/mirror.conf.j2 > mirror.conf; then
+if ! "$ABA_ROOT/scripts/j2" "$ABA_ROOT/templates/mirror.conf.j2" > mirror.conf; then
 	rm -f mirror.conf
 	aba_abort "Could not render mirror.conf"
 fi

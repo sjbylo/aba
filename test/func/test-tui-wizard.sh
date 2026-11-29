@@ -23,7 +23,9 @@ _wiz_ps_restore() {
 _wiz_ps_hide() {
 	# Do not use an unquoted ~ in the remote case pattern. Bash expands it
 	# before the match, so ~/.pull-secret.json never hits ~/*.
-	_WIZ_PS=$($_TUI_SSH 'f=$(grep "^pull_secret_file=" "$HOME/aba/aba.conf" | head -1 | cut -d= -f2- | tr -d "\"'\''[:space:]"); [ -n "$f" ] || f="~/.pull-secret.json"; if [ "${f:0:2}" = "~/" ]; then f="$HOME/${f:2}"; elif [ "$f" = "~" ]; then f="$HOME"; fi; [ -f "$f" ] || exit 1; mv "$f" "$f.tui-away"; printf "%s\n" "$f"') || return 1
+	# Drop the inline comment before stripping whitespace. Otherwise the
+	# comment is glued onto the path and the real file looks missing.
+	_WIZ_PS=$($_TUI_SSH 'f=$(grep "^pull_secret_file=" "$HOME/aba/aba.conf" | head -1 | cut -d= -f2- | sed "s/[[:space:]]*#.*//" | tr -d "\"'\''[:space:]"); [ -n "$f" ] || f="~/.pull-secret.json"; if [ "${f:0:2}" = "~/" ]; then f="$HOME/${f:2}"; elif [ "$f" = "~" ]; then f="$HOME"; fi; [ -f "$f" ] || exit 1; mv "$f" "$f.tui-away"; printf "%s\n" "$f"') || return 1
 	[ -n "$_WIZ_PS" ]
 }
 trap '_wiz_ps_restore || true' EXIT

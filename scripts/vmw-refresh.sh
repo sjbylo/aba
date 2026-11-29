@@ -13,17 +13,17 @@ aba_debug "Starting: $0 $* in $PWD"
 # Exit 2 from vmw-exists = hypervisor unreachable — must abort, not skip.
 # Capture via || so set -e / ERR trap do not treat "no VMs" (exit 1) as fatal.
 _exists_rc=0
-scripts/vmw-exists.sh || _exists_rc=$?
+"$ABA_ROOT/scripts/vmw-exists.sh" || _exists_rc=$?
 if [ $_exists_rc -eq 2 ]; then
 	aba_abort "Cannot reach vCenter — refusing to refresh (existing VMs may still be running)"
 elif [ $_exists_rc -eq 0 ]; then
-	scripts/vmw-delete.sh || true
+	"$ABA_ROOT/scripts/vmw-delete.sh" || true
 fi
 
 # New VMs have not been through the agent probe yet.
 rm -f .install-complete .vms-ready .agent-wait-done
 
-scripts/vmw-create.sh --start --nomaccheck  # Do not re-check the mac addresses since we are re-creating the exact same VMs
+"$ABA_ROOT/scripts/vmw-create.sh" --start --nomaccheck  # Do not re-check the mac addresses since we are re-creating the exact same VMs
 
 aba_progress "DONE|ci_vms" || true
 # vmw-create.sh --start already powered the VMs on. Close Boot nodes here so

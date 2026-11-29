@@ -273,7 +273,7 @@ e2e_run_remote -q "Restore data dir" \
 
 # Negative path: data/ exists but no mirror_*.tar (and no transfer tars)
 e2e_run_remote -q "Move mirror_*.tar and transfer tars aside" \
-	"cd ~/aba && mkdir -p mirror/data/.tmp-bak && mv mirror/data/mirror_*.tar mirror/data/.tmp-bak/ || true && mv mirror/data/aba-transfer*.tar mirror/data/.tmp-bak/ 2>/dev/null || true"
+	"cd ~/aba && mkdir -p mirror/data/.tmp-bak && mv mirror/data/mirror_*.tar mirror/data/.tmp-bak/ || true && mv mirror/data/aba-transfer*.tar mirror/data/.tmp-bak/ 2>/dev/null || true && rm -f mirror/data/.images-loaded"
 e2e_run_must_fail_remote "Load without mirror_*.tar should fail" \
 	"cd ~/aba && aba -d mirror load"
 e2e_run_remote -q "Restore mirror_*.tar and transfer tars" \

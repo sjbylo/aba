@@ -30,9 +30,9 @@ if [ -s "$regcreds_dir/state.sh" ]; then
 	# PLANs are emitted by _progress_plan-uninstall Makefile target (scripts/progress-plan.sh)
 
 	if [ "$reg_ssh_key" ]; then
-		exec scripts/reg-uninstall-${reg_vendor}-remote.sh "$@"
+		exec "$ABA_ROOT/scripts/reg-uninstall-${reg_vendor}-remote.sh" "$@"
 	else
-		exec scripts/reg-uninstall-${reg_vendor}.sh "$@"
+		exec "$ABA_ROOT/scripts/reg-uninstall-${reg_vendor}.sh" "$@"
 	fi
 fi
 

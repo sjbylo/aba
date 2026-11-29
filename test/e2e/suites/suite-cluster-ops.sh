@@ -883,7 +883,7 @@ e2e_run "Set verify_conf=conf" \
 	"aba --verify conf"
 
 e2e_run "Run verify-release-image.sh with verify_conf=conf" \
-	"cd $SNO && scripts/verify-release-image.sh"
+	"cd $SNO && ~/aba/scripts/verify-release-image.sh"
 
 e2e_run "Assert mirror binary re-extracted despite verify_conf=conf" \
 	"test -x $SNO/$_MIRROR_BIN"

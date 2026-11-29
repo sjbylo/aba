@@ -57,7 +57,7 @@ verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
 verify-cluster-conf || exit 1
 verify-mirror-conf || aba_abort "Invalid or incomplete mirror.conf. Check the errors above and fix mirror/mirror.conf."
 
-scripts/progress-plan.sh day2-virt
+"$ABA_ROOT/scripts/progress-plan.sh" day2-virt
 aba_progress "START|virt_access"
 
 if ! image_source_is_mirror; then
@@ -66,7 +66,7 @@ if ! image_source_is_mirror; then
 	exit 0
 fi
 
-scripts/cli-install-all.sh --wait oc
+"$ABA_ROOT/scripts/cli-install-all.sh" --wait oc
 
 aba_info "Accessing the cluster ..."
 

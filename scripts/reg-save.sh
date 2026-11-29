@@ -108,13 +108,13 @@ sleep 1
 #run_once -w -i download_all_cli -- make -sC ../cli download #|| aba_abort "Downloading CLI binaries failed.  Please try again!"
 # Start downloads if not already running (non-blocking, parallel)
 aba_debug "Starting CLI downloads"
-scripts/cli-download-all.sh
+"$ABA_ROOT/scripts/cli-download-all.sh"
 cli_download_extra_clis
 
 # Also download CLIs for the upgrade version (needed on disconnected host)
 if [ "${ocp_upgrade_to:-}" ] && [ "$ocp_upgrade_to" != "$ocp_version" ]; then
 	aba_info "Downloading CLI binaries for upgrade version $ocp_upgrade_to ..."
-	scripts/cli-download-all.sh --upgrade-to "$ocp_upgrade_to"
+	"$ABA_ROOT/scripts/cli-download-all.sh" --upgrade-to "$ocp_upgrade_to"
 fi
 
 # Re-enable colored output now that CLI downloads are done.
@@ -134,7 +134,7 @@ aba_debug "oc-mirror is ready"
 
 # Ensure the RH pull secret files are located in the right places
 aba_debug "Creating containers auth file"
-scripts/create-containers-auth.sh || exit 1
+"$ABA_ROOT/scripts/create-containers-auth.sh" || exit 1
 
 mkdir -p data
 
@@ -143,7 +143,7 @@ rm -f data/aba-transfer.tar data/aba-transfer-metadata.json
 aba_debug "Removed any stale aba-transfer.tar from data/"
 
 # Disk need vs free space is printed by mirror-status (op=save).
-scripts/mirror-status.sh op=save
+"$ABA_ROOT/scripts/mirror-status.sh" op=save
 
 # Abort early if imageset has no active content — oc-mirror would fail with "no images to copy"
 if ! sed -n '/^mirror:/,$ p' data/imageset-config.yaml 2>/dev/null | grep -q '^  [^#]'; then
@@ -200,7 +200,7 @@ aba_progress "DONE|sv_save"
 # This is a visible background wait — if downloads are still running,
 # the progress dialog shows "Wait for CLI tools [In Progress]".
 aba_progress "START|sv_cli_wait"
-scripts/cli-download-all.sh --wait
+"$ABA_ROOT/scripts/cli-download-all.sh" --wait
 cli_download_extra_clis --wait
 aba_progress "DONE|sv_cli_wait"
 
@@ -222,7 +222,7 @@ _bundle_files=()
 [ -f "data/imageset-config-digest.yaml" ] && _bundle_files+=("mirror/data/imageset-config-digest.yaml")
 
 # Catalog indexes — keeps disco's operator knowledge fresh on each transfer
-for _idx in ../.index/*-operator-index-v*; do
+for _idx in "$ABA_ROOT"/.index/*-operator-index-v*; do
 	[ -f "$_idx" ] && _bundle_files+=(".index/$(basename "$_idx")")
 done
 
@@ -232,8 +232,8 @@ if [ "$_is_upgrade" ]; then
 
 	# CLI tarballs for the upgrade target version (all rhel variants).
 	# Base version CLIs are already on the disconnected host from the initial install.
-	for _cli_tar in ../cli/openshift-client-linux-*-"${_bundle_ver}"*.tar.gz \
-	                ../cli/openshift-install-linux-"${_bundle_ver}"*.tar.gz; do
+	for _cli_tar in "$ABA_ROOT"/cli/openshift-client-linux-*-"${_bundle_ver}"*.tar.gz \
+	                "$ABA_ROOT"/cli/openshift-install-linux-"${_bundle_ver}"*.tar.gz; do
 		[ -f "$_cli_tar" ] && _bundle_files+=("cli/$(basename "$_cli_tar")")
 	done
 

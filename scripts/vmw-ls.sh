@@ -6,7 +6,7 @@ source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
-if [ -s vmware.conf ]; then
+if aba_hv_conf_ready vmware.conf; then
 	ensure_govc
 	source <(normalize-vmware-conf)  # This is needed for $VC_FOLDER
 else

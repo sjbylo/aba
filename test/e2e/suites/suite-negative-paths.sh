@@ -78,7 +78,7 @@ test_end 0
 # ============================================================================
 test_begin "aba.conf validation"
 
-_ABA_VERIFY="cd mirror && bash -c 'source scripts/include_all.sh && source <(normalize-aba-conf) && verify-aba-conf'"
+_ABA_VERIFY="cd mirror && bash -c 'source ~/aba/scripts/include_all.sh && source <(normalize-aba-conf) && verify-aba-conf'"
 
 e2e_run "Set bad ocp_version" "sed -i 's/^ocp_version=.*/ocp_version=NOTAVERSION/' aba.conf"
 e2e_run_must_fail "Bad ocp_version rejected" "$_ABA_VERIFY"
@@ -237,7 +237,7 @@ e2e_run "Set reg_host to match stale state" \
 e2e_run "Remove .available to trigger install path" \
 	"rm -f mirror/.available"
 e2e_run_must_fail "Stale state must be detected (abort with unreachable message)" \
-	"cd mirror && bash -c 'source scripts/reg-common.sh && reg_load_config && reg_detect_existing'"
+	"cd mirror && bash -c 'source ~/aba/scripts/reg-common.sh && reg_load_config && reg_detect_existing'"
 e2e_run "Verify state.sh preserved for investigation" \
 	"test -f ~/.aba/mirror/mirror/state.sh"
 e2e_run "Cleanup stale state test" \

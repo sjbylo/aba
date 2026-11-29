@@ -34,7 +34,7 @@ echo
 # Attempt oc login with retries (cluster may still be starting up)
 _login_ok=false
 for _try in 1 2; do
-	if scripts/show-cluster-login.sh 2>/dev/null | bash >/dev/null 2>&1; then
+	if "$ABA_ROOT/scripts/show-cluster-login.sh" 2>/dev/null | bash >/dev/null 2>&1; then
 		_login_ok=true
 		break
 	fi

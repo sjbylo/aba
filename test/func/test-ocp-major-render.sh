@@ -81,6 +81,9 @@ _err=$(
 		cd "$_td" || exit 1
 		# shellcheck disable=SC1091
 		source "$OLDPWD/scripts/include_all.sh"
+		# The render calls $ABA_ROOT/scripts/j2. Point that at the stub after
+		# include_all has loaded. A preset would also skip root discovery.
+		export ABA_ROOT="$_td"
 		eval "$(awk '/^_ocp_render_image_content_sources\(\)/{p=1} p{print} p && /^_render_image_content_sources\(\)/{w=1} w && /^}/{exit}' "$OLDPWD/scripts/create-install-config.sh")"
 		ocp_version=4.19.5
 		_render_image_content_sources
@@ -104,7 +107,8 @@ verify_conf=off
 ask=false
 editor=none
 EOF
-if ( cd "$_td" && bash scripts/create-mirror-conf.sh -f yes ) \
+# aba.conf is the repo file. This temp directory is that repo.
+if ( cd "$_td" && ABA_ROOT="$_td" bash scripts/create-mirror-conf.sh -f yes ) \
 	&& grep -q '^reg_path=/ocp4/openshift4' "$_td/mirror.conf"; then
 	_pass "new mirror.conf uses /ocp4/openshift4"
 else
@@ -119,7 +123,7 @@ verify_conf=off
 ask=false
 editor=none
 EOF
-if ( cd "$_td" && bash scripts/create-mirror-conf.sh -f yes ) \
+if ( cd "$_td" && ABA_ROOT="$_td" bash scripts/create-mirror-conf.sh -f yes ) \
 	&& grep -q '^reg_path=/ocp5/openshift5' "$_td/mirror.conf"; then
 	_pass "new mirror.conf uses /ocp5/openshift5"
 else

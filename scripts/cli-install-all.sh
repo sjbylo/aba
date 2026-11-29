@@ -28,7 +28,7 @@ export PLAIN_OUTPUT=1
 # In bundle mode, tarballs are already in the archive -- no downloads to wait for.
 if [ "$ro_opt" != "-r" ] && ! is_bundle_mode; then
 	aba_debug "Waiting for CLI downloads to complete before extracting"
-	scripts/cli-download-all.sh --wait "${tool_filter[@]}"
+	"$ABA_ROOT/scripts/cli-download-all.sh" --wait "${tool_filter[@]}"
 	aba_debug "CLI downloads complete"
 fi
 

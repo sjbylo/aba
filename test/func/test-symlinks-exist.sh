@@ -1,38 +1,36 @@
 #!/bin/bash
-# Test: Verify expected symlinks exist in subdirectories
-# Ensures scripts can access shared resources
-#
-# NOTE: Symlinks are created by 'make init' in subdirectories (cli/, mirror/, etc.)
-#       This test verifies they exist after initialization, not on fresh clone.
+# Init does not create convenience links to scripts, templates, cli, aba.conf,
+# or .index. A cluster's mirror link is the image source and stays.
 
 cd "$(dirname "$0")/../.."
 
-echo "Test: Check symlinks exist in subdirectories"
-echo "(Symlinks created by 'make init' in subdirectories)"
+echo "Test: init does not create convenience symlinks"
 echo ""
 
 failed=0
 
-# The link text may be relative or absolute. It has to reach the repo directory.
-check_reaches() {
-	local link="$1"
-	local dest="$2"
+if grep -E 'ln -f?s? .*(SCRIPTS|TEMPLATES)|ln -fs \$\(ABA_ROOT\)/(cli|aba\.conf|\.index)' \
+	templates/Makefile.mirror templates/Makefile.cluster cli/Makefile; then
+	echo "✗ FAIL: init still creates a convenience link"
+	failed=1
+else
+	echo "✓ PASS: mirror, cluster, and cli init do not link scripts, templates, cli, aba.conf, or .index"
+fi
 
-	if [ ! -L "$link" ]; then
-		echo "✗ FAIL: Symlink $link does not exist"
-		return 1
-	elif [ "$(readlink -f "$link")" != "$(readlink -f "$dest")" ]; then
-		echo "✗ FAIL: Symlink $link points to $(readlink "$link"), expected $dest"
-		return 1
-	else
-		echo "✓ PASS: $link -> $(readlink "$link")"
-		return 0
-	fi
-}
+if grep -q 'ln -sfn \$(ABA_ROOT)/\$$_is mirror' templates/Makefile.cluster; then
+	echo "✓ PASS: cluster init still links mirror to the image source"
+else
+	echo "✗ FAIL: cluster init no longer links the image source"
+	failed=1
+fi
 
-check_reaches "cli/scripts" "$PWD/scripts" || failed=1
-check_reaches "mirror/scripts" "$PWD/scripts" || failed=1
-check_reaches "mirror/cli" "$PWD/cli" || failed=1
+if grep -n 'ln -s ../vmware.conf' scripts/include_all.sh scripts/aba.sh \
+	|| grep -n 'ln -s $(ABA_ROOT)/kvm.conf' templates/Makefile.cluster; then
+	echo "✗ FAIL: vmware.conf or kvm.conf is still linked into the cluster dir"
+	failed=1
+else
+	echo "✓ PASS: vmware.conf and kvm.conf are resolved, not linked"
+fi
 
 echo ""
 if [ $failed -eq 0 ]; then
@@ -40,11 +38,5 @@ if [ $failed -eq 0 ]; then
 	exit 0
 else
 	echo "✗ SOME TESTS FAILED"
-	echo ""
-	echo "NOTE: Symlinks are created by running:"
-	echo "  make init           # In aba root (creates cli/scripts, etc.)"
-	echo "  make -C mirror init # Creates mirror/cli, mirror/scripts, etc."
-	echo "  make -C cli init    # Creates cli/scripts"
 	exit 1
 fi
-

@@ -36,7 +36,7 @@ _populate_shipped_indexes
 _have_all=true
 for _ver in "${_versions_to_wait[@]}"; do
 	for catalog in $(dist_catalogs); do
-		[[ -s ".index/${catalog}-index-v${_ver}" ]] || { _have_all=false; break 2; }
+		[[ -s "$ABA_ROOT/.index/${catalog}-index-v${_ver}" ]] || { _have_all=false; break 2; }
 	done
 done
 

@@ -13,7 +13,7 @@ fi
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
-if [ -s kvm.conf ]; then
+if aba_hv_conf_ready kvm.conf; then
 	ensure_virsh
 	source <(normalize-kvm-conf)
 else
@@ -22,8 +22,8 @@ else
 fi
 
 if [ -z "${CLUSTER_NAME:-}" ]; then
-	scripts/cluster-config-check.sh || exit 1
-	eval "$(scripts/cluster-config.sh)" || exit 1
+	"$ABA_ROOT/scripts/cluster-config-check.sh" || exit 1
+	eval "$($ABA_ROOT/scripts/cluster-config.sh)" || exit 1
 fi
 
 CP_MAC_ADDRS_ARRAY=($CP_MAC_ADDRS)
@@ -32,7 +32,7 @@ WKR_MAC_ADDRS_ARRAY=($WKR_MAC_ADDRS)
 aba_info "Provisioning VMs on KVM host ..."
 
 if [ -z "${NO_MAC_CHECK:-}" ]; then
-	scripts/check-macs.sh || exit 1
+	"$ABA_ROOT/scripts/check-macs.sh" || exit 1
 fi
 
 source <(normalize-aba-conf)

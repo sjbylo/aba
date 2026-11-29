@@ -40,6 +40,6 @@ make install
 
 # Step 4: Day-2 configuration
 aba_info "Step 4/4: Applying day-2 configuration ..."
-../scripts/day2.sh
+"$ABA_ROOT/scripts/day2.sh"
 
 aba_success "Primed deployment complete for cluster: $(basename "$PWD")"

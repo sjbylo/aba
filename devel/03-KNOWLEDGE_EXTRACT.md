@@ -34,9 +34,14 @@ Things that must always be true in a correct ABA system.
    `aba.sh`.
    *Sources: RULES_OF_ENGAGEMENT.md, ARCHITECTURE_VISION.md*
 
-5. **`$ABA_ROOT` is only for `aba.sh` and `abatui.sh`.** All other scripts use
-   relative paths. Test: `test/func/test-aba-root-only-in-aba-sh.sh`.
-   *Sources: DECISIONS.md, RULES_OF_ENGAGEMENT.md*
+5. **`$ABA_ROOT` is assigned only where the repo is discovered.** `aba.sh`
+   (from the current directory), `scripts/include_all.sh` (from the script
+   path when empty), and `tui/v2/abatui2.sh`. Other scripts read repo files
+   from `$ABA_ROOT` and work-directory files from the current directory.
+   The older rule (only `aba.sh` and `abatui.sh` may use it; everyone else
+   uses relative paths) is superseded by ADR-020.
+   Test: `test/func/test-aba-root-only-in-aba-sh.sh`.
+   *Sources: ADR-020, DECISIONS.md*
 
 6. **Only `run_once()` may access `~/.aba/runner/`.** No hand-rolled locks/PIDs.
    *Sources: RULES_OF_ENGAGEMENT.md*
@@ -198,9 +203,10 @@ Things that broke and must not break again.
     *Sources: fix_delete_error_masking plan, reliable_vm_delete plan*
 
 11. **Moving VM lifecycle from Makefile to `aba.sh` dropped auto-symlink** of
-    `vmware.conf`/`kvm.conf` into cluster dirs. Fix: `_ensure_hv_ready` recreates
-    symlinks.
-    *Sources: fix_vmware.conf_symlink_regression plan*
+    `vmware.conf`/`kvm.conf` into cluster dirs. That was restored by recreating
+    the symlink. ADR-020 replaces the symlink with a lookup: a file in the
+    cluster directory overrides, otherwise the repo file is the default.
+    *Sources: fix_vmware.conf_symlink_regression plan, ADR-020*
 
 12. **Stale `~/.aba/config` without `OC_MIRROR_FLAGS`** plus empty default caused
     oc-mirror 4.21+ unsigned operator failures.

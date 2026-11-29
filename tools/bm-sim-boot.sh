@@ -6,7 +6,8 @@
 #            boots the already-built agent ISO without switching platform=vmw.
 # CALLED BY: Developer / tester only — never by ABA runtime or Make.
 # CWD:       Any; resolves cluster dir from arg or current directory.
-# REQUIRES:  cluster.conf, vmware.conf, macs.conf (or mac_prefix),
+# REQUIRES:  cluster.conf, vmware.conf (cluster file or the repo default),
+#            macs.conf (or mac_prefix),
 #            iso-agent-based/agent.*.iso already built (`aba iso`).
 # PRODUCES:  Datastore ISO images/agent-<cluster>.iso; cluster VMs created,
 #            ISO attached, powered on.
@@ -55,9 +56,12 @@ if [ ! -f cluster.conf ]; then
 	exit 1
 fi
 
-if [ ! -s vmware.conf ]; then
-	echo "Error: vmware.conf missing in $CLUSTER_DIR" >&2
-	echo "Run 'aba -d $(basename "$CLUSTER_DIR") vmw' first (needed even for BM sim)." >&2
+# shellcheck source=scripts/include_all.sh
+source "$ABA_ROOT/scripts/include_all.sh"
+# A file in the cluster directory overrides the repo default.
+if ! aba_hv_conf_ready vmware.conf; then
+	echo "Error: vmware.conf missing in $CLUSTER_DIR and in $ABA_ROOT" >&2
+	echo "Run 'aba vmw' first (needed even for BM sim)." >&2
 	exit 1
 fi
 
@@ -70,12 +74,12 @@ if [ ! -s "$ISO" ]; then
 	exit 1
 fi
 
-# Cluster scripts/ is a symlink into the ABA tree; run from cluster CWD.
+# Run from the cluster directory. The scripts live in the repo.
 echo "[ABA] BM sim: upload ISO + create/start VMs in $CLUSTER_DIR"
 echo "[ABA]   ISO: $ISO ($(du -h "$ISO" | awk '{print $1}'))"
 
-scripts/vmw-upload.sh
-scripts/vmw-refresh.sh
+"$ABA_ROOT/scripts/vmw-upload.sh"
+"$ABA_ROOT/scripts/vmw-refresh.sh"
 
 echo "[ABA] BM sim: VMs powered on with agent ISO attached."
 echo "[ABA] Next: aba -d $(basename "$CLUSTER_DIR") mon"

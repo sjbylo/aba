@@ -23,8 +23,8 @@ aba_debug "Starting: $0 $* in $PWD"
 trap - ERR  # We don't want to catch on error. error handling added below. 
 
 if [ ! "$CLUSTER_NAME" ]; then
-	scripts/cluster-config-check.sh || exit 1
-	eval "$(scripts/cluster-config.sh "$@")" || exit 1
+	"$ABA_ROOT/scripts/cluster-config-check.sh" || exit 1
+	eval "$($ABA_ROOT/scripts/cluster-config.sh "$@")" || exit 1
 fi
 
 aba_info "================================================================================="
@@ -94,7 +94,7 @@ aba_progress "DONE|ci_mon"
 #   (1) non-bm platform (short-circuit on `[ "$platform" = "bm" ]`),
 #   (2) absent bmc.conf (short-circuit on `[ -f bmc.conf ]`),
 #   (3) scripts/bmc-unmount.sh non-zero (D-13 says never; belt+braces).
-[ "$platform" = "bm" ] && [ -f bmc.conf ] && scripts/bmc-unmount.sh || true
+[ "$platform" = "bm" ] && [ -f bmc.conf ] && "$ABA_ROOT/scripts/bmc-unmount.sh" || true
 
 # --- Externalize cluster state (ADR-007) ---
 externalize_cluster_state

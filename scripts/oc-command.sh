@@ -1,6 +1,6 @@
 #!/bin/bash -e
 
-[ ! -f scripts/include_all.sh ] && echo "Error: Cluster directory $PWD not yet initialized!  See: aba cluster --help" >&2 && exit 1
+[ ! -f .init ] && echo "Error: Cluster directory $PWD not yet initialized!  See: aba cluster --help" >&2 && exit 1
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 trap - ERR
 

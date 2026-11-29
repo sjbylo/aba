@@ -29,12 +29,12 @@ WORK=$(mktemp -d /tmp/aba-index-link.XXXXXX)
 trap 'rm -rf "$WORK"' EXIT
 
 # Same shape as a clone: the directory exists and is empty of catalog files.
-mkdir -p "$WORK/repo/.index" "$WORK/repo/mirror/catalogs"
-printf '%s\n' 'demo-operator Demo stable' > "$WORK/repo/mirror/catalogs/redhat-operator-index-v4.22"
-ln -s ../.index "$WORK/repo/mirror/.index"
+# Shipped catalogs live in the repo, and .index is that repo's directory.
+mkdir -p "$WORK/repo/.index" "$WORK/repo/catalogs"
+printf '%s\n' 'demo-operator Demo stable' > "$WORK/repo/catalogs/redhat-operator-index-v4.22"
 
-if ( cd "$WORK/repo/mirror" && _populate_shipped_indexes ); then
-	_pass "populate uses the existing directory through the symlink"
+if ( ABA_ROOT="$WORK/repo" _populate_shipped_indexes ); then
+	_pass "populate uses the existing repo .index directory"
 else
 	_fail "populate failed even though .index already existed"
 fi

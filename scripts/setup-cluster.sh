@@ -51,7 +51,7 @@ else
 	aba_info "Creating '$name/cluster.conf' file for cluster type '${type:-standard}'."
 fi
 
-exec_cmd="scripts/create-cluster-conf.sh name=$name type=${type:-standard} domain=$domain starting_ip=$starting_ip ports=$ports ingress_vip=$ingress_vip master_cpu_count=$master_cpu_count master_mem=$master_mem worker_cpu_count=$worker_cpu_count worker_mem=$worker_mem data_disk=$data_disk api_vip=$api_vip ingress_vip=$ingress_vip num_workers=$num_workers num_masters=$num_masters vlan=$vlan ssh_key_file=$ssh_key_file image_source=$image_source"
+exec_cmd="$ABA_ROOT/scripts/create-cluster-conf.sh name=$name type=${type:-standard} domain=$domain starting_ip=$starting_ip ports=$ports ingress_vip=$ingress_vip master_cpu_count=$master_cpu_count master_mem=$master_mem worker_cpu_count=$worker_cpu_count worker_mem=$worker_mem data_disk=$data_disk api_vip=$api_vip ingress_vip=$ingress_vip num_workers=$num_workers num_masters=$num_masters vlan=$vlan ssh_key_file=$ssh_key_file image_source=$image_source"
 
 aba_debug "Running: $exec_cmd"
 

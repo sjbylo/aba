@@ -194,7 +194,7 @@ test_begin "cluster.conf validation"
 
 e2e_run "Backup good cluster.conf" "cp e2etmp/cluster.conf e2etmp/cluster.conf.good"
 
-_CLUSTER_VERIFY="cd e2etmp && bash -c 'source scripts/include_all.sh && source <(normalize-aba-conf) && source <(normalize-cluster-conf) && verify-cluster-conf'"
+_CLUSTER_VERIFY="cd e2etmp && bash -c 'source ~/aba/scripts/include_all.sh && source <(normalize-aba-conf) && source <(normalize-cluster-conf) && verify-cluster-conf'"
 
 e2e_run "Set bad cluster_name" "sed -i 's/^cluster_name=.*/cluster_name=-invalid-name/' e2etmp/cluster.conf"
 e2e_run_must_fail "Bad cluster_name rejected" "$_CLUSTER_VERIFY"
@@ -255,7 +255,7 @@ test_begin "mirror.conf validation"
 
 e2e_run "Backup good mirror.conf" "cp mirror/mirror.conf mirror/mirror.conf.good"
 
-_MIRROR_VERIFY="cd mirror && bash -c 'source scripts/include_all.sh && source <(normalize-aba-conf) && export regcreds_dir=\$HOME/.aba/mirror/mirror && source <(normalize-mirror-conf) && verify-mirror-conf'"
+_MIRROR_VERIFY="cd mirror && bash -c 'source ~/aba/scripts/include_all.sh && source <(normalize-aba-conf) && export regcreds_dir=\$HOME/.aba/mirror/mirror && source <(normalize-mirror-conf) && verify-mirror-conf'"
 
 e2e_run "Set bad reg_host" "sed -i 's/^reg_host=.*/reg_host=not_a_host/' mirror/mirror.conf"
 e2e_run_must_fail "Bad reg_host rejected" "$_MIRROR_VERIFY"

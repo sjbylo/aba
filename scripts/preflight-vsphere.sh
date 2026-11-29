@@ -27,23 +27,24 @@ if [ ! -d "$CLUSTER_DIR" ]; then
 fi
 cd "$CLUSTER_DIR"
 
-if [ ! -f scripts/include_all.sh ]; then
-	echo "ERROR: run from a cluster dir (scripts/ symlink not found in '$PWD')" >&2
+if [ ! -f .init ]; then
+	echo "ERROR: run from a cluster dir (.init not found in '$PWD')" >&2
 	echo "       Generate one with: aba cluster -n <name> -t sno --step cluster.conf" >&2
 	exit 2
 fi
 
-if [ ! -f vmware.conf ]; then
-	echo "ERROR: vmware.conf not found in '$PWD'" >&2
-	echo "       Copy your working vmware.conf into this cluster dir first." >&2
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
+
+# A file in this directory overrides the repo default.
+if ! aba_hv_conf_ready vmware.conf; then
+	echo "ERROR: vmware.conf not found in '$PWD' or in '$ABA_ROOT'" >&2
+	echo "       Run 'aba vmw' for the default, or place a vmware.conf here to override it." >&2
 	exit 2
 fi
 
 # Disable set -e so individual layer failures don't abort the wrapper
 # before the summary. Counters carry the status.
 set +e
-
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 # Surface aba_info lines too (the D-12 explanatory footer uses aba_info,

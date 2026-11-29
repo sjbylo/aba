@@ -147,7 +147,7 @@ systemctl reset-failed dnsmasq 2>/dev/null; systemctl restart dnsmasq || true"
 		;;
 
 	*)
-		echo "Usage: scripts/infra-dns.sh {add-cluster|remove-cluster <name> <domain>|add-mirror|remove-mirror|check}" >&2
+		echo "Usage: $ABA_ROOT/scripts/infra-dns.sh {add-cluster|remove-cluster <name> <domain>|add-mirror|remove-mirror|check}" >&2
 		exit 1
 		;;
 esac

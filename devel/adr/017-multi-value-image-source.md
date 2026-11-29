@@ -135,4 +135,5 @@ mirror's entries, so all existing scripts that reference `mirror/` or
 - ADR-012: Merge int_connection and mirror_name into image_source
 - BACKLOG: "Multi-value image_source for multi-mirror clusters"
 - `scripts/day2.sh`: Multi-mirror detection, CA merge, CS suffixing
+- ADR-020: the cluster `mirror` symlink stays. It is the image source, not a convenience link to the repo.
 - `test/e2e/suites/suite-cluster-ops.sh`: Test 9b (simulated) and 9d (real)

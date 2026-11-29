@@ -193,7 +193,6 @@ endef
 # so every ~/bin/* target also depends on the ~/bin directory via order-only prerequisite.
 .init:
 	mkdir -p ~/bin
-	ln -fs $(ABA_ROOT)/scripts
 	touch .init
 
 ~/bin:

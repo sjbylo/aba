@@ -355,7 +355,7 @@ _bm_rollback() {
 		aba_warn "BMC: partial-failure rollback - ejecting media from:$mounted_nodes"
 		# Unquoted $mounted_nodes: intentional IFS split of space-separated node names.
 		# Values are alphanumeric + underscore + hyphen only (bmc_host_ regex at source).
-		scripts/bmc-unmount.sh $mounted_nodes
+		"$ABA_ROOT/scripts/bmc-unmount.sh" $mounted_nodes
 		# D-18: remove state for successfully-rolled-back nodes so the next run
 		# starts them fresh at session-login.
 		for node in $mounted_nodes; do

@@ -16,7 +16,7 @@ else
 	platform=${platform:-bm}
 fi
 
-scripts/progress-plan.sh cluster-startup
+"$ABA_ROOT/scripts/progress-plan.sh" cluster-startup
 aba_progress "START|su_power"
 
 # Resolve kubeconfig (prefer externalized state under ~/.aba/, fall back to local)
@@ -31,7 +31,7 @@ fi
 export KUBECONFIG="$_kc"
 
 #aba_info "Ensuring CLI binaries are installed"
-scripts/cli-install-all.sh --wait oc
+"$ABA_ROOT/scripts/cli-install-all.sh" --wait oc
 
 server_url=$(grep " server: " "$KUBECONFIG" | awk '{print $NF}' | head -1)
 cluster_name=$(echo $server_url| grep -o -E '(([a-zA-Z](-?[a-zA-Z0-9])*)\.)+[a-zA-Z]{2,}:[0-9]{2,}' | sed "s/^api\.//g")
@@ -92,7 +92,7 @@ if [ "$platform" = "bm" ]; then
 			# ask -y: Enter and ask=false power the nodes on.
 			# aba -y sets ASK_OVERRIDE, so ask() answers yes and powers them on too.
 			ask -y "Power on bare-metal nodes via BMC" || _bm_startup_stop
-			scripts/bm-power.sh On || _bm_startup_stop
+			"$ABA_ROOT/scripts/bm-power.sh" On || _bm_startup_stop
 		# No BMC hosts: still prompt when ask=false. aba -y answers yes and waits.
 		elif ! ask -y --always "$(_bm_startup_ask)"; then
 			_bm_startup_stop

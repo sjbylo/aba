@@ -15,7 +15,7 @@ verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
 verify-mirror-conf || aba_abort "Invalid or incomplete mirror.conf. Check the errors above and fix mirror/mirror.conf."
 
 #aba_info "Ensuring CLI binaries are installed"
-scripts/cli-install-all.sh --wait oc openshift-install
+"$ABA_ROOT/scripts/cli-install-all.sh" --wait oc openshift-install
 
 if [ ! -x ~/bin/openshift-install ]; then
 	aba_abort "The ~/bin/openshift-install CLI is missing!  Please run aba first."

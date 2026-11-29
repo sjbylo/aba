@@ -6,7 +6,7 @@ source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
-if [ -s kvm.conf ]; then
+if aba_hv_conf_ready kvm.conf; then
 	ensure_virsh
 	source <(normalize-kvm-conf)
 else

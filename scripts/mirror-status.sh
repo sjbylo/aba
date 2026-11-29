@@ -485,7 +485,7 @@ _measure_local() {
 _prepare_disk_summaries() {
 	[ -s "$_isc" ] || return 0
 	local est=""
-	est=$(scripts/estimate-isc-size.sh --shell --isc "$_isc" 2>/dev/null) || est=""
+	est=$("$ABA_ROOT/scripts/estimate-isc-size.sh" --shell --isc "$_isc" 2>/dev/null) || est=""
 	[ -n "$est" ] || return 0
 	# shellcheck disable=SC2163
 	eval "$est"
@@ -617,7 +617,7 @@ op)
 	# Compact operation-specific summary (called by reg-save.sh / reg-sync.sh / reg-load.sh)
 	if [ "$_op" = "load" ]; then
 		# Load reads from transfer archive metadata, not config
-		if _ti_out=$(scripts/transfer-info.sh --shell 2>/dev/null); then
+		if _ti_out=$("$ABA_ROOT/scripts/transfer-info.sh" --shell 2>/dev/null); then
 			eval "$_ti_out"
 			_ver_display="${transfer_ocp_version:-unknown}"
 			if [ -n "${transfer_upgrade_to:-}" ] && [ "${transfer_upgrade_to}" != "${transfer_ocp_version:-}" ]; then
