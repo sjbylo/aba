@@ -9,7 +9,7 @@
 # Exit 0: proceed normally.
 # Exit 1: problem detected that blocks the build.
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 # Nothing to check if VMs were never created
@@ -33,7 +33,7 @@ if [ ! "$CLUSTER_NAME" ]; then
 	eval "$(scripts/cluster-config.sh)" || exit 1
 fi
 
-source scripts/vm-provider.sh
+source "$ABA_ROOT/scripts/vm-provider.sh"
 vm_provider_load "$_hv"
 
 _rc=0

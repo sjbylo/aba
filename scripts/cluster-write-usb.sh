@@ -8,7 +8,7 @@
 # IDEMPOTENT:   Yes (re-running overwrites the same device)
 # ENV:          USB_DEVICE — optional override for target device (e.g. /dev/sdb)
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 # Usual system-disk names. USB_DEVICE is the documented override, so a name
 # the operator set on purpose is not refused.

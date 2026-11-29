@@ -66,11 +66,11 @@ else
 	test_pass "Uses tabs for indentation"
 fi
 
-# 6. No $ABA_ROOT usage (only scripts/aba.sh uses $ABA_ROOT per CLAUDE.md)
-if grep -q '\$ABA_ROOT' "$SCRIPT"; then
-	test_fail "Uses \$ABA_ROOT (only scripts/aba.sh should)"
+# 6. Repo scripts come from ABA_ROOT, not the current directory.
+if grep -q 'source scripts/' "$SCRIPT"; then
+	test_fail "Still sources scripts/ from the current directory"
 else
-	test_pass "No \$ABA_ROOT usage"
+	test_pass "Repo scripts are not loaded from the current directory"
 fi
 
 # 7. No broken $(<file 2>/dev/null) pattern
@@ -349,6 +349,8 @@ _preflight_errors=0
 _preflight_warnings=0
 
 # Source the file under test (in THIS process; set -e is active).
+# Production sources this after include_all.sh, which has set ABA_ROOT.
+export ABA_ROOT="$PWD"
 source "$SCRIPT"
 
 # Temporary file for output capture (avoids subshell counter loss).

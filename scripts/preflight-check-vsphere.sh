@@ -612,7 +612,7 @@ _vsphere_probe_privileges() {
 	fi
 
 	# Source the curated privilege arrays. Re-sourcing is idempotent.
-	source scripts/vmware-required-privileges.sh
+	source "$ABA_ROOT/scripts/vmware-required-privileges.sh"
 
 	# D-17 mechanism: diff _preflight_errors pre/post for gap count (N);
 	# increment scopes_with_gaps in each scope block for (M).

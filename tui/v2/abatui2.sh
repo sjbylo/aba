@@ -116,7 +116,7 @@ trap 'exit 0' HUP TERM INT
 # =============================================================================
 
 # shellcheck disable=SC1091
-source scripts/include_all.sh
+source "$ABA_ROOT/scripts/include_all.sh"
 
 # OKD has no TUI. A missing distribution stays OpenShift.
 if ! dist_tui_allowed; then
@@ -319,7 +319,7 @@ _ps_path="${pull_secret_file:-$HOME/.pull-secret.json}"
 _ps_path="${_ps_path/#\~/$HOME}"                         # ~/foo → /home/user/foo
 if [[ -f "$_ps_path" ]]; then
 	tui_log "Starting background catalog pre-fetch"
-	setsid bash -c "source scripts/include_all.sh 2>/dev/null; aba_prefetch_catalogs" >>"$_TUI_LOG_FILE" 2>&1 &
+	setsid bash -c "source '$ABA_ROOT/scripts/include_all.sh' 2>/dev/null; aba_prefetch_catalogs" >>"$_TUI_LOG_FILE" 2>&1 &
 	_PREFETCH_PID=$!
 fi
 

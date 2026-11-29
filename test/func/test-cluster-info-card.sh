@@ -56,7 +56,7 @@ if has_line "$out" "[ABA] virt.example.com    5.0.1    VMware    compact, 3 mast
 	&& has_line "$out" "[ABA] Shell       . <(aba shell)" \
 	&& has_line "$out" "[ABA] Login       . <(aba login)" \
 	&& has_line "$out" "[ABA] Later       aba day2, aba day2-osus, aba day2-ntp" \
-	&& has_line "$out" "[ABA] Help        README.md, Day-2 Operations" \
+	&& has_line "$out" "[ABA] Help        ${ABA_ROOT}/README.md, Day-2 Operations" \
 	&& ! printf '%s\n' "$out" | grep -q 'sno' \
 	&& ! printf '%s\n' "$out" | grep -q '10.0.0.200' \
 	&& ! printf '%s\n' "$out" | grep -q 'aba info' \

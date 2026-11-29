@@ -22,7 +22,7 @@
 # (unless explicitly disabled by parent process via --quiet)
 [ -z "${INFO_ABA+x}" ] && export INFO_ABA=1
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 [ "$1" = "-f" ] && _isc_force=$2 && shift 2
 

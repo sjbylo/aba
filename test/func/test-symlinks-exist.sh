@@ -13,34 +13,26 @@ echo ""
 
 failed=0
 
-# Expected symlinks: link_path -> expected_target
-check_symlink() {
+# The link text may be relative or absolute. It has to reach the repo directory.
+check_reaches() {
 	local link="$1"
-	local target="$2"
-	
+	local dest="$2"
+
 	if [ ! -L "$link" ]; then
 		echo "✗ FAIL: Symlink $link does not exist"
 		return 1
-	elif [ "$(readlink "$link")" != "$target" ]; then
-		echo "✗ FAIL: Symlink $link points to $(readlink "$link"), expected $target"
+	elif [ "$(readlink -f "$link")" != "$(readlink -f "$dest")" ]; then
+		echo "✗ FAIL: Symlink $link points to $(readlink "$link"), expected $dest"
 		return 1
 	else
-		echo "✓ PASS: $link -> $target"
+		echo "✓ PASS: $link -> $(readlink "$link")"
 		return 0
 	fi
 }
 
-# Check each expected symlink
-for link in "cli/scripts" "mirror/scripts" "mirror/cli"; do
-	if [ "$link" = "cli/scripts" ]; then
-		target="../scripts"
-	elif [ "$link" = "mirror/scripts" ]; then
-		target="../scripts"
-	elif [ "$link" = "mirror/cli" ]; then
-		target="../cli"
-	fi
-	check_symlink "$link" "$target" || failed=1
-done
+check_reaches "cli/scripts" "$PWD/scripts" || failed=1
+check_reaches "mirror/scripts" "$PWD/scripts" || failed=1
+check_reaches "mirror/cli" "$PWD/cli" || failed=1
 
 echo ""
 if [ $failed -eq 0 ]; then

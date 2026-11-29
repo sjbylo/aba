@@ -10,7 +10,7 @@ if [ "$1" = "--nomaccheck" ]; then
 	NO_MAC_CHECK=1; shift
 fi
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 ensure_govc
@@ -73,7 +73,7 @@ if [ -z "${NO_MAC_CHECK:-}" ]; then
 	scripts/check-macs.sh || exit 1
 fi
 
-source scripts/vm-vmw.sh
+source "$ABA_ROOT/scripts/vm-vmw.sh"
 source <(normalize-aba-conf)
 source <(normalize-cluster-conf)
 

@@ -2,7 +2,7 @@
 # Create the pull secret for your existing mirror registry.
 # Usage: aba -d mirror -H myreg.example.com password 
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 

@@ -4,7 +4,7 @@
 # Uses the omr mirror-registry binary's 'install' command on the remote
 # host, which handles init, Quadlet creation, and service start.
 
-source scripts/reg-common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/reg-common.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 

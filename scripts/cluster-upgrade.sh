@@ -6,7 +6,7 @@
 # auto-detect (highest z-stream in mirror) > error.
 
 [ ! -f scripts/include_all.sh ] && echo "Error: Cluster directory $PWD not yet initialized! See: aba cluster --help" >&2 && exit 1
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 

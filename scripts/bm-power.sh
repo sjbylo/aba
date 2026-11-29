@@ -5,7 +5,7 @@
 # PowerState, so after Off the node IPs and VIPs are free for the next install.
 # Does not eject media or change the boot override.
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -21,8 +21,8 @@ bmc_has_hosts || aba_abort "No BMC hosts in bmc.conf: aba cannot power the bare-
 
 source <(normalize-aba-conf)  # Fetch the 'ask' param
 normalize-bmc-conf >/dev/null
-source scripts/bmc-redfish.sh
-source scripts/bmc-adapter-generic.sh
+source "$ABA_ROOT/scripts/bmc-redfish.sh"
+source "$ABA_ROOT/scripts/bmc-adapter-generic.sh"
 
 node_list=$(bmc_host_list)
 
@@ -69,9 +69,9 @@ for node in $node_list; do
 	adapter="${!type_var}"
 
 	# Re-source generic to revert any prior iRMC overlay before applying this node's overlay.
-	source scripts/bmc-adapter-generic.sh
+	source "$ABA_ROOT/scripts/bmc-adapter-generic.sh"
 	if [ "$adapter" = "irmc" ]; then
-		source scripts/bmc-adapter-irmc.sh
+		source "$ABA_ROOT/scripts/bmc-adapter-irmc.sh"
 	fi
 
 	if ! bmc_session_login "$node"; then

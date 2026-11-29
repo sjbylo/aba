@@ -44,15 +44,13 @@ reg_install_begin() {
 	reg_verify_localhost
 }
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
-# Installer archives live in <repo>/mirror/<vendor>/, including when this
-# command runs in a named mirror directory. cwd is that mirror directory.
+# Installer archives live in <repo>/mirror/<vendor>/, including when make
+# runs in a named mirror directory. ABA_ROOT is that repo.
 aba_installer_dir() {
 	local _vendor="${1:?}"
-	local _repo
-	_repo=$(cd .. && pwd)
-	printf '%s\n' "$_repo/mirror/$_vendor"
+	printf '%s\n' "$ABA_ROOT/mirror/$_vendor"
 }
 
 # Hidden backup path for regcreds — uses a dot-prefix so the glob
@@ -1384,7 +1382,8 @@ reg_quay_remove() {
 			local _scp="scp -i $reg_ssh_key -F $ssh_conf_file"
 			$_scp "$tarball" "$reg_ssh_user@$reg_host:$remote_tmp/" || \
 				aba_abort "Failed to copy mirror-registry tarball to $reg_host"
-			$ssh_cmd "mkdir -p '$_mirror_dir' && tar -C '$_mirror_dir' --no-same-owner -xmzf '$remote_tmp/$tarball'" || \
+			# scp stores the basename. $tarball is absolute (mirror/quay/...).
+			$ssh_cmd "mkdir -p '$_mirror_dir' && tar -C '$_mirror_dir' --no-same-owner -xmzf '$remote_tmp/$(basename "$tarball")'" || \
 				aba_abort "Failed to extract mirror-registry on $reg_host"
 			$ssh_cmd "rm -rf '$remote_tmp'"
 		fi

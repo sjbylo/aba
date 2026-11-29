@@ -22,8 +22,10 @@ if ! curl -f --retry 8 -sL --max-time 60 -o "$sums" "$sums_url"; then
 	echo "[ABA] Could not read Quay mirror-registry checksums. Leaving $(basename "$tarball")." >&2
 	exit 0
 fi
+# sha256sum --check looks up the basename in the current directory.
+# The archive lives under the repo mirror directory, not in the work directory.
 base=$(basename "$tarball")
-if grep "  ${base}$" "$sums" | sha256sum --check --status; then
+if ( cd "$(dirname "$tarball")" && grep "  ${base}$" "$sums" | sha256sum --check --status ); then
 	exit 0
 fi
 echo "[ABA] Replacing Quay mirror-registry tarball. It is not the pinned release." >&2

@@ -12,7 +12,7 @@
 #   - Applies day-2 config (CatalogSources, IDMS, custom manifests)
 # IDEMPOTENT:  Yes (each step uses Make markers; safe to re-run after interruption)
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 

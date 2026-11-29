@@ -1,7 +1,7 @@
 #!/bin/bash 
 # Upload iso image 
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 ensure_govc
 
@@ -31,7 +31,7 @@ fi
 
 echo Uploading image $ASSETS_DIR/agent.$ARCH.iso to [$ISO_DATASTORE] images/agent-${CLUSTER_NAME}.iso
 
-source scripts/vm-vmw.sh
+source "$ABA_ROOT/scripts/vm-vmw.sh"
 
 set +e
 trap - ERR

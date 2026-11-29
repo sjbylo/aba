@@ -3,7 +3,7 @@
 # Sets KUBECONFIG, runs oc login, enables bash completion for oc,
 # and drops into an interactive shell with a cluster-aware PS1.
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 

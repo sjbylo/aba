@@ -13,8 +13,12 @@ ifndef DEBUG_ABA
 MAKEFLAGS += --no-print-directory
 endif
 
-TEMPLATES := ../templates
-SCRIPTS   := ../scripts
+# Recipes start scripts. This makefile is one directory below the repo.
+ABA_ROOT := $(abspath ..)
+export ABA_ROOT
+
+TEMPLATES := $(ABA_ROOT)/templates
+SCRIPTS   := $(ABA_ROOT)/scripts
 
 # Older versions created a mirror -> . self-link here; scp -r, WinSCP and cp -rL loop on it.
 # Their run_once tasks saved "make -sC mirror ..." with this dir as CWD, and replaying that needs the link.
@@ -58,8 +62,8 @@ else
 endif
 MR_TARBALL_NAME := mirror-registry-$(MR_ARCH).tar.gz
 # Archives always live under the repo's mirror/<vendor>/, even when make
-# runs in a named mirror directory. From either place, ../mirror is that directory.
-INSTALLER_MIRROR := $(abspath ../mirror)
+# runs in a named mirror directory.
+INSTALLER_MIRROR := $(ABA_ROOT)/mirror
 MR_TARBALL := $(INSTALLER_MIRROR)/quay/$(MR_TARBALL_NAME)
 DOCKER_REG_FILE := $(INSTALLER_MIRROR)/docker/docker-reg-image.tgz
 OMR_FILE := $(INSTALLER_MIRROR)/omr/omr-image.tgz
@@ -116,15 +120,15 @@ all: install
 ##@ Help-related tasks
 .PHONY: help
 help: ## Help
-	@cat ../others/help-mirror.txt
+	@cat $(ABA_ROOT)/others/help-mirror.txt
 
 init: .init 
-.init: ../aba.conf
+.init: $(ABA_ROOT)/aba.conf
 	ln -fs $(TEMPLATES) 
 	ln -fs $(SCRIPTS) 
-	ln -fs ../cli
-	ln -fs ../aba.conf
-	[ -L .index ] || { rm -rf .index 2>/dev/null; ln -fs ../.index; }
+	ln -fs $(ABA_ROOT)/cli
+	ln -fs $(ABA_ROOT)/aba.conf
+	[ -L .index ] || { rm -rf .index 2>/dev/null; ln -fs $(ABA_ROOT)/.index; }
 	mkdir -p ~/.aba/mirror/$$(basename $$PWD)
 	ln -sfn ~/.aba/mirror/$$(basename $$PWD) regcreds
 	touch .init
@@ -150,7 +154,7 @@ unregister: .init
 	@touch .unavailable
 
 # If aba.conf does not exist, must abort!
-../aba.conf:
+$(ABA_ROOT)/aba.conf:
 	echo [ABA] "aba/aba.conf file missing! Please read the README.md on how to get started!"
 	@exit 1
 
@@ -177,7 +181,7 @@ isconf: imagesetconf ## Same as imagesetconf
 #   - ISC is always regenerated UNLESS the user has edited it after generation.
 #   - The .created file is touched after each generation; if the ISC file is newer
 #     than .created, it means the user modified it and their changes are preserved.
-data/imageset-config.yaml: ../aba.conf $(wildcard mirror.conf) $(wildcard ../images.conf) $(wildcard images.conf) catalogs-download catalogs-wait $(wildcard ../.index/*-operator-index-*)
+data/imageset-config.yaml: $(ABA_ROOT)/aba.conf $(wildcard mirror.conf) $(wildcard $(ABA_ROOT)/images.conf) $(wildcard images.conf) catalogs-download catalogs-wait $(wildcard $(ABA_ROOT)/.index/*-operator-index-*)
 	$(SCRIPTS)/reg-create-imageset-config.sh -f $(force)
 
 

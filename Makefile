@@ -6,8 +6,12 @@ ifndef DEBUG_ABA
 MAKEFLAGS += --no-print-directory
 endif
 
-TEMPLATES = templates
-SCRIPTS   = scripts
+# Recipes start scripts. Those scripts need the repo root, which is this directory.
+ABA_ROOT := $(abspath .)
+export ABA_ROOT
+
+TEMPLATES = $(ABA_ROOT)/templates
+SCRIPTS   = $(ABA_ROOT)/scripts
 name     ?= standard	# def. cluster name
 type     ?=		# cluster type (sno|compact|standard), empty = use existing or template default
 #light    ?=		# by def. do not create light install bundle

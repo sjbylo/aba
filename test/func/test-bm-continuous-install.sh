@@ -23,7 +23,7 @@ done
 
 # Makefile: one chain, new stamps, no legacy
 mf=templates/Makefile.cluster
-if grep -q 'TARGET_DEPENDENCIES = check ../aba.conf iso .vms-stopped .iso-uploaded .vms-ready .bm-bmc-boot-done .agent-wait-done .install-complete' "$mf"; then
+if grep -q 'TARGET_DEPENDENCIES = check $(ABA_ROOT)/aba.conf iso .vms-stopped .iso-uploaded .vms-ready .bm-bmc-boot-done .agent-wait-done .install-complete' "$mf"; then
 	_pass "unified TARGET_DEPENDENCIES"
 else
 	_fail "unified TARGET_DEPENDENCIES"

@@ -2,7 +2,7 @@
 # Check if at least one VM exists on the KVM host.
 # Thin shim over the VM provider seam -- see scripts/vm-provider.sh.
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 if [ -s kvm.conf ]; then
@@ -21,7 +21,7 @@ if [ ! "$CLUSTER_NAME" ]; then
 	eval "$(scripts/cluster-config.sh)" || exit 1
 fi
 
-source scripts/vm-provider.sh
+source "$ABA_ROOT/scripts/vm-provider.sh"
 vm_provider_load kvm
 # vm_exists_any returns: 0 = found, 1 = none exist, 2 = hypervisor unreachable.
 # Capture via || so the ERR trap does not treat "no VMs" as a script error.

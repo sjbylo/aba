@@ -1,7 +1,7 @@
 #!/bin/bash
 # Delete all VMs in the cluster on the KVM host
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 if [ -s kvm.conf ]; then

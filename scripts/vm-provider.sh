@@ -25,12 +25,10 @@
 # aba.sh:_ensure_hv_ready, but as a single grep-able decision.
 vm_provider_load() {
 	local platform=$1
-	# Relative path: per project invariant, scripts other than aba.sh/abatui2.sh
-	# never depend on $ABA_ROOT. cwd already contains scripts/ (same place this
-	# file and include_all.sh were sourced from).
+	# Provider scripts live in the repo. include_all.sh has set ABA_ROOT.
 	case "$platform" in
-		kvm) source scripts/vm-kvm.sh ;;
-		vmw) source scripts/vm-vmw.sh ;;
+		kvm) source "$ABA_ROOT/scripts/vm-kvm.sh" ;;
+		vmw) source "$ABA_ROOT/scripts/vm-vmw.sh" ;;
 		bm)  aba_abort "VM operations require platform=vmw or platform=kvm in aba.conf" ;;
 		*)   aba_abort "Unknown platform '$platform' in aba.conf" ;;
 	esac

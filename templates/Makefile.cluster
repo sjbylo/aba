@@ -5,14 +5,18 @@ ifndef DEBUG_ABA
 MAKEFLAGS += --no-print-directory
 endif
 
-TEMPLATES = ../templates
-SCRIPTS   = ../scripts
+# Recipes start scripts. This makefile is one directory below the repo.
+ABA_ROOT := $(abspath ..)
+export ABA_ROOT
+
+TEMPLATES = $(ABA_ROOT)/templates
+SCRIPTS   = $(ABA_ROOT)/scripts
 
 arch   := $(strip $(shell uname -m))
 
 #debug = $(strip $(shell printf "%s" "$$DEBUG_ABA"))
 
--include ../aba.conf
+-include $(ABA_ROOT)/aba.conf
 platform := $(strip $(shell echo $(platform)))
 ocp_version := $(strip $(shell echo $(ocp_version)))
 
@@ -31,8 +35,8 @@ else
 	hv_conf_dep =
 endif
 
-TARGET_DEPENDENCIES = check ../aba.conf iso .vms-stopped .iso-uploaded .vms-ready .bm-bmc-boot-done .agent-wait-done .install-complete
-BOOTSTRAP_PRE_DEPS = check ../aba.conf iso .vms-stopped .iso-uploaded .vms-ready .bm-bmc-boot-done
+TARGET_DEPENDENCIES = check $(ABA_ROOT)/aba.conf iso .vms-stopped .iso-uploaded .vms-ready .bm-bmc-boot-done .agent-wait-done .install-complete
+BOOTSTRAP_PRE_DEPS = check $(ABA_ROOT)/aba.conf iso .vms-stopped .iso-uploaded .vms-ready .bm-bmc-boot-done
 
 .PHONY: install
 # Full install. `aba install` does not take --step. A single stage is its own
@@ -54,10 +58,10 @@ endif
 ##@ Help-related tasks
 .PHONY: help
 help: ## Help
-	@cat ../others/help-cluster.txt
+	@cat $(ABA_ROOT)/others/help-cluster.txt
 
 # aba.conf should never be missing!
-../aba.conf:
+$(ABA_ROOT)/aba.conf:
 	@echo [ABA] "aba/aba.conf file missing! Please read the README.md on how to get started!"
 	@exit 1
 
@@ -65,16 +69,16 @@ init: .init
 .init:
 	@ln -fs $(TEMPLATES)
 	@ln -fs $(SCRIPTS)
-	@ln -fs ../cli
+	@ln -fs $(ABA_ROOT)/cli
 	@_is=$$(grep '^image_source=' cluster.conf 2>/dev/null | cut -d= -f2 | sed 's/\#.*//' | awk '{print $$1}'); \
 	 _is=$${_is:-mirror}; \
 	 if [ "$$_is" != "direct" ] && [ "$$_is" != "proxy" ]; then \
-	   ln -sfn ../$$_is mirror; \
+	   ln -sfn $(ABA_ROOT)/$$_is mirror; \
 	   [ -d ~/.aba/mirror/$$_is ] && ln -sfn ~/.aba/mirror/$$_is regcreds || rm -f regcreds; \
 	 fi
 	@if [ -f mirror/mirror.conf ]; then ln -fs mirror/mirror.conf; \
 	else rm -f mirror.conf && touch mirror.conf; fi
-	@ln -fs ../aba.conf
+	@ln -fs $(ABA_ROOT)/aba.conf
 	@touch .init
 	@echo [ABA] Initialized cluster directory `pwd` successfully
 
@@ -87,11 +91,11 @@ mirror.conf:
 	else rm -f mirror.conf && touch mirror.conf; fi
 
 vmware.conf: .init ## Use VMware vCenter or ESXi to create cluster.
-	@cd .. && bash -c 'source scripts/include_all.sh && ensure_vmware_conf "$(CURDIR)"'
+	@bash -c 'source $(ABA_ROOT)/scripts/include_all.sh && ensure_vmware_conf "$(CURDIR)"'
 
 kvm.conf: .init ## Use KVM/libvirt to create cluster.
-	@make -sC .. kvm
-	@[ -f ../kvm.conf ] && [ ! -f kvm.conf ] && ln -s ../kvm.conf && echo [ABA] kvm.conf initialized || true
+	@make -sC $(ABA_ROOT) kvm
+	@[ -f $(ABA_ROOT)/kvm.conf ] && [ ! -f kvm.conf ] && ln -s $(ABA_ROOT)/kvm.conf && echo [ABA] kvm.conf initialized || true
 
 # Order-only prereqs (after |): .cli, .init, and mirror.conf on cluster.conf are build-order
 # deps only — their timestamps must NOT trigger rebuilds of downstream targets.
@@ -101,7 +105,7 @@ cluster.conf: | .init mirror.conf  ## Initialize the OpenShift cluster.conf file
 	@_is=$$(grep '^image_source=' cluster.conf 2>/dev/null | cut -d= -f2 | sed 's/\#.*//' | awk '{print $$1}'); \
 	 _is=$${_is:-mirror}; \
 	 if [ "$$_is" != "direct" ] && [ "$$_is" != "proxy" ]; then \
-	   ln -sfn ../$$_is mirror; \
+	   ln -sfn $(ABA_ROOT)/$$_is mirror; \
 	   [ -d ~/.aba/mirror/$$_is ] && ln -sfn ~/.aba/mirror/$$_is regcreds || rm -f regcreds; \
 	 fi; \
 	 if [ -f mirror/mirror.conf ]; then ln -fs mirror/mirror.conf; \
@@ -173,7 +177,7 @@ preflight: install-config.yaml agent-config.yaml  ## Run pre-flight checks (DNS,
 
 # Ensure openshift-install binary exists (delegates to cli/Makefile if missing)
 ~/bin/openshift-install:
-	$(MAKE) -sC ../cli openshift-install
+	$(MAKE) -sC $(ABA_ROOT)/cli openshift-install
 
 .PHONY: iso
 iso: iso-agent-based/agent.$(arch).iso ## Build the agent-based iso file in iso-agent-based dir.

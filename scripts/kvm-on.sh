@@ -2,7 +2,7 @@
 # Determine if at least one VM is running on the KVM host.
 # Thin shim over the VM provider seam -- see scripts/vm-provider.sh.
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 if [ -s kvm.conf ]; then
@@ -18,6 +18,6 @@ if [ ! "$CLUSTER_NAME" ]; then
 	eval "$(scripts/cluster-config.sh)" || exit 1
 fi
 
-source scripts/vm-provider.sh
+source "$ABA_ROOT/scripts/vm-provider.sh"
 vm_provider_load kvm
 vm_on_any

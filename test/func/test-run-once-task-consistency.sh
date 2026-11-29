@@ -1,6 +1,6 @@
 #!/bin/bash
-# Test: Verify run_once task IDs for oc-mirror use correct paths
-# All scripts should use "make -sC cli" (symlinks handle the rest)
+# Test: Verify run_once task IDs for oc-mirror use the repo cli directory.
+# That is make -sC "$ABA_ROOT/cli", or make -sC cli when the current directory is the repo.
 
 cd "$(dirname "$0")/../.."
 
@@ -25,17 +25,15 @@ for script in scripts/*.sh; do
 			continue
 		fi
 		
-		# Must use "cli" (not ../cli, not $ABA_ROOT)
-		if echo "$line" | grep -q '\$ABA_ROOT'; then
-			echo "✗ FAIL [$script]: Uses \$ABA_ROOT (should use 'cli')"
-			echo "  $line"
-			failed=1
+		# The cli directory is the repo's. A parent-relative ../cli is the old form.
+		if echo "$line" | grep -qE 'make -sC "\$ABA_ROOT/cli"|make -sC \$ABA_ROOT/cli'; then
+			echo "✓ PASS [$script]: Uses \$ABA_ROOT/cli"
 		elif echo "$line" | grep -qE 'make -sC \.\./cli'; then
-			echo "✗ FAIL [$script]: Uses '../cli' (should use 'cli' - symlinks handle it)"
+			echo "✗ FAIL [$script]: Uses '../cli'"
 			echo "  $line"
 			failed=1
 		elif echo "$line" | grep -qE 'make -sC cli'; then
-			echo "✓ PASS [$script]: Correctly uses 'cli'"
+			echo "✓ PASS [$script]: Uses cli from the repo directory"
 		else
 			echo "✗ FAIL [$script]: Unexpected path"
 			echo "  $line"

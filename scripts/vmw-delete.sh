@@ -1,7 +1,7 @@
 #!/bin/bash 
 # Delete all VMs in the cluster, as defined by agent config files
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 ensure_govc
@@ -51,7 +51,7 @@ fi
 
 ask -n --auto-yes "Delete the above virtual machine(s)" || exit 1
 
-source scripts/vm-vmw.sh
+source "$ABA_ROOT/scripts/vm-vmw.sh"
 
 for name in $CP_NAMES $WORKER_NAMES; do
 	vm=$(vm_name "$CLUSTER_NAME" "$name")

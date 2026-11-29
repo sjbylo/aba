@@ -3,7 +3,7 @@
 #              Provides: color output, config normalize/verify, IP math,
 #              run_once, ensure_* tool installers, cluster state helpers
 #              (ADR-007), HTTP probing, TUI validation, CLI tool management.
-# CALLED BY:   Every script via 'source scripts/include_all.sh'
+# CALLED BY:   Every script, from the scripts directory next to this file.
 # CWD:         Varies (caller's working directory)
 # REQUIRES:    Nothing (self-contained)
 # PRODUCES:    No stdout (only function definitions and variable setup)
@@ -22,6 +22,37 @@
 #set -o pipefail
 
 BASE_NAME=$(basename "${BASH_SOURCE[0]}")  # Needed in case this file is sourced from int. bash shell
+
+# Walk up to / for the Makefile that marks the ABA repo.
+# Prints the directory. Returns 1 when it is not found.
+# Keep the body the same as aba_find_root in scripts/aba.sh. That copy
+# cannot source this file: ~/bin/aba is a copy and runs before the repo is known.
+aba_find_root() {
+	local _dir="${1:-}"
+	[ -n "$_dir" ] || return 1
+	_dir=$(readlink -f "$_dir" 2>/dev/null) || return 1
+	while [ -n "$_dir" ]; do
+		if [ -s "$_dir/Makefile" ] && grep -q "Top level Makefile" "$_dir/Makefile" 2>/dev/null; then
+			printf '%s\n' "$_dir"
+			return 0
+		fi
+		[ "$_dir" = "/" ] && return 1
+		_dir=$(dirname "$_dir")
+	done
+	return 1
+}
+
+# A script started as ./scripts/backup.sh has no ABA_ROOT. aba.sh sets it
+# from the current directory before sourcing this file, and that value stays.
+# Otherwise the file that was sourced is the clue.
+if [ -z "${ABA_ROOT:-}" ]; then
+	_aba_src=$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null) || _aba_src=
+	if [ -n "$_aba_src" ]; then
+		ABA_ROOT=$(aba_find_root "$(dirname "$_aba_src")") || true
+		[ -n "$ABA_ROOT" ] && export ABA_ROOT
+	fi
+	unset _aba_src
+fi
 
 # Check is sudo exists 
 SUDO=
@@ -505,8 +536,8 @@ vm_load_names() {
 	local _names
 	[ -n "${CLUSTER_NAME:-}" ] && return 0
 	if [ -s install-config.yaml ] && [ -s agent-config.yaml ]; then
-		scripts/cluster-config-check.sh || return 1
-		eval "$(scripts/cluster-config.sh)" || return 1
+		"$ABA_ROOT/scripts/cluster-config-check.sh" || return 1
+		eval "$("$ABA_ROOT/scripts/cluster-config.sh")" || return 1
 		return 0
 	fi
 	if [ -s cluster.conf ]; then
@@ -528,7 +559,7 @@ _vm_annotation() {
 		cluster_type=standard
 	fi
 	local aba_ver
-	aba_ver="$(cat "${ABA_ROOT:-..}/VERSION" 2>/dev/null || echo unknown)"
+	aba_ver="$(cat "$ABA_ROOT/VERSION" 2>/dev/null || echo unknown)"
 	local role_label
 	[ "$role" = "control" ] && role_label="Control" || role_label="Worker"
 	cat <<-EOF
@@ -4266,7 +4297,7 @@ aba_upgrade_targets_start() {
 	local ver="${1:-${ocp_version:-}}" channel="${2:-${ocp_channel:-stable}}"
 	[[ -n "$ver" ]] || return 0
 	run_once -i "aba:upgrade-targets:${ver}" -t "$(parse_duration "$ABA_CACHE_TTL")" -- \
-		bash -lc "source ./scripts/include_all.sh; fetch_all_upgrade_targets '$ver' '$channel'"
+		bash -lc "source '$ABA_ROOT/scripts/include_all.sh'; fetch_all_upgrade_targets '$ver' '$channel'"
 }
 
 ############################################
@@ -5910,7 +5941,7 @@ download_all_catalogs() {
 		fi
 
 		run_once -i "catalog:${version_short}:${catalog}" -t "$ttl" -- \
-			scripts/download-catalog-index.sh "$catalog" "$version_short"
+			"$ABA_ROOT/scripts/download-catalog-index.sh" "$catalog" "$version_short"
 		running=$(( running + 1 ))
 	done
 
@@ -6623,18 +6654,18 @@ if [[ -z "${TASK_INST_OC_MIRROR+x}" ]]; then
 	readonly TASK_DL_OMR_REG="mirror:reg:download:omr"
 
 	# Download commands (arrays)
-	CMD_DL_OC=(make -sC cli download-oc)
-	CMD_DL_OC_MIRROR=(make -sC cli download-oc-mirror)
-	CMD_DL_OPENSHIFT_INSTALL=(make -sC cli download-openshift-install)
-	CMD_DL_GOVC=(make -sC cli download-govc)
-	CMD_DL_BUTANE=(make -sC cli download-butane)
+	CMD_DL_OC=(make -sC "$ABA_ROOT/cli" download-oc)
+	CMD_DL_OC_MIRROR=(make -sC "$ABA_ROOT/cli" download-oc-mirror)
+	CMD_DL_OPENSHIFT_INSTALL=(make -sC "$ABA_ROOT/cli" download-openshift-install)
+	CMD_DL_GOVC=(make -sC "$ABA_ROOT/cli" download-govc)
+	CMD_DL_BUTANE=(make -sC "$ABA_ROOT/cli" download-butane)
 
 	# Install commands (arrays) — plain make, no nesting
-	CMD_INST_OC=(make -sC cli oc)
-	CMD_INST_OC_MIRROR=(make -sC cli oc-mirror)
-	CMD_INST_OPENSHIFT_INSTALL=(make -sC cli openshift-install)
-	CMD_INST_GOVC=(make -sC cli govc)
-	CMD_INST_BUTANE=(make -sC cli butane)
+	CMD_INST_OC=(make -sC "$ABA_ROOT/cli" oc)
+	CMD_INST_OC_MIRROR=(make -sC "$ABA_ROOT/cli" oc-mirror)
+	CMD_INST_OPENSHIFT_INSTALL=(make -sC "$ABA_ROOT/cli" openshift-install)
+	CMD_INST_GOVC=(make -sC "$ABA_ROOT/cli" govc)
+	CMD_INST_BUTANE=(make -sC "$ABA_ROOT/cli" butane)
 
 	# Mirror registry commands (arrays) — one command per vendor file (no races)
 	# Callers run from the repo root or from inside a mirror dir, so pick the dir at run time.
@@ -6652,12 +6683,12 @@ task_dl_openshift_install() { echo "cli:download:openshift-install:${ocp_version
 
 # Start all CLI tarball downloads (parallel, non-blocking)
 start_all_cli_downloads() {
-	scripts/cli-download-all.sh
+	"$ABA_ROOT/scripts/cli-download-all.sh"
 }
 
 # Wait for all CLI tarball downloads to complete
 wait_all_cli_downloads() {
-	scripts/cli-download-all.sh --wait
+	"$ABA_ROOT/scripts/cli-download-all.sh" --wait
 }
 
 # Ensure the mirror registry has sigstore writes enabled in registries.d.
@@ -7050,7 +7081,9 @@ _merge_images_conf() {
 
 # Start check-image in background (non-blocking)
 aba_mirror_verify_start() {
-	run_once -i "aba:mirror:check-image" -- bash -lc "cd '${ABA_ROOT:-.}' || exit 1; $_MIRROR_MAKE" _ check-image
+	# A named mirror directory is already the work dir. Anywhere else, the
+	# repo root is ABA_ROOT and the mirror directory is the one named mirror.
+	run_once -i "aba:mirror:check-image" -- bash -lc "if ! grep -qs '^# Mirror Makefile' Makefile 2>/dev/null; then cd '${ABA_ROOT:-.}' || exit 1; fi; $_MIRROR_MAKE" _ check-image
 }
 
 # Re-trigger after sync/load (invalidate old result, start fresh check)
@@ -7076,7 +7109,7 @@ aba_mirror_verify_exit() {
 # Start runtime check in background (non-blocking)
 aba_mirror_runtime_start() {
 	run_once -i "aba:mirror:runtime" -- \
-		bash -lc "cd '${ABA_ROOT:-.}/mirror' && ../scripts/mirror-status.sh --runtime"
+		bash -lc "cd '$ABA_ROOT/mirror' && '$ABA_ROOT/scripts/mirror-status.sh' --runtime"
 }
 
 # Reset + restart (after state-changing operations)
@@ -7100,7 +7133,7 @@ aba_mirror_runtime_read() {
 # Start internet check in background (non-blocking)
 aba_inet_check_start() {
 	run_once -i "aba:check:internet" -- \
-		bash -lc "source '${ABA_ROOT:-.}/scripts/include_all.sh' && check_internet_connectivity aba quiet"
+		bash -lc "source '$ABA_ROOT/scripts/include_all.sh' && check_internet_connectivity aba quiet"
 }
 
 # Wait for internet check result (blocking)
@@ -7126,7 +7159,7 @@ aba_inet_check_reset() {
 aba_inet_check_cached() {
 	local ttl="${1:-30}"
 	run_once -i "aba:check:internet" -t "$ttl" -- \
-		bash -lc "source '${ABA_ROOT:-.}/scripts/include_all.sh' && check_internet_connectivity aba quiet" 2>/dev/null
+		bash -lc "source '$ABA_ROOT/scripts/include_all.sh' && check_internet_connectivity aba quiet" 2>/dev/null
 	# If no result exists yet (first call or after TTL expiry), wait for the check to complete.
 	# Uses -S: TTL already ensures freshness — self-healing validation is redundant here.
 	if ! run_once -p -i "aba:check:internet" 2>/dev/null; then
@@ -7143,9 +7176,9 @@ aba_version_fetch_channel() {
 	local _ch="${1:-stable}"
 	local _ttl
 	_ttl="$(_ocp_version_ttl)"
-	run_once -i "ocp:${_ch}:latest_version"          -t "$_ttl" -- bash -lc "source ./scripts/include_all.sh; trap - ERR; fetch_latest_version $_ch"
-	run_once -i "ocp:${_ch}:latest_version_previous" -t "$_ttl" -- bash -lc "source ./scripts/include_all.sh; trap - ERR; fetch_previous_version $_ch"
-	run_once -i "ocp:${_ch}:latest_version_older"    -t "$_ttl" -- bash -lc "source ./scripts/include_all.sh; trap - ERR; fetch_older_version $_ch"
+	run_once -i "ocp:${_ch}:latest_version"          -t "$_ttl" -- bash -lc "source '$ABA_ROOT/scripts/include_all.sh'; trap - ERR; fetch_latest_version $_ch"
+	run_once -i "ocp:${_ch}:latest_version_previous" -t "$_ttl" -- bash -lc "source '$ABA_ROOT/scripts/include_all.sh'; trap - ERR; fetch_previous_version $_ch"
+	run_once -i "ocp:${_ch}:latest_version_older"    -t "$_ttl" -- bash -lc "source '$ABA_ROOT/scripts/include_all.sh'; trap - ERR; fetch_older_version $_ch"
 }
 
 # Start version fetches for all channels in background (non-blocking).
@@ -7181,7 +7214,7 @@ _aba_isc_file() {
 	if [ -s Makefile ] && grep -q "Mirror Makefile" Makefile; then
 		printf '%s\n' "data/imageset-config.yaml"
 	else
-		printf '%s\n' "${ABA_ROOT:-.}/mirror/data/imageset-config.yaml"
+		printf '%s\n' "$ABA_ROOT/mirror/data/imageset-config.yaml"
 	fi
 }
 
@@ -7223,7 +7256,7 @@ aba_isc_install_user_file() {
 # Uses make directly to avoid aba.sh's CLI download side-effects (SIGPIPE race condition)
 aba_isconf_generate_start() {
 	run_once -i "aba:isconf:generate" -- \
-		make -sC "${ABA_ROOT:-.}/mirror" isconf
+		make -sC "$ABA_ROOT/mirror" isconf
 }
 
 # --- Podman preflight (TUI background check) ---
@@ -7276,6 +7309,10 @@ ensure_govc() {
 
 ensure_vmware_conf() {
 	local cluster_dir="${1:?usage: ensure_vmware_conf <cluster-dir>}"
+	# The cluster Makefile's vmw target depends on vmware.conf, whose recipe
+	# calls this function. make must run at the repo, or that target calls
+	# this function again until the shell is killed.
+	cd "$ABA_ROOT" || return 1
 	if [ -f vmware.conf ]; then
 		[ -f "$cluster_dir/vmware.conf" ] || ln -s ../vmware.conf "$cluster_dir/vmware.conf"
 		echo "[ABA] vmware.conf initialized"
@@ -7364,7 +7401,12 @@ get_task_error() {
 # The .bundle flag file is created by backup.sh when building the archive.
 # Returns: 0 if in bundle mode, 1 otherwise.
 is_bundle_mode() {
-	[ -f "${ABA_ROOT:-.}/.bundle" ]
+	# The flag lives at the repo root. A copied tree with no root found
+	# still has it in the current directory.
+	if [ -n "${ABA_ROOT:-}" ] && [ -f "$ABA_ROOT/.bundle" ]; then
+		return 0
+	fi
+	[ -f .bundle ]
 }
 
 # Download optional convenience CLIs (virtctl, kn, tkn, helm, opm, argocd, roxctl).
@@ -7374,11 +7416,7 @@ is_bundle_mode() {
 #        cli_download_extra_clis --reset   # reset task state
 cli_download_extra_clis() {
 	local _mode="${1:-}"
-	# Prefer CWD-relative scripts/ (works from aba root and from mirror/ via symlink)
-	local _dl="scripts/cli-download-all.sh"
-	if [ ! -f "$_dl" ] && [ -n "${ABA_ROOT:-}" ] && [ -f "${ABA_ROOT}/scripts/cli-download-all.sh" ]; then
-		_dl="${ABA_ROOT}/scripts/cli-download-all.sh"
-	fi
+	local _dl="$ABA_ROOT/scripts/cli-download-all.sh"
 
 	# Soft-fail in Make recipes: skip missing extras instead of aborting bundle/save.
 	# Direct "aba -d cli download-extra-clis" leaves SOFT_EXTRA unset → hard fail.

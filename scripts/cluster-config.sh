@@ -1,7 +1,7 @@
 #!/bin/bash -e
 # This script extracts the required values from the agent-config.yaml and the install-config.yaml files.
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -33,9 +33,9 @@ _BMC_MAC_OVERRIDE_ACTIVE=false
 if bmc_has_hosts; then
 	_BMC_MAC_OVERRIDE_ACTIVE=true
 	# _bm_get_mac (D-03) lives in bmc-mac-discovery.sh.
-	[ -f scripts/bmc-redfish.sh ]         && source scripts/bmc-redfish.sh
-	[ -f scripts/bmc-adapter-generic.sh ] && source scripts/bmc-adapter-generic.sh
-	[ -f scripts/bmc-mac-discovery.sh ]   && source scripts/bmc-mac-discovery.sh
+	[ -f "$ABA_ROOT/scripts/bmc-redfish.sh" ]         && source "$ABA_ROOT/scripts/bmc-redfish.sh"
+	[ -f "$ABA_ROOT/scripts/bmc-adapter-generic.sh" ] && source "$ABA_ROOT/scripts/bmc-adapter-generic.sh"
+	[ -f "$ABA_ROOT/scripts/bmc-mac-discovery.sh" ]   && source "$ABA_ROOT/scripts/bmc-mac-discovery.sh"
 	# Populate mac_<node> + mac_discovery_<node> via normalize-bmc-conf so the
 	# helper's operator-mac branch can see them. include_all.sh already provided
 	# the normalize helper.

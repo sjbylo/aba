@@ -23,7 +23,7 @@
 
 cd "$(dirname "$0")/.."
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../scripts/include_all.sh"
 
 CATALOGS_DIR="catalogs"
 INDEX_DIR=".index"
@@ -411,7 +411,7 @@ echo ""
 echo "=== Phase 2: Verifying catalogs ==="
 verify_failed=()
 _prev_ver=""
-source scripts/catalog-extract-functions.sh
+source "$ABA_ROOT/scripts/catalog-extract-functions.sh"
 
 for ver in "${VERSIONS[@]}"; do
 	for catalog in "${CATALOGS[@]}"; do

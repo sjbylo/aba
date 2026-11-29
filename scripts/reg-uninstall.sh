@@ -5,7 +5,7 @@
 
 [ -z "${INFO_ABA+x}" ] && export INFO_ABA=1
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -53,7 +53,7 @@ if [ -s reg-uninstall.sh ]; then
 fi
 
 # Fallback: no state file found -- try to detect running containers
-source scripts/reg-common.sh
+source "$ABA_ROOT/scripts/reg-common.sh"
 
 aba_warn \
 	"No registry state found in $regcreds_dir/state.sh." \

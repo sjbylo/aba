@@ -227,23 +227,33 @@ export ABA_ROOT
 interactive_mode=1
 
 
-# Check the repo location
-# Need to be sure location of the top of the repo in order to find the important files
-# FIXME: Place the files (scripts and templates etc) into a well known location, e.g. /opt/aba/...
-if [ -s Makefile ] && grep -q "Top level Makefile" Makefile; then
-	ABA_ROOT=$PWD
-	#ABA_ROOT='.'
-	###interactive_mode=1
-elif [ -s ../Makefile ] && grep -q "Top level Makefile" ../Makefile; then
-	ABA_ROOT=$(realpath "..")
-	interactive_mode=
-elif [ -s ../../Makefile ] && grep -q "Top level Makefile" ../../Makefile; then
-	ABA_ROOT=$(realpath "../..")
-	interactive_mode=
-elif [ -s ../../../Makefile ] && grep -q "Top level Makefile" ../../../Makefile; then
-	ABA_ROOT=$(realpath "../../..")
-	interactive_mode=
+# The repo root is the directory whose Makefile says "Top level Makefile".
+# Walk to /. A checkout can sit deeper than three directories.
+# ~/bin/aba is a copy of this file, so this walk is inline. Keep the body
+# the same as aba_find_root in scripts/include_all.sh.
+aba_find_root() {
+	local _dir="${1:-}"
+	[ -n "$_dir" ] || return 1
+	_dir=$(readlink -f "$_dir" 2>/dev/null) || return 1
+	while [ -n "$_dir" ]; do
+		if [ -s "$_dir/Makefile" ] && grep -q "Top level Makefile" "$_dir/Makefile" 2>/dev/null; then
+			printf '%s\n' "$_dir"
+			return 0
+		fi
+		[ "$_dir" = "/" ] && return 1
+		_dir=$(dirname "$_dir")
+	done
+	return 1
+}
+
+_aba_dir=$(pwd -P)
+ABA_ROOT=$(aba_find_root "$_aba_dir") || ABA_ROOT=
+if [ -n "$ABA_ROOT" ]; then
+	# Interactive prompts only when already standing in the repo root.
+	[ "$_aba_dir" = "$ABA_ROOT" ] || interactive_mode=
+	unset _aba_dir
 else
+	unset _aba_dir
 	# Give an error to change to the top level dir. Text must be coded here.
 	_cmd=$(basename "$0")
 	(

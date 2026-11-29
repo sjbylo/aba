@@ -15,7 +15,7 @@
 # If this script runs after the node has already left the agent, the probe
 # uses the full timeout and then returns. That return still writes the stamp.
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 

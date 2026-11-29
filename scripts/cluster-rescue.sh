@@ -1,6 +1,6 @@
 #!/bin/bash 
 
-source scripts/include_all.sh 
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 # Prep execution on one node. Copy script to node and execute it there.
 if [ ! "$1" = "--exec" ]; then

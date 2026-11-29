@@ -14,7 +14,7 @@
 
 set -eo pipefail
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 [ -z "${INFO_ABA+x}" ] && export INFO_ABA=1
@@ -127,7 +127,7 @@ if [ "$_mirror_installed" = "true" ]; then
 	if [ "$_use_cache" = "true" ]; then
 		_mirror_has_release=$(cat "$_cache_file")
 	else
-		_ms_out=$(cd mirror && "${ABA_ROOT:-.}"/scripts/mirror-status.sh --shell 2>/dev/null) || true
+		_ms_out=$(cd mirror && "$ABA_ROOT"/scripts/mirror-status.sh --shell 2>/dev/null) || true
 		if echo "$_ms_out" | grep -q '^mirror_has_release=true'; then
 			_mirror_has_release=true
 		fi
@@ -242,7 +242,7 @@ shell)
 		# In --all mode, also run cluster-status if clusters exist
 		if [ $_cluster_count -gt 0 ]; then
 			echo
-			"${ABA_ROOT:-.}"/scripts/cluster-status.sh
+			"$ABA_ROOT"/scripts/cluster-status.sh
 		fi
 
 		echo

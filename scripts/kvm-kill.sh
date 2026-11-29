@@ -2,7 +2,7 @@
 # Power off the VMs immediately on the KVM host.
 # Thin shim over the VM provider seam -- see scripts/vm-provider.sh.
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 aba_progress "START|ci_vms" || true
@@ -23,7 +23,7 @@ fi
 source <(normalize-aba-conf)
 verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
 
-source scripts/vm-provider.sh
+source "$ABA_ROOT/scripts/vm-provider.sh"
 vm_provider_load kvm
 # 2: the user declined the prompt. That is not a power failure.
 _rc=0

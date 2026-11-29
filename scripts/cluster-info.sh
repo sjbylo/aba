@@ -1,7 +1,7 @@
 #!/bin/bash -e
 # This script displays the access credentials for an installed cluster
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 

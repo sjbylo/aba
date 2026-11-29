@@ -2,7 +2,7 @@
 # Install Quay (mirror-registry) on a remote host via SSH.
 # Called by reg-install.sh dispatcher; not intended for direct invocation.
 
-source scripts/reg-common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/reg-common.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 

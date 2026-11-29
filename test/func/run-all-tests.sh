@@ -121,6 +121,7 @@ unit_tests=(
 	test/func/test-shipped-file-hygiene.sh
 	test/func/test-no-aba-root-in-registry-scripts.sh
 	test/func/test-aba-root-only-in-aba-sh.sh
+	test/func/test-aba-root-walk.sh
 	test/func/test-symlinks-exist.sh
 	test/func/test-preflight-check.sh
 	test/func/test-externalized-targets.sh

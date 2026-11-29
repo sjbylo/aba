@@ -43,7 +43,7 @@ fi
 # before the summary. Counters carry the status.
 set +e
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 # Surface aba_info lines too (the D-12 explanatory footer uses aba_info,
@@ -57,7 +57,7 @@ _preflight_errors=0
 _preflight_warnings=0
 _vsphere_d12_count=0
 
-source scripts/preflight-check-vsphere.sh
+source "$ABA_ROOT/scripts/preflight-check-vsphere.sh"
 preflight_check_vsphere
 
 # --- Summary ---------------------------------------------------------------

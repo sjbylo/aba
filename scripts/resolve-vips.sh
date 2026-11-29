@@ -10,7 +10,7 @@
 # SIDE EFFECTS: Writes to cluster.conf via replace-value-conf
 # IDEMPOTENT: Yes
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 # First Makefile step of install. Open the config step before VIP lookups so
 # the progress dialog is not stuck at 0% while DNS and YAML generation run.

@@ -2,7 +2,7 @@
 # Display the VMs and their state on the KVM host.
 # Thin shim over the VM provider seam -- see scripts/vm-provider.sh.
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -18,6 +18,6 @@ if [ ! "$CLUSTER_NAME" ]; then
 	vm_load_names || exit 1
 fi
 
-source scripts/vm-provider.sh
+source "$ABA_ROOT/scripts/vm-provider.sh"
 vm_provider_load kvm
 vm_ls

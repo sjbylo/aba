@@ -2,7 +2,7 @@
 # Power off the VMs immediately.
 # Thin shim over the VM provider seam -- see scripts/vm-provider.sh.
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 aba_progress "START|ci_vms" || true
@@ -23,7 +23,7 @@ fi
 source <(normalize-aba-conf)  # Fetch the 'ask' param
 verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
 
-source scripts/vm-provider.sh
+source "$ABA_ROOT/scripts/vm-provider.sh"
 vm_provider_load vmw
 # 2: the user declined the prompt. That is not a power failure.
 _rc=0

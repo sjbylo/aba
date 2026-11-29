@@ -100,6 +100,9 @@ mkdir -p "$tree/e2e-ddt" "$tree/mirror"
 if (
 	cd "$ROOT"
 	source scripts/reg-common.sh
+	# The helper uses the repo root, not the parent of the current directory.
+	ABA_ROOT=$tree
+	export ABA_ROOT
 	cd "$tree/e2e-ddt"
 	[ "$(aba_installer_dir omr)" = "$tree/mirror/omr" ] || exit 1
 	cd "$tree/mirror"

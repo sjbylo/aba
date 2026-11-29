@@ -10,7 +10,7 @@ set -eo pipefail
 # (unless explicitly disabled by parent process via --quiet)
 [ -z "${INFO_ABA+x}" ] && export INFO_ABA=1
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 # Indexes exist only so ABA can write the ImageSet file.
 # This wait does not call wait_for_all_catalogs. A task that was never
 # started makes run_once -w fail, so return before that wait.

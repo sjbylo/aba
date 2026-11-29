@@ -8,7 +8,7 @@
 # IDEMPOTENT: Yes -- only fills empty fields, never overwrites user-set values
 # ENV:       ASK_OVERRIDE (suppresses abort), name/type/starting_ip (for new clusters)
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 

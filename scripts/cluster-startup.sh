@@ -1,7 +1,7 @@
 #!/bin/bash
 # Start up the cluster.  Need to uncordon to allow pods to run again.
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 

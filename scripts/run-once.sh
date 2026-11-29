@@ -9,7 +9,7 @@ original_cwd="$(pwd)"
 # Use pwd -P to resolve symlinks (important when called via cluster-dir/scripts/ symlink)
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 cd "$SCRIPT_DIR/.." || exit 1
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 # Return to original CWD before executing run_once
 cd "$original_cwd" || exit 1

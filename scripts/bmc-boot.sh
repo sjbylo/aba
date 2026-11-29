@@ -28,7 +28,7 @@
 # -----------------------------------------------------------------------------
 _BMC_BOOT_VERSION="1.2.0"
 
-source scripts/include_all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -70,8 +70,8 @@ normalize-bmc-conf >/dev/null
 # Source the Redfish wrapper + the generic adapter. Per-node iRMC overlay is
 # sourced inside _bm_boot_one_node when bmc_type_<node>=irmc (D-01).
 # -----------------------------------------------------------------------------
-source scripts/bmc-redfish.sh
-source scripts/bmc-adapter-generic.sh
+source "$ABA_ROOT/scripts/bmc-redfish.sh"
+source "$ABA_ROOT/scripts/bmc-adapter-generic.sh"
 
 # -----------------------------------------------------------------------------
 # Helper: list node names from bmc.conf (shared bmc_host_list in include_all.sh).
@@ -464,10 +464,10 @@ _bm_boot_one_node() {
 	# ensure the generic definitions are the active ones by re-sourcing the generic
 	# adapter (bash function-redefine-wins; re-sourcing generic reverts any prior
 	# iRMC overlay for subsequent generic nodes). Also reset the ETag flag.
-	source scripts/bmc-adapter-generic.sh
+	source "$ABA_ROOT/scripts/bmc-adapter-generic.sh"
 	_bm_patch_if_match_required=false
 	if [ "$adapter" = "irmc" ]; then
-		source scripts/bmc-adapter-irmc.sh
+		source "$ABA_ROOT/scripts/bmc-adapter-irmc.sh"
 	fi
 
 	# Step 1: session login. On success, SESSION_TOKEN_<node> / SESSION_URI_<node>

@@ -2,7 +2,8 @@
 
 ### Changed
 
-- **Installer archives live in mirror/<vendor>** — Quay, Docker, and OMR downloads go to `mirror/quay`, `mirror/docker`, and `mirror/omr`. A command in a named mirror directory uses those same files. A light bundle of the directory named `mirror` includes them. The Quay download follows the redirect to the tarball. A file left at the top of `mirror/` is not used.
+- **Repo files are read from the ABA checkout** — scripts, Make, and the TUI use that root. A script started on its own finds the root from its own path, walking up to `/`. The help line shows the full path of `README.md`. Files that belong to a mirror or cluster directory stay in that directory.
+- **Installer archives live in mirror/<vendor>** — Quay, Docker, and OMR downloads go to `mirror/quay`, `mirror/docker`, and `mirror/omr`. A command in a named mirror directory uses those same files. A light bundle of the directory named `mirror` includes them. The Quay download follows the redirect to the tarball. The Quay pin checksum is checked in `mirror/quay`, next to the archive. A file left at the top of `mirror/` is not used.
 - **A caller-owned ImageSet file skips catalog and version fetches** — `--imageset` copies the file into `mirror/data` and stamps `.created` older than it. The same skip applies when that file is already newer than `.created`.
 - **A standalone imageset-config.yaml is caller-owned** — a non-empty `mirror/data/imageset-config.yaml` with no `.created` beside it is kept by save, sync, bundle, and load. A file that is not newer than `.created` is still regenerated. Deleting `.created` no longer causes regeneration.
 
