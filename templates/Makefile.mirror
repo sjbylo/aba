@@ -211,6 +211,10 @@ endif
 	@[ -f $(DOCKER_REG_FILE) ] || echo "[ABA] Warning: Docker registry image not available (docker.io may not be reachable). Bundle will not include Docker registry support."
 	@[ -f $(OMR_FILE) ] || echo "[ABA] Warning: OMR registry image not available. Bundle will not include OMR registry support."
 	$(SCRIPTS)/reg-save.sh          $(retry)
+	@# A failed oc-mirror save deletes mirror_*.tar and leaves this marker.
+	@# The next make expands an empty wildcard, so the marker looks current
+	@# and load is skipped. Remove it only after save succeeds so this make runs load.
+	@rm -f data/.images-loaded
 
 .PHONY: _progress_plan-save
 _progress_plan-save:

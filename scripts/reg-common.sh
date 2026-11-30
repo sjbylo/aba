@@ -497,9 +497,10 @@ reg_generate_password() {
 #   reg_open_firewall           Open $reg_port on this host (local install)
 #   reg_open_firewall --ssh     Open $reg_port via SSH on $reg_host (remote install)
 #
-# Tries firewalld first, then iptables as fallback. If neither works, warns
-# with manual instructions. Handles platforms where firewalld is installed
-# but not running (offline mode).
+# Tries firewalld first, then iptables. firewall-offline-cmd only writes the
+# zone file: a dead firewalld can leave its nft table loaded, and that table
+# still rejects the port. If a live firewall still rejects the port, abort.
+# If nothing is filtering, warn when no rule could be added.
 reg_open_firewall() {
 	local via_ssh=""
 	if [ "${1:-}" = "--ssh" ]; then via_ssh=1; fi
@@ -510,39 +511,127 @@ reg_open_firewall() {
 	# Track whether ABA opened the port (written to state.sh by reg_post_install)
 	_reg_fw_opened=""
 
+	local opened=0 offline=0 warn_manual=0
+	local _ssh=""
+	if [ "$via_ssh" ]; then
+		_ssh="ssh -i $reg_ssh_key -F $ssh_conf_file $reg_ssh_user@$reg_host --"
+	fi
+
 	if [ "$via_ssh" ]; then
 		# Remote: run firewall commands over SSH
-		local _ssh="ssh -i $reg_ssh_key -F $ssh_conf_file $reg_ssh_user@$reg_host --"
-
 		if $_ssh "rpm -q firewalld &>/dev/null && systemctl is-active firewalld &>/dev/null"; then
-			$_ssh "$SUDO firewall-cmd --add-port=$reg_port/tcp --permanent >/dev/null && \
-				$SUDO firewall-cmd --reload >/dev/null"
-			_reg_fw_opened=1
+			if $_ssh "$SUDO firewall-cmd --add-port=$reg_port/tcp --permanent >/dev/null && \
+				$SUDO firewall-cmd --reload >/dev/null"; then
+				opened=1
+			fi
 		elif $_ssh "rpm -q firewalld &>/dev/null"; then
-			$_ssh "$SUDO firewall-offline-cmd --add-port=$reg_port/tcp >/dev/null"
-			_reg_fw_opened=1
+			# Zone file only. The live table is unchanged while firewalld is down.
+			if $_ssh "$SUDO firewall-offline-cmd --add-port=$reg_port/tcp >/dev/null"; then
+				offline=1
+			fi
 		elif $_ssh "command -v iptables &>/dev/null && \
 			$SUDO iptables -I INPUT 1 -p tcp --dport $reg_port -j ACCEPT 2>/dev/null"; then
 			aba_info "firewalld not active on $reg_host, opened port $reg_port via iptables."
-			_reg_fw_opened=1
+			opened=1
 		else
-			aba_warn "Could not auto-open firewall port $reg_port on $reg_host." \
-				"If the registry is unreachable, open the port manually on $reg_host, e.g.:" \
-				"  sudo nft insert rule ip filter INPUT tcp dport $reg_port accept" \
-				"  or: sudo iptables -I INPUT 1 -p tcp --dport $reg_port -j ACCEPT"
+			warn_manual=1
 		fi
 	else
 		# Local: run firewall commands directly
 		if rpm -q firewalld &>/dev/null && systemctl is-active firewalld &>/dev/null; then
-			$SUDO bash -c "firewall-cmd --add-port=$reg_port/tcp --permanent && firewall-cmd --reload"
-			_reg_fw_opened=1
+			if $SUDO bash -c "firewall-cmd --add-port=$reg_port/tcp --permanent && firewall-cmd --reload"; then
+				opened=1
+			fi
 		elif rpm -q firewalld &>/dev/null; then
-			$SUDO firewall-offline-cmd --add-port=$reg_port/tcp >/dev/null
-			_reg_fw_opened=1
+			# Zone file only. The live table is unchanged while firewalld is down.
+			if $SUDO firewall-offline-cmd --add-port=$reg_port/tcp >/dev/null; then
+				offline=1
+			fi
 		elif command -v iptables &>/dev/null && \
 			$SUDO iptables -I INPUT 1 -p tcp --dport $reg_port -j ACCEPT 2>/dev/null; then
 			aba_info "firewalld not active, opened port $reg_port via iptables."
-			_reg_fw_opened=1
+			opened=1
+		else
+			warn_manual=1
+		fi
+	fi
+
+	# Prints firewalld, nft, or iptables when that live filter rejects the port.
+	# Prints nothing and returns 1 when the port is allowed, or nothing is filtering.
+	local reason=""
+	local _fw_script
+	_fw_script=$(cat <<'EOF'
+port=$1
+sudo_cmd=$2
+if systemctl is-active firewalld >/dev/null 2>&1; then
+	if $sudo_cmd firewall-cmd --query-port="${port}/tcp" >/dev/null 2>&1; then
+		exit 1
+	fi
+	printf '%s\n' firewalld
+	exit 0
+fi
+if $sudo_cmd nft list table inet firewalld >/dev/null 2>&1; then
+	if $sudo_cmd nft list table inet firewalld | grep -Eq "tcp dport ${port}([^0-9].*)?accept"; then
+		exit 1
+	fi
+	if $sudo_cmd nft list table inet firewalld | grep -q "reject with icmp"; then
+		printf '%s\n' nft
+		exit 0
+	fi
+	exit 1
+fi
+if command -v iptables >/dev/null 2>&1; then
+	if $sudo_cmd iptables -C INPUT -p tcp --dport "$port" -j ACCEPT >/dev/null 2>&1; then
+		exit 1
+	fi
+	policy=$($sudo_cmd iptables -S INPUT 2>/dev/null | awk 'NR==1 { print $3 }')
+	case "$policy" in
+	DROP|REJECT)
+		printf '%s\n' iptables
+		exit 0
+		;;
+	esac
+fi
+exit 1
+EOF
+)
+	if [ "$via_ssh" ]; then
+		reason=$($_ssh "bash -s -- $reg_port $SUDO" <<<"$_fw_script") || true
+	else
+		reason=$(bash -s -- "$reg_port" "$SUDO" <<<"$_fw_script") || true
+	fi
+
+	if [ -n "$reason" ]; then
+		case "$reason" in
+		firewalld)
+			aba_abort \
+				"Firewall port $reg_port is closed${where}." \
+				"firewalld is running and does not allow tcp/$reg_port." \
+				"Open that port and retry."
+			;;
+		nft)
+			aba_abort \
+				"Firewall port $reg_port is closed${where}." \
+				"firewalld is not running, and the rules still loaded from it reject tcp/$reg_port." \
+				"Start firewalld so the saved port is applied, or allow tcp/$reg_port in the live rules, then retry."
+			;;
+		iptables)
+			aba_abort \
+				"Firewall port $reg_port is closed${where}." \
+				"The iptables INPUT policy rejects tcp/$reg_port." \
+				"Allow that port and retry."
+			;;
+		esac
+	fi
+
+	if [ "$opened" = 1 ] || [ "$offline" = 1 ]; then
+		_reg_fw_opened=1
+	elif [ "$warn_manual" = 1 ]; then
+		if [ "$via_ssh" ]; then
+			aba_warn "Could not auto-open firewall port $reg_port on $reg_host." \
+				"If the registry is unreachable, open the port manually on $reg_host, e.g.:" \
+				"  sudo nft insert rule ip filter INPUT tcp dport $reg_port accept" \
+				"  or: sudo iptables -I INPUT 1 -p tcp --dport $reg_port -j ACCEPT"
 		else
 			aba_warn "Could not auto-open firewall port $reg_port." \
 				"If the registry is unreachable, open the port manually, e.g.:" \

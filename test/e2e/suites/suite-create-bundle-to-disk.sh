@@ -11,7 +11,8 @@
 #   - Light bundle creation (specific operator subset)
 #   - Bundle from a caller-owned ImageSet file (--imageset), release images only
 #   - Bundle tar verification (contents, mirror_000001.tar presence)
-#   - Fresh disconnected unpack: rm -rf ~/aba, then extract, then ./install
+#   - Fresh disconnected unpack: keep a ~/aba symlink and clear its contents,
+#     otherwise remove ~/aba, then extract, then ./install
 #   - Extra CLIs (virtctl/kn/tkn/helm/opm/argocd/roxctl) in bundle + ~/bin on disco
 #
 # Prerequisites:
@@ -296,16 +297,17 @@ e2e_run "Verify mirror-registry re-extracted" \
 test_end 0
 
 # ============================================================================
-# 8b. Documented disconnected install: the aba directory is removed, then the
-#     bundle is extracted, then ./install. A stale file planted beforehand
-#     must be gone. The extract below is left unchanged.
+# 8b. Documented disconnected install: a real ~/aba is removed. A symlink
+#     (root's aba on the larger disk) is kept and its contents are removed.
+#     Then the bundle is extracted and ./install runs. A stale file planted
+#     beforehand must be gone.
 # ============================================================================
-test_begin "Fresh unpack: remove ~/aba, extract, install"
+test_begin "Fresh unpack: clear ~/aba, extract, install"
 
 e2e_run_remote "Plant a stale file in an existing ~/aba" \
     "mkdir -p ~/aba && echo stale > ~/aba/.e2e-stale-unpack"
-e2e_run "Remove ~/aba on disN and extract the bundle" \
-    "cat ~/tmp/delete-me*tar | ssh ${INTERNAL_BASTION} 'rm -rf ~/aba && tar xf - -C ~'"
+e2e_run "Clear ~/aba on disN and extract the bundle" \
+    "cat ~/tmp/delete-me*tar | ssh ${INTERNAL_BASTION} 'if [ -L ~/aba ]; then rm -rf ~/aba/* ~/aba/.??*; else rm -rf ~/aba; fi && tar xf - -C ~'"
 e2e_run_remote "Stale file is gone and the archive tree is present" \
     "test ! -e ~/aba/.e2e-stale-unpack && test -f ~/aba/aba.conf && test -f ~/aba/install"
 e2e_run_remote "Install the extracted tree" \
@@ -323,7 +325,7 @@ test_end 0
 test_begin "Load bundle to internal bastion"
 
 e2e_run "Stream bundle to internal bastion" \
-    "cat ~/tmp/delete-me*tar | ssh ${INTERNAL_BASTION} 'rm -rf ~/aba/* ~/aba/.??* && tar xf - -C ~'"
+    "cat ~/tmp/delete-me*tar | ssh ${INTERNAL_BASTION} 'if [ -L ~/aba ]; then rm -rf ~/aba/* ~/aba/.??*; else rm -rf ~/aba; fi && tar xf - -C ~'"
 e2e_run -q "Clean up local bundle tarball" "rm -fv ~/tmp/delete-me*tar"
 e2e_run_remote "Verify ~/aba exists on internal bastion" "ls ~/aba/aba.conf"
 e2e_run_remote "Install aba on internal bastion" "cd ~/aba && ./install"

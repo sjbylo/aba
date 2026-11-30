@@ -101,11 +101,11 @@ test_end
 test_begin "Transfer: bundle, data dir, and cluster-resources"
 
 e2e_run_remote "Remove a previous tree on disN" \
-	"if [ -d ~/aba/$_MIRROR_NAME ]; then cd ~/aba && aba -y -d $_MIRROR_NAME uninstall --delete-data; fi; rm -rf ~/aba ~/e2e-ddt-data"
+	"if [ -d ~/aba/$_MIRROR_NAME ]; then cd ~/aba && aba -y -d $_MIRROR_NAME uninstall --delete-data; fi; if [ -L ~/aba ]; then rm -rf ~/aba/* ~/aba/.??*; else rm -rf ~/aba; fi; rm -rf ~/e2e-ddt-data"
 
 # tarrepo stdout is the archive. cli-download and backup messages go to stderr.
 e2e_run "Send a light bundle to disN" \
-	"set -o pipefail; make -s tarrepo out=- | ssh ${INTERNAL_BASTION} 'tar xf - -C ~'"
+	"set -o pipefail; make -s tarrepo out=- | ssh ${INTERNAL_BASTION} 'if [ -L ~/aba ]; then rm -rf ~/aba/* ~/aba/.??*; else rm -rf ~/aba; fi && tar xf - -C ~'"
 
 e2e_run_remote "Bundle marker is present" "test -f ~/aba/.bundle"
 

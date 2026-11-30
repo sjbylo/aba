@@ -233,7 +233,7 @@ test_begin "Air gap: load on disN"
 # A normal bundle never includes mirror/mirror.conf. --primed is the
 # only bundle that packs it. Create the file on disN and point it here.
 e2e_run -r 2 10 "Bundle the tree to disN" \
-	"aba -y -f bundle -o - | ssh ${INTERNAL_BASTION} 'tar xf - -C ~'"
+	"aba -y -f bundle -o - | ssh ${INTERNAL_BASTION} 'if [ -L ~/aba ]; then rm -rf ~/aba/* ~/aba/.??*; else rm -rf ~/aba; fi && tar xf - -C ~'"
 e2e_run_remote "Install ABA on disN" "cd ~/aba && ./install"
 e2e_run_remote "Setup DNS on disN" "cd ~/aba && aba setup dns -y"
 e2e_run_remote "Create mirror.conf on disN" \

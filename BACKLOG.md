@@ -4264,3 +4264,19 @@ Then re-download the main operators with that pin and replace the size data `est
 
 **Workaround:** None. The three directories stay in the checkout.
 
+---
+
+## #B126: Replace direct iptables calls for CentOS Stream 10
+
+**Severity:** LOW
+**Status:** Planned
+**Added:** 2026-11-30
+
+**Problem:** CentOS Stream 10 deprecates iptables in favor of nftables. A normal ABA registry install does not need a change: it opens the port with `firewall-cmd`, and firewalld already writes nftables. A host that no longer has the `iptables` command will fail the fallback path, the KVM masquerade rule, and the tests that insert rules with iptables.
+
+**Root cause:** `reg_open_firewall` and `reg_close_firewall` in `scripts/reg-common.sh` try firewalld first, then run `iptables -I` / `iptables -D` when firewalld is not installed. The live check already reads the nft table `inet firewalld` before it looks at iptables. Direct iptables also remains in `tools/setup-kvm-host.sh` (NAT masquerade), the LinuxONE steps in `README.md`, the Docker install hint in `scripts/reg-install-docker.sh`, and a few e2e suites that insert and delete iptables rules.
+
+**Proposed fix:** Keep `firewall-cmd` as the way ABA opens a port. When firewalld is not installed, add and remove the port with `nft` instead of `iptables`. Move the KVM masquerade rule and the LinuxONE and Docker hints to nft. Update the e2e suites that currently drive iptables.
+
+**Workaround:** Install firewalld, or keep the iptables compatibility package, so the current commands still run.
+

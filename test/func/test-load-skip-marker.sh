@@ -46,6 +46,8 @@ assert_contains "has data/.images-loaded target" "$(grep -E '^data/\.images-load
 assert_contains "depends on mirror_*.tar" "$(cat "$mf")" '$(wildcard data/mirror_*.tar)'
 assert_contains "depends on configs tar" "$(cat "$mf")" '$(wildcard data/aba-transfer-configs.tar)'
 assert_contains "unavailable removes marker" "$(grep -A5 '^\.unavailable:' "$mf")" "data/.images-loaded"
+save_recipe=$(awk '/^save:/,/^\.PHONY: _progress_plan-save/' "$mf")
+assert_contains "save drops the marker after success" "$save_recipe" "rm -f data/.images-loaded"
 
 TMPDIR=$(mktemp -d)
 trap 'rm -rf "$TMPDIR"' EXIT
@@ -126,6 +128,32 @@ echo "cluster_name=x" > "$EXTRACT_DIR/clusterx/cluster.conf"
 	assert_pass "cluster dir extracted" || \
 	assert_fail "cluster dir missing after extract"
 rm -rf "$EXTRACT_DIR"
+
+# Same make invocation: marker exists, no archive yet. Save creates the
+# archive and drops the marker. Load must run. This is the retry after a
+# failed oc-mirror save, which deletes mirror_*.tar and leaves the marker.
+echo "Test 7: marker present, no tar, save clears marker → same make runs load"
+SAME=$(mktemp -d)
+mkdir -p "$SAME/data"
+cat > "$SAME/Makefile" << 'EOF'
+data/.images-loaded: $(wildcard data/mirror_*.tar) $(wildcard data/aba-transfer-configs.tar)
+	@echo "WOULD_RUN_LOAD"
+	@touch $@
+
+.PHONY: save load
+save:
+	@touch data/mirror_000001.tar
+	@rm -f data/.images-loaded
+
+load: data/.images-loaded
+EOF
+touch "$SAME/data/.images-loaded"
+out=$(cd "$SAME" && make save load 2>&1)
+assert_contains "same make save load runs load" "$out" "WOULD_RUN_LOAD"
+[ -f "$SAME/data/.images-loaded" ] && \
+	assert_pass "load rewrote the marker" || \
+	assert_fail "marker missing after load"
+rm -rf "$SAME"
 
 echo
 echo "Results: $PASS passed, $FAIL failed"

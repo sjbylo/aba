@@ -2610,9 +2610,9 @@ if ask "Install OpenShift into a fully disconnected network environment"; then
 	echo
 	echo_white "Run: aba bundle --out /path/to/portable/media             # to save all images to local disk & then create the install bundle"
 	echo_white "                                                          # (size ~20-30GB for a base installation)."
-	echo_white "     aba bundle --out - | ssh user@remote -- tar xvf -    # Stream the archive to a remote host and unpack it there."
+	echo_white "     aba bundle --out - | ssh user@remote -- 'rm -rf aba && tar xvf -'  # Stream the archive. The destination must not already exist."
 	echo_white "     aba bundle --out - | split -b 10G - ocp_             # Stream the archive and split it into several, more manageable files."
-	echo_white "                                                          # Unpack the files on the internal bastion with: cat ocp_* | tar xvf - "
+	echo_white "                                                          # Unpack on the internal bastion with: rm -rf aba && cat ocp_* | tar xvf -"
 	echo_white "     aba bundle --help                                    # See for help."
 	echo
 

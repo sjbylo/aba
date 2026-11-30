@@ -730,7 +730,7 @@ aba bundle-primed --out /media/usb/ocp-bundle
 # Transfer the install bundle + images to the disconnected side
 
 # Disconnected side: one-command deployment
-tar xf ocp-bundle.tar -C ~ && cd ~/aba && ./install
+rm -rf aba && tar xf ocp-bundle.tar && cd aba && ./install
 cp /media/usb/mirror_*.tar mirror/data/
 aba -d factory deploy-primed
 ```

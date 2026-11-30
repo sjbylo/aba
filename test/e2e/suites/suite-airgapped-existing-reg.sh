@@ -198,7 +198,7 @@ e2e_run "Stage pool registry creds for transfer" \
 
 # Now do the real tar-pipe transfer
 e2e_run -r 3 2 "Pipe tar to internal bastion" \
-    "aba -d mirror tar --out - | ssh ${INTERNAL_BASTION} 'tar xvf - -C ~'"
+    "aba -d mirror tar --out - | ssh ${INTERNAL_BASTION} 'if [ -L ~/aba ]; then rm -rf ~/aba/* ~/aba/.??*; else rm -rf ~/aba; fi && tar xvf - -C ~'"
 e2e_run -q "Remove saved archives after transfer" "rm -f mirror/data/mirror_*.tar"
 
 e2e_run_remote "Remove dialog RPM to force dnf install path" \
