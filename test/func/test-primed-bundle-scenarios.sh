@@ -143,6 +143,9 @@ mkdir -p "$MOCK_REPO"/{scripts,templates,cli,rpms,others,mirror/data,.index}
 # Copy required scripts and templates
 cp "$ABA_ROOT/scripts/backup.sh" "$MOCK_REPO/scripts/"
 cp "$ABA_ROOT/scripts/include_all.sh" "$MOCK_REPO/scripts/"
+cp "$ABA_ROOT/scripts/ensure-ssh-conf.sh" "$ABA_ROOT/scripts/dist.sh" \
+	"$ABA_ROOT/scripts/dist-ocp.sh" "$ABA_ROOT/scripts/dist-okd.sh" \
+	"$MOCK_REPO/scripts/"
 cp "$ABA_ROOT/templates/Makefile.cluster" "$MOCK_REPO/templates/"
 
 # Create minimal required bundle files
@@ -236,7 +239,7 @@ run_bundle_and_extract() {
 	rm -f "$tar_file"
 
 	# Run backup.sh from the mock repo
-	(cd "$MOCK_REPO" && bash scripts/backup.sh --primed "$tar_file") >/dev/null 2>&1
+	(cd "$MOCK_REPO" && ABA_ROOT="$MOCK_REPO" bash scripts/backup.sh --primed "$tar_file") >/dev/null 2>&1
 
 	# Extract
 	tar xf "$tar_file" -C "$extract_dir"

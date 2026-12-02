@@ -44,7 +44,7 @@ reg_install_begin() {
 	reg_verify_localhost
 }
 
-[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
 source "$ABA_ROOT/scripts/include_all.sh"
 
 # Installer archives live in <repo>/mirror/<vendor>/, including when make

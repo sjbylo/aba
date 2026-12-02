@@ -136,13 +136,13 @@ _vm_url() {
 # --- Helper: skopeo push command --------------------------------------------
 _vm_push() {
 	local dn="$1" dest="$2"
-	echo "cd $dn && source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo copy --dest-tls-verify=false --dest-authfile \$HOME/.aba/mirror/$dn/pull-secret-mirror.json docker://$_IMG_SRC docker://\${reg_host}:\${reg_port}\${reg_path}/$dest"
+	echo "cd $dn && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo copy --dest-tls-verify=false --dest-authfile \$HOME/.aba/mirror/$dn/pull-secret-mirror.json docker://$_IMG_SRC docker://\${reg_host}:\${reg_port}\${reg_path}/$dest"
 }
 
 # --- Helper: skopeo inspect command -----------------------------------------
 _vm_check() {
 	local dn="$1" img="$2"
-	echo "cd $dn && source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --tls-verify=false --authfile \$HOME/.aba/mirror/$dn/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/$img | grep -q Digest"
+	echo "cd $dn && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --tls-verify=false --authfile \$HOME/.aba/mirror/$dn/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/$img | grep -q Digest"
 }
 
 # --- Helper: verify data dir exists or is gone (local or remote) -----------

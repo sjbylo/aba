@@ -10,6 +10,7 @@
 #      no mirror entry, unless run_once is replaying one of them (task lock held)
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 source scripts/include_all.sh 2>/dev/null
 trap - ERR
 

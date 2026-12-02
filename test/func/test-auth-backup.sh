@@ -6,6 +6,7 @@
 set -eo pipefail
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 source scripts/generate-image.sh
 
 d=$(mktemp -d)

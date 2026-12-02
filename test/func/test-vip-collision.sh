@@ -15,7 +15,7 @@
 
 set -euo pipefail
 
-ABA_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+export ABA_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ABA_ROOT"
 source scripts/include_all.sh
 

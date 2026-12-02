@@ -3,6 +3,7 @@
 # is the default. An existing symlink still counts as the cluster file.
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 # shellcheck source=scripts/include_all.sh
 source scripts/include_all.sh dummy_arg 2>/dev/null
 

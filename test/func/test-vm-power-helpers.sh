@@ -4,6 +4,7 @@
 # No real VMs or hypervisors required — uses mock commands.
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 REPO_ROOT="$PWD"
 
 GREEN='\033[0;32m'

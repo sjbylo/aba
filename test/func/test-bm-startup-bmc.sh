@@ -54,7 +54,7 @@ MANUAL_Q="Power on the bare-metal servers for cluster"
 # _startup <answer>: run cluster-startup.sh; sets out, rc, called.
 _startup() {
 	rm -f "$WORK/power.log" "$WORK/api-up" "$WORK/curl.count"
-	out=$(cd "$CL" && printf '%s\n' "$1" | HOME=$WORK/home timeout 60 bash scripts/cluster-startup.sh 2>&1) && rc=0 || rc=$?
+	out=$(cd "$CL" && printf '%s\n' "$1" | HOME=$WORK/home ABA_ROOT="$REPO" timeout 60 bash scripts/cluster-startup.sh 2>&1) && rc=0 || rc=$?
 	called=$(cat "$WORK/power.log" 2>/dev/null)
 }
 

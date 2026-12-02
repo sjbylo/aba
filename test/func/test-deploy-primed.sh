@@ -12,7 +12,7 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-ABA_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+export ABA_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 _green() { echo -e "\033[0;32m$*\033[0m"; }
 _red() { echo -e "\033[0;31m$*\033[0m"; }

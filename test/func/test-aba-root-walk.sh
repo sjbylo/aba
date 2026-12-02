@@ -1,7 +1,7 @@
 #!/bin/bash
 # aba_find_root walks to / for the top-level Makefile.
-# It lives in aba.sh. include_all.sh sets ABA_ROOT from its own path
-# when the variable is empty, and leaves a preset value alone.
+# It lives in aba.sh. include_all.sh refuses to run when ABA_ROOT is
+# empty, and leaves a preset value alone.
 
 set -u
 cd "$(dirname "$0")/../.." || exit 1
@@ -56,16 +56,15 @@ else
 	_pass "walk stops at / when the marker is absent"
 fi
 
-got=$(
+err=$(
 	cd /tmp
 	unset ABA_ROOT
-	source "$ROOT/scripts/include_all.sh" >/dev/null 2>&1
-	printf '%s\n' "$ABA_ROOT"
-)
-if [ "$got" = "$ROOT" ]; then
-	_pass "sourcing include_all.sh sets ABA_ROOT from the script path"
+	source "$ROOT/scripts/include_all.sh" 2>&1 >/dev/null
+) && rc=0 || rc=$?
+if [ "$rc" -ne 0 ] && printf '%s\n' "$err" | grep -q 'set/export ABA_ROOT first'; then
+	_pass "sourcing include_all.sh without ABA_ROOT exits"
 else
-	_fail "direct source left ABA_ROOT as [${got:-empty}]"
+	_fail "direct source rc=$rc err=[${err:-empty}]"
 fi
 
 kept=$(

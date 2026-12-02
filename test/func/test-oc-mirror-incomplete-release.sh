@@ -4,6 +4,7 @@
 
 set -u
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 ROOT=$(pwd)
 source scripts/include_all.sh
 trap - ERR

@@ -40,7 +40,7 @@ sleep 0.5
 $_TUI_SSH "cat > /tmp/aba-progress-test.sh" <<'SCRIPT'
 #!/bin/bash
 cd ~/aba
-source scripts/include_all.sh 2>/dev/null
+ABA_ROOT=$HOME/aba source scripts/include_all.sh 2>/dev/null
 
 # Emit progress events like a real ABA command
 aba_progress "PLAN|step1|Install packages|1"
@@ -74,7 +74,7 @@ $_TUI_SSH "chmod +x /tmp/aba-progress-test.sh"
 $_TUI_SSH "cat > /tmp/aba-progress-test-fail.sh" <<'SCRIPT'
 #!/bin/bash
 cd ~/aba
-source scripts/include_all.sh 2>/dev/null
+ABA_ROOT=$HOME/aba source scripts/include_all.sh 2>/dev/null
 
 aba_progress "PLAN|step1|Validate config|1"
 aba_progress "PLAN|step2|Apply changes|1"
@@ -112,7 +112,7 @@ exec 99>/dev/null
 export ABA_TUI_FLOCK_FD=99
 
 _TUI_TMP=$(mktemp)
-source scripts/include_all.sh 2>/dev/null
+ABA_ROOT=$HOME/aba source scripts/include_all.sh 2>/dev/null
 source tui/v2/tui-lib.sh 2>/dev/null
 source tui/v2/tui-progress.sh 2>/dev/null
 
@@ -291,7 +291,7 @@ echo "--- C. Live output toggle during progress ---"
 $_TUI_SSH "cat > /tmp/aba-progress-test-slow.sh" <<'SLOWSCRIPT'
 #!/bin/bash
 cd ~/aba
-source scripts/include_all.sh 2>/dev/null
+ABA_ROOT=$HOME/aba source scripts/include_all.sh 2>/dev/null
 
 aba_progress "PLAN|step1|First step|1"
 aba_progress "PLAN|step2|Second step (slow)|3"

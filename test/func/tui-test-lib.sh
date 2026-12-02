@@ -1527,7 +1527,7 @@ tui_dismiss_exec_mode() {
 # This lets the TUI re-attempt ISC generation (and other tasks) cleanly
 # instead of showing stale error dialogs from previous failures.
 tui_clear_failed_tasks() {
-	$_TUI_SSH "cd ~/aba && source scripts/include_all.sh && run_once -F 2>/dev/null; true"
+	$_TUI_SSH "cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh && run_once -F 2>/dev/null; true"
 }
 
 # Start the TUI in a fresh tmux session on the test host.
@@ -1818,7 +1818,7 @@ tui_wait_isc_file() {
 
 	# Force synchronous ISC regeneration: touch .created to be newer than
 	# the ISC file so make considers it stale, then regenerate
-	$_TUI_SSH "cd ~/aba && source scripts/include_all.sh 2>/dev/null && \
+	$_TUI_SSH "cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh 2>/dev/null && \
 		run_once -r -i 'aba:isconf:generate' 2>/dev/null; \
 		touch mirror/data/.created; \
 		make -sC mirror isconf 2>/dev/null" >/dev/null 2>&1 || true

@@ -416,19 +416,19 @@ test_begin "Helper functions: cluster state helpers"
 
 # Test helper functions by sourcing include_all.sh directly
 e2e_run "cluster_state_dir returns correct path (name.domain)" \
-	"cd ~/aba && bash -c 'source scripts/include_all.sh noerr && result=\$(cluster_state_dir testcluster example.com) && test \"\$result\" = \"\$HOME/.aba/clusters/testcluster.example.com\"'"
+	"cd ~/aba && bash -c 'ABA_ROOT=\$HOME/aba source scripts/include_all.sh noerr && result=\$(cluster_state_dir testcluster example.com) && test \"\$result\" = \"\$HOME/.aba/clusters/testcluster.example.com\"'"
 
 e2e_run "cluster_state_dir rejects empty name" \
-	"cd ~/aba && bash -c 'source scripts/include_all.sh noerr && ! cluster_state_dir \"\" \"\"'"
+	"cd ~/aba && bash -c 'ABA_ROOT=\$HOME/aba source scripts/include_all.sh noerr && ! cluster_state_dir \"\" \"\"'"
 
 e2e_run "cluster_state_dir rejects missing domain" \
-	"cd ~/aba && bash -c 'source scripts/include_all.sh noerr && ! cluster_state_dir testcluster \"\"'"
+	"cd ~/aba && bash -c 'ABA_ROOT=\$HOME/aba source scripts/include_all.sh noerr && ! cluster_state_dir testcluster \"\"'"
 
 e2e_run "cluster_kubeconfig rejects empty name" \
-	"cd ~/aba && bash -c 'source scripts/include_all.sh noerr && ! cluster_kubeconfig \"\" \"\"'"
+	"cd ~/aba && bash -c 'ABA_ROOT=\$HOME/aba source scripts/include_all.sh noerr && ! cluster_kubeconfig \"\" \"\"'"
 
 e2e_run "cluster_is_installed returns false for nonexistent" \
-	"cd ~/aba && bash -c 'source scripts/include_all.sh noerr && ! cluster_is_installed nonexistent_xyz nonexistent.domain'"
+	"cd ~/aba && bash -c 'ABA_ROOT=\$HOME/aba source scripts/include_all.sh noerr && ! cluster_is_installed nonexistent_xyz nonexistent.domain'"
 
 # Create a fake state to test positive path (name.domain dir format)
 e2e_run "Create fake cluster state for helper test" \
@@ -436,13 +436,13 @@ e2e_run "Create fake cluster state for helper test" \
 base_domain=test.example.com' > ~/.aba/clusters/e2e-helper-test.test.example.com/state.sh"
 
 e2e_run "cluster_is_installed returns true when state exists" \
-	"cd ~/aba && bash -c 'source scripts/include_all.sh noerr && cluster_is_installed e2e-helper-test test.example.com'"
+	"cd ~/aba && bash -c 'ABA_ROOT=\$HOME/aba source scripts/include_all.sh noerr && cluster_is_installed e2e-helper-test test.example.com'"
 
 e2e_run "cluster_kubeconfig returns empty when no kubeconfig" \
-	"cd ~/aba && bash -c 'source scripts/include_all.sh noerr && result=\$(cluster_kubeconfig e2e-helper-test test.example.com) && test -z \"\$result\"'"
+	"cd ~/aba && bash -c 'ABA_ROOT=\$HOME/aba source scripts/include_all.sh noerr && result=\$(cluster_kubeconfig e2e-helper-test test.example.com) && test -z \"\$result\"'"
 
 e2e_run "cluster_kubeconfig returns state path when kubeconfig exists" \
-	"touch ~/.aba/clusters/e2e-helper-test.test.example.com/kubeconfig && cd ~/aba && bash -c 'source scripts/include_all.sh noerr && result=\$(cluster_kubeconfig e2e-helper-test test.example.com) && test \"\$result\" = \"\$HOME/.aba/clusters/e2e-helper-test.test.example.com/kubeconfig\"'"
+	"touch ~/.aba/clusters/e2e-helper-test.test.example.com/kubeconfig && cd ~/aba && bash -c 'ABA_ROOT=\$HOME/aba source scripts/include_all.sh noerr && result=\$(cluster_kubeconfig e2e-helper-test test.example.com) && test \"\$result\" = \"\$HOME/.aba/clusters/e2e-helper-test.test.example.com/kubeconfig\"'"
 
 e2e_run -q "Cleanup fake cluster state" \
 	"rm -rf ~/.aba/clusters/e2e-helper-test.test.example.com"
@@ -472,13 +472,13 @@ reg_vendor=docker
 STATE"
 
 e2e_run "Drift: state.sh reg_host overrides drifted mirror.conf" \
-	"cd ~/aba/$_P3_NAME && bash -c 'source ../scripts/include_all.sh noerr; eval \"\$(normalize-mirror-conf)\"; test \"\$reg_host\" = \"original.example.com\"'"
+	"cd ~/aba/$_P3_NAME && bash -c 'ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh noerr; eval \"\$(normalize-mirror-conf)\"; test \"\$reg_host\" = \"original.example.com\"'"
 
 e2e_run "Drift: state.sh reg_port overrides drifted mirror.conf" \
-	"cd ~/aba/$_P3_NAME && bash -c 'source ../scripts/include_all.sh noerr; eval \"\$(normalize-mirror-conf)\"; test \"\$reg_port\" = \"5000\"'"
+	"cd ~/aba/$_P3_NAME && bash -c 'ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh noerr; eval \"\$(normalize-mirror-conf)\"; test \"\$reg_port\" = \"5000\"'"
 
 e2e_run "Drift: warning message emitted on stderr for reg_host" \
-	"cd ~/aba/$_P3_NAME && bash -c 'source ../scripts/include_all.sh noerr; normalize-mirror-conf 2>/tmp/e2e-drift-stderr.txt >/dev/null; grep -q \"differs.*reg_host=drift.example.com.*(installed: original.example.com)\" /tmp/e2e-drift-stderr.txt'"
+	"cd ~/aba/$_P3_NAME && bash -c 'ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh noerr; normalize-mirror-conf 2>/tmp/e2e-drift-stderr.txt >/dev/null; grep -q \"differs.*reg_host=drift.example.com.*(installed: original.example.com)\" /tmp/e2e-drift-stderr.txt'"
 
 e2e_run "Drift: no debug message when config matches state" \
 	"cd ~/aba/$_P3_NAME && cat > mirror.conf <<'CONF'
@@ -486,7 +486,7 @@ reg_host=original.example.com
 reg_port=5000
 reg_vendor=docker
 CONF
-bash -c 'export DEBUG_ABA=1; source ../scripts/include_all.sh noerr; normalize-mirror-conf 2>/tmp/e2e-drift-stderr2.txt >/dev/null; ! grep -q differs /tmp/e2e-drift-stderr2.txt'"
+bash -c 'export DEBUG_ABA=1; ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh noerr; normalize-mirror-conf 2>/tmp/e2e-drift-stderr2.txt >/dev/null; ! grep -q differs /tmp/e2e-drift-stderr2.txt'"
 
 e2e_run -q "Cleanup drift test" \
 	"cd ~/aba && rm -rf $_P3_NAME && rm -rf $_P3_STATE && rm -f /tmp/e2e-drift-stderr.txt /tmp/e2e-drift-stderr2.txt /tmp/.aba-\$USER/drift.*"

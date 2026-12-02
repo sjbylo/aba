@@ -76,7 +76,7 @@ _catalog_container_in_use() {
 # Tests source this file to call the checks above. Do not extract a catalog.
 [ "${BASH_SOURCE[0]}" != "$0" ] && return 0
 
-[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
 source "$ABA_ROOT/scripts/include_all.sh"
 cd "$ABA_ROOT" || exit 1
 aba_debug "Starting: $0 $* in $PWD"

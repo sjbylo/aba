@@ -4,6 +4,7 @@
 # Verifies: all documented keys are present and output is sourceable
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 source scripts/include_all.sh 2>/dev/null
 
 pass=0

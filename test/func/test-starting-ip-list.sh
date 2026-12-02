@@ -6,6 +6,7 @@
 # Tier: unit (no network; uses its own scratch aba.conf, not the repo one)
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 # shellcheck source=/dev/null
 source scripts/include_all.sh noerr
 

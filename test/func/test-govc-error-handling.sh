@@ -30,6 +30,7 @@ ln -sfn "$PWD/scripts" "$TDIR/scripts"
 ln -sfn "$PWD/templates" "$TDIR/templates"
 cp vmware.conf "$TDIR/vmware.conf"
 cd "$TDIR"
+export ABA_ROOT="$TDIR"
 
 echo "=== Unit tests: vmp_exists / vmp_is_on / vmp_info ==="
 echo ""

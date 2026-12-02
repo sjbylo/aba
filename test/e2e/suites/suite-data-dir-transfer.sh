@@ -79,7 +79,7 @@ e2e_run "Verify connected registry" \
 	"aba -d $_MIRROR_NAME verify"
 
 e2e_run "Release image is in the connected registry" \
-	"cd $_MIRROR_NAME && source ../scripts/include_all.sh && source <(normalize-aba-conf) && source <(normalize-mirror-conf) && export regcreds_dir=\$HOME/.aba/mirror/$_MIRROR_NAME && check_release_image"
+	"cd $_MIRROR_NAME && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-aba-conf) && source <(normalize-mirror-conf) && export regcreds_dir=\$HOME/.aba/mirror/$_MIRROR_NAME && check_release_image"
 
 e2e_run "cluster-resources were written" \
 	"find $_MIRROR_NAME/data/working-dir/cluster-resources -type f | grep -q ."
@@ -145,7 +145,7 @@ e2e_run_remote "Verify disconnected registry" \
 	"cd ~/aba && aba -d $_MIRROR_NAME verify"
 
 e2e_run_remote "Release image survived the transfer" \
-	"cd ~/aba/$_MIRROR_NAME && source ../scripts/include_all.sh && source <(normalize-aba-conf) && source <(normalize-mirror-conf) && export regcreds_dir=\$HOME/.aba/mirror/$_MIRROR_NAME && check_release_image"
+	"cd ~/aba/$_MIRROR_NAME && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-aba-conf) && source <(normalize-mirror-conf) && export regcreds_dir=\$HOME/.aba/mirror/$_MIRROR_NAME && check_release_image"
 
 test_end
 

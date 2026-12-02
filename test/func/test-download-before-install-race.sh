@@ -12,6 +12,7 @@
 
 # Note: NOT using set -e because some tests deliberately trigger failures
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 source scripts/include_all.sh
 
 # Disable ERR trap for test

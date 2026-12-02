@@ -77,6 +77,7 @@ export reg_ssh_user=""
 
 # Source include_all.sh for aba_info, aba_debug, probe_host etc.
 cd "$_repo"
+export ABA_ROOT="$_repo"
 source scripts/include_all.sh 2>/dev/null
 
 # Source reg-common.sh for the functions under test

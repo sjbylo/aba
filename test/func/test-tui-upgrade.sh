@@ -9,6 +9,7 @@
 # Prereqs: installed cluster (from test-tui-cluster.sh), synced mirror.
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 source test/func/tui-test-lib.sh
 
 _CLUSTER="${TUI_CLUSTER_NAME:-sno}"
@@ -70,7 +71,7 @@ _target_ver=""
 # Query the OCP channel for versions that $_current_ver can upgrade to
 echo "  Querying OCP release channel for upgrade targets..."
 _target_ver=$($_TUI_SSH "
-	cd ~/aba && source scripts/include_all.sh && . aba.conf
+	cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh && . aba.conf
 	_channel=\${ocp_channel:-stable}
 	fetch_upgrade_targets '$_current_ver' \"\$_channel\" 2>/dev/null \
 		| awk '{print \$2}' | sort -rV | head -1
@@ -86,7 +87,7 @@ else
 	_next_patch=$(( _patch + 1 ))
 	_candidate="${_major_minor}.${_next_patch}"
 	_exists=$($_TUI_SSH "
-		cd ~/aba && source scripts/include_all.sh && . aba.conf
+		cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh && . aba.conf
 		_channel=\${ocp_channel:-stable}
 		fetch_all_versions \"\$_channel\" '$_major_minor' 2>/dev/null \
 			| grep -qF '$_candidate' && echo yes || echo no

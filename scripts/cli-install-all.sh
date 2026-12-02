@@ -4,7 +4,7 @@
 #   No tool args = all tools.  Tool args = only those tools.
 #   e.g.  cli-install-all.sh --wait oc openshift-install
 
-[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
 source "$ABA_ROOT/scripts/include_all.sh"
 cd "$ABA_ROOT" || exit 1
 

@@ -138,7 +138,7 @@ e2e_run "Sync images (populate registry)" \
 	"aba -d $_MIRROR_NAME sync --retry"
 
 e2e_run "Verify release image exists before cycle" \
-	"cd $_MIRROR_NAME && source ../scripts/include_all.sh && source <(normalize-aba-conf) && source <(normalize-mirror-conf) && export regcreds_dir=\$HOME/.aba/mirror/$_MIRROR_NAME && check_release_image"
+	"cd $_MIRROR_NAME && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-aba-conf) && source <(normalize-mirror-conf) && export regcreds_dir=\$HOME/.aba/mirror/$_MIRROR_NAME && check_release_image"
 
 e2e_run "Stop registry" \
 	"aba -d $_MIRROR_NAME stop"
@@ -162,7 +162,7 @@ e2e_run "Verify registry running after reinstall" \
 	"aba -d $_MIRROR_NAME verify"
 
 e2e_run "Verify release image survived the cycle" \
-	"cd $_MIRROR_NAME && source ../scripts/include_all.sh && source <(normalize-aba-conf) && source <(normalize-mirror-conf) && export regcreds_dir=\$HOME/.aba/mirror/$_MIRROR_NAME && check_release_image"
+	"cd $_MIRROR_NAME && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-aba-conf) && source <(normalize-mirror-conf) && export regcreds_dir=\$HOME/.aba/mirror/$_MIRROR_NAME && check_release_image"
 
 e2e_run "Uninstall (clean for next test)" \
 	"aba -d $_MIRROR_NAME uninstall --delete-data -y"
@@ -182,7 +182,7 @@ e2e_run "Install omr registry" \
 
 # --- Running state ---
 e2e_run "Runtime: reg_state=installed when running (no sync)" \
-	"cd $_MIRROR_NAME && ../scripts/mirror-status.sh --runtime | grep -q 'reg_state=installed'"
+	"cd $_MIRROR_NAME && ABA_ROOT=\$HOME/aba ../scripts/mirror-status.sh --runtime | grep -q 'reg_state=installed'"
 
 e2e_run "Status: shows (installed) when running" \
 	"aba -d $_MIRROR_NAME status 2>&1 | grep -q '(installed)'"
@@ -192,10 +192,10 @@ e2e_run "Stop registry" \
 	"aba -d $_MIRROR_NAME stop"
 
 e2e_run "Runtime: reg_state=stopped after stop" \
-	"cd $_MIRROR_NAME && ../scripts/mirror-status.sh --runtime | grep -q 'reg_state=stopped'"
+	"cd $_MIRROR_NAME && ABA_ROOT=\$HOME/aba ../scripts/mirror-status.sh --runtime | grep -q 'reg_state=stopped'"
 
 e2e_run "Runtime: reg_listening=false after stop" \
-	"cd $_MIRROR_NAME && ../scripts/mirror-status.sh --runtime | grep -q 'reg_listening=false'"
+	"cd $_MIRROR_NAME && ABA_ROOT=\$HOME/aba ../scripts/mirror-status.sh --runtime | grep -q 'reg_listening=false'"
 
 e2e_run "Status: shows (stopped) not (installed)" \
 	"aba -d $_MIRROR_NAME status 2>&1 | grep -q '(stopped)'"
@@ -208,7 +208,7 @@ e2e_run "Start registry" \
 	"aba -d $_MIRROR_NAME start"
 
 e2e_run "Runtime: reg_state back to installed after start" \
-	"cd $_MIRROR_NAME && ../scripts/mirror-status.sh --runtime | grep -q 'reg_state=installed'"
+	"cd $_MIRROR_NAME && ABA_ROOT=\$HOME/aba ../scripts/mirror-status.sh --runtime | grep -q 'reg_state=installed'"
 
 e2e_run "Status: shows (installed) after start" \
 	"aba -d $_MIRROR_NAME status 2>&1 | grep -q '(installed)'"
@@ -218,7 +218,7 @@ e2e_run "Uninstall registry" \
 	"aba -d $_MIRROR_NAME uninstall --delete-data -y"
 
 e2e_run "Runtime: reg_state=absent after uninstall" \
-	"cd $_MIRROR_NAME && ../scripts/mirror-status.sh --runtime | grep -q 'reg_state=absent'"
+	"cd $_MIRROR_NAME && ABA_ROOT=\$HOME/aba ../scripts/mirror-status.sh --runtime | grep -q 'reg_state=absent'"
 
 test_end
 

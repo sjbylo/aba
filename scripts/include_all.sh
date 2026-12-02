@@ -21,9 +21,9 @@
 #set -euo pipefail
 #set -o pipefail
 
-# Repo root is the parent of this file's directory. aba.sh and Make set
-# ABA_ROOT first; this line runs only when it is still empty.
-[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+# aba, abatui, and Make export ABA_ROOT before this file is sourced.
+# A direct source with it empty stops here.
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
 
 BASE_NAME=$(basename "${BASH_SOURCE[0]}")  # Needed in case this file is sourced from int. bash shell
 

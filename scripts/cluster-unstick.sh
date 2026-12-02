@@ -7,7 +7,7 @@
 # SIDE EFFECTS: Pods are gracefully deleted (normal grace period)
 # IDEMPOTENT:   Yes (no-op if all pods are healthy or still starting)
 
-[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
 source "$ABA_ROOT/scripts/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 

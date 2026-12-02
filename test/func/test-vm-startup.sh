@@ -109,7 +109,7 @@ printf 'clusters:\n- cluster:\n    server: https://api.vm1.example.com:6443\n' >
 _startup() {
 	rm -f "$WORK/aba.log" "$WORK/oc.log"
 	export NODES="$1" INFO_ABA=1 PATH="$WORK/bin:$PATH"
-	out=$(cd "$CL" && timeout 90 bash scripts/cluster-startup.sh 2>&1) && rc=0 || rc=$?
+	out=$(cd "$CL" && ABA_ROOT="$REPO" timeout 90 bash scripts/cluster-startup.sh 2>&1) && rc=0 || rc=$?
 }
 
 echo

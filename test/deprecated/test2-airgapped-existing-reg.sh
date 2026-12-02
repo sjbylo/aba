@@ -44,6 +44,7 @@ ntp_ip=10.0.1.8 # If available
 #ntp_ip_grep='\^\*.*10\.0\.1\.8'
 ntp_ip_grep='\*\ 10\.0\.1\.8'
 
+export ABA_ROOT=$PWD
 source scripts/include_all.sh no-trap # Need for below normalize fn() calls
 source test/include.sh
 trap - ERR # We don't want this trap during testing.  Needed for below normalize fn() calls

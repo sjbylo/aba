@@ -6,6 +6,7 @@
 # image-path field is on screen, then installed again.
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 source test/func/tui-test-lib.sh
 
 _IV_NAME=ivchk
@@ -122,7 +123,7 @@ tui_start_to_menu || { tui_summary; exit 1; }
 # Port 8443 can be pasta while the registry is stopped. The TUI trusts
 # reg_state, which is cached, so a listening socket is not enough.
 _iv_mirror_state() {
-	$_TUI_SSH 'cd ~/aba && source scripts/include_all.sh && aba_mirror_runtime_refresh && aba_mirror_runtime_wait && aba_mirror_runtime_read' \
+	$_TUI_SSH 'cd ~/aba && ABA_ROOT=$HOME/aba source scripts/include_all.sh && aba_mirror_runtime_refresh && aba_mirror_runtime_wait && aba_mirror_runtime_read' \
 		| sed -n 's/^reg_state=//p' | head -1
 }
 

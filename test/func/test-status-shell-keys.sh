@@ -4,6 +4,7 @@
 # Verifies: repo-status.sh --shell produces all documented keys
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 source scripts/include_all.sh 2>/dev/null
 
 echo "Test: aba status --shell output keys"

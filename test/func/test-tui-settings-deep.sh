@@ -14,6 +14,7 @@
 # Non-destructive: restores original values at the end.
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 source test/func/tui-test-lib.sh
 
 echo "=== TUI Settings Deep Test ==="
@@ -208,7 +209,7 @@ else
 fi
 
 # Source the TUI and call the suffix function to verify it returns the right value
-_actual_suffix=$($_TUI_SSH "cd ~/aba && source scripts/include_all.sh 2>/dev/null && \
+_actual_suffix=$($_TUI_SSH "cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh 2>/dev/null && \
 	export TUI_OC_MIRROR_RETRY_COUNT=$_cur_retry && \
 	_TUI_RETRY_COUNT=\"\${TUI_OC_MIRROR_RETRY_COUNT:-1}\" && \
 	source tui/v2/tui-lib.sh 2>/dev/null && \
@@ -224,7 +225,7 @@ fi
 
 # Verify the sync command would include the retry flag by checking the
 # command template directly (aba --dir mirror sync --retry N)
-_sync_cmd=$($_TUI_SSH "cd ~/aba && source scripts/include_all.sh 2>/dev/null && \
+_sync_cmd=$($_TUI_SSH "cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh 2>/dev/null && \
 	export TUI_OC_MIRROR_RETRY_COUNT=$_cur_retry && \
 	_TUI_RETRY_COUNT=\"\${TUI_OC_MIRROR_RETRY_COUNT:-1}\" && \
 	source tui/v2/tui-lib.sh 2>/dev/null && \
@@ -249,11 +250,11 @@ fi
 # Title shows the vendor install will run, not the raw mirror.conf value.
 # auto resolves to quay (or docker on aarch64).
 _cur_vendor=$(_read_vendor)
-_install_label=$($_TUI_SSH "cd ~/aba && source scripts/include_all.sh 2>/dev/null && \
+_install_label=$($_TUI_SSH "cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh 2>/dev/null && \
 	source <(cd mirror && normalize-mirror-conf) 2>/dev/null && \
 	source tui/v2/tui-lib.sh 2>/dev/null && \
 	_tui_mirror_install_title" 2>/dev/null || echo "ERR")
-_expect_vendor=$($_TUI_SSH "cd ~/aba && source scripts/include_all.sh 2>/dev/null && \
+_expect_vendor=$($_TUI_SSH "cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh 2>/dev/null && \
 	source <(cd mirror && normalize-mirror-conf) 2>/dev/null && \
 	resolved_reg_vendor" 2>/dev/null || echo "ERR")
 

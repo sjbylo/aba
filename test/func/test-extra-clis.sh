@@ -6,7 +6,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
-ABA_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
+export ABA_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
 cd "$ABA_ROOT"
 
 pass=0

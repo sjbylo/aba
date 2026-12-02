@@ -3,6 +3,7 @@
 # Verifies that CLI tools and mirror-registry extract in background when .bundle is detected
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 
 # Acquire test lock to prevent concurrent test runs
 TEST_LOCK_FILE="$HOME/.aba/test-bundle-extraction.lock"

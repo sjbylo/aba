@@ -25,6 +25,8 @@ real_mtime=
 out=$(
 	export HOME="$WORK/home"
 	cd "$WORK/repo/cluster" || exit 1
+	# scripts/ is a symlink into this fake root.
+	export ABA_ROOT="$WORK/repo"
 	source scripts/include_all.sh
 	source scripts/include_all.sh
 	echo STDOUT_DONE

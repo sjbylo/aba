@@ -5,6 +5,7 @@
 set -e
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 source scripts/include_all.sh
 
 # Use test runner directory to avoid conflicts

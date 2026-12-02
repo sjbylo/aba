@@ -4,6 +4,7 @@
 # rewriting between value types, bogus inputs, and caller-pre-quoted passwords.
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 REPO_ROOT="$PWD"
 
 GREEN='\033[0;32m'

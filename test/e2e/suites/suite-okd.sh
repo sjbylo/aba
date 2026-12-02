@@ -48,7 +48,7 @@ okd_wait_cli_downloads() {
 	e2e_run "Wait for catalog downloads started by --version" \
 		"cd ~/aba && scripts/download-and-wait-catalogs.sh"
 	e2e_run "Catalog runner exit files are 0 and those downloads have exited" \
-		'cd ~/aba && source scripts/include_all.sh && source <(normalize-aba-conf) && minor=$(_ver_minor "$ocp_version") && [ -n "$minor" ] || exit 1; for catalog in $(dist_catalogs); do d="$HOME/.aba/runner/catalog:${minor}:${catalog}"; rc=$(cat "$d/exit" 2>/dev/null) || rc=MISSING; echo "catalog:$minor:$catalog exit=$rc"; [ "$rc" = 0 ] || exit 1; if [ -f "$d/pid" ] && kill -0 "$(cat "$d/pid")" 2>/dev/null; then echo "still running: catalog:$minor:$catalog pid $(cat "$d/pid")"; exit 1; fi; done'
+		'cd ~/aba && ABA_ROOT=$HOME/aba source scripts/include_all.sh && source <(normalize-aba-conf) && minor=$(_ver_minor "$ocp_version") && [ -n "$minor" ] || exit 1; for catalog in $(dist_catalogs); do d="$HOME/.aba/runner/catalog:${minor}:${catalog}"; rc=$(cat "$d/exit" 2>/dev/null) || rc=MISSING; echo "catalog:$minor:$catalog exit=$rc"; [ "$rc" = 0 ] || exit 1; if [ -f "$d/pid" ] && kill -0 "$(cat "$d/pid")" 2>/dev/null; then echo "still running: catalog:$minor:$catalog pid $(cat "$d/pid")"; exit 1; fi; done'
 }
 
 # --- Suite ------------------------------------------------------------------

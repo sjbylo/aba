@@ -7,6 +7,7 @@
 #   3. aba_progress function works with/without FIFO
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 
 source scripts/include_all.sh skip
 

@@ -10,7 +10,7 @@ set -eo pipefail
 # (unless explicitly disabled by parent process via --quiet)
 [ -z "${INFO_ABA+x}" ] && export INFO_ABA=1
 
-[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
 source "$ABA_ROOT/scripts/include_all.sh"
 # Indexes exist only so ABA can write the ImageSet file.
 # This wait does not call wait_for_all_catalogs. A task that was never

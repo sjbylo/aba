@@ -35,6 +35,7 @@ cd ..  # Change into "aba" dir
 
 rm -fr ~/.containers ~/.docker
 
+export ABA_ROOT=$PWD
 source scripts/include_all.sh no-trap  # Need for below normalize fn() calls
 source test/include.sh
 trap - ERR # We don't want this trap during testing.  Needed for below normalize fn() calls

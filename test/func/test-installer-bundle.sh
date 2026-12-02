@@ -38,7 +38,10 @@ f=
 for f in install aba aba.conf Makefile README.md VERSION CHANGELOG.md LICENSE Troubleshooting.md; do
 	printf 'x\n' > "$repo/$f"
 done
-cp "$ROOT/scripts/backup.sh" "$ROOT/scripts/include_all.sh" "$repo/scripts/"
+cp "$ROOT/scripts/backup.sh" "$ROOT/scripts/include_all.sh" \
+	"$ROOT/scripts/ensure-ssh-conf.sh" "$ROOT/scripts/dist.sh" \
+	"$ROOT/scripts/dist-ocp.sh" "$ROOT/scripts/dist-okd.sh" \
+	"$repo/scripts/"
 
 # Downloaded archives live in mirror/<vendor>/. These must travel with the bundle.
 mkdir -p "$repo/mirror/omr" "$repo/mirror/docker" "$repo/mirror/quay"
@@ -55,7 +58,7 @@ printf 'p\n' > "$repo/mirror/pause.tar"
 printf 'pg\n' > "$repo/mirror/postgres.tar"
 printf 'r\n' > "$repo/mirror/redis.tar"
 
-if ! ( cd "$repo" && bash scripts/backup.sh --repo "$WORK/bundle.tar" ) >"$WORK/out" 2>"$WORK/err"; then
+if ! ( cd "$repo" && ABA_ROOT="$repo" bash scripts/backup.sh --repo "$WORK/bundle.tar" ) >"$WORK/out" 2>"$WORK/err"; then
 	_fail "backup.sh --repo failed"
 	tail -n 40 "$WORK/err"
 	echo "Results: $pass passed, $fail failed"
@@ -99,6 +102,7 @@ tree=$WORK/tree
 mkdir -p "$tree/e2e-ddt" "$tree/mirror"
 if (
 	cd "$ROOT"
+	export ABA_ROOT="$ROOT"
 	source scripts/reg-common.sh
 	# The helper uses the repo root, not the parent of the current directory.
 	ABA_ROOT=$tree

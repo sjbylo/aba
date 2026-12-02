@@ -6,6 +6,7 @@
 set -e
 
 cd "$(cd "$(dirname "$0")/../.." && pwd -P)"
+export ABA_ROOT=$PWD
 
 source scripts/include_all.sh
 

@@ -539,7 +539,8 @@ else
 fi
 
 # aba_cmd: -d only when aba was invoked with -d / --dir.
-unset ABA_ROOT
+# The fixture root was exported above. aba_cmd comes from this checkout.
+export ABA_ROOT=$PWD
 source scripts/include_all.sh
 _cmd_td=$(mktemp -d)
 (

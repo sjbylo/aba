@@ -19,6 +19,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 
 export DEBUG_ABA=
 export INFO_ABA=

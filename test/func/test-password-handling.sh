@@ -11,6 +11,7 @@
 #   6. Password output/display is not corrupted
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 REPO_ROOT="$PWD"
 
 GREEN='\033[0;32m'

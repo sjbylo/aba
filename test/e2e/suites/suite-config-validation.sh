@@ -434,7 +434,7 @@ e2e_run "Ensure govc installed" "make -sC cli govc"
 e2e_run "Copy ESXi vmware.conf" "cp -v ~/.vmware.conf.esxi vmware.conf"
 
 e2e_run "Verify stale GOVC_DATACENTER/GOVC_CLUSTER cleared on ESXi" \
-	"source scripts/include_all.sh && \
+	"ABA_ROOT=\$HOME/aba source scripts/include_all.sh && \
 	 export GOVC_DATACENTER=StaleTestDC GOVC_CLUSTER=StaleTestCluster && \
 	 source <(normalize-vmware-conf) && \
 	 echo 'ESXi detected — checking stale vars cleared' && \

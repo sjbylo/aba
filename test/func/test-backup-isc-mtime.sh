@@ -40,12 +40,15 @@ setup_repo() {
 	for f in install aba aba.conf Makefile README.md VERSION CHANGELOG.md LICENSE Troubleshooting.md; do
 		printf 'x\n' > "$repo/$f"
 	done
-	cp "$ROOT/scripts/backup.sh" "$ROOT/scripts/include_all.sh" "$repo/scripts/"
+	cp "$ROOT/scripts/backup.sh" "$ROOT/scripts/include_all.sh" \
+		"$ROOT/scripts/ensure-ssh-conf.sh" "$ROOT/scripts/dist.sh" \
+		"$ROOT/scripts/dist-ocp.sh" "$ROOT/scripts/dist-okd.sh" \
+		"$repo/scripts/"
 }
 
 run_backup() {
 	local repo="$1" dest="$2"
-	if ( cd "$repo" && bash scripts/backup.sh "$dest" ) >"$WORK/out" 2>"$WORK/err"; then
+	if ( cd "$repo" && ABA_ROOT="$repo" bash scripts/backup.sh "$dest" ) >"$WORK/out" 2>"$WORK/err"; then
 		return 0
 	fi
 	_fail "backup.sh failed for $(basename "$repo")"

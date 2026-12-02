@@ -259,6 +259,7 @@ case "$CLI_COMMAND" in
 							id "$u" >/dev/null 2>&1 || continue
 							sudo -u "$u" -H bash -s <<-'USER' || echo "  WARNING: could not clear ~/.aba for $u"
 						if [ -f "$HOME/aba/scripts/include_all.sh" ]; then
+							export ABA_ROOT="$HOME/aba"
 							source "$HOME/aba/scripts/include_all.sh" && run_once -G || true
 						fi
 						if [ -d "$HOME/.aba" ]; then

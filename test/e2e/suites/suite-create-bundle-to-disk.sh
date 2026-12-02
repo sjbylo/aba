@@ -348,7 +348,7 @@ e2e_run_remote "Verify extra CLI artifacts available on disco (>=5 of 7)" \
      [ \$count -ge 5 ] || { echo 'FAIL: fewer than 5 extras on disco'; exit 1; }"
 e2e_run_remote "Ensure available extra CLIs installed on disco" \
     "cd ~/aba && avail=\$(make -sC cli out-install-extra-available); \
-     scripts/cli-install-all.sh --wait \$avail"
+     ABA_ROOT=\$HOME/aba scripts/cli-install-all.sh --wait \$avail"
 e2e_run_remote "Verify available extra CLIs installed to ~/bin on disco" \
     "cd ~/aba && avail=\$(make -sC cli out-install-extra-available); \
      for t in \$avail; do \

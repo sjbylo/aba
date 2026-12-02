@@ -6,6 +6,7 @@
 # with no imageDigestSources. mirror.conf.j2 silently wrote /ocp/openshift.
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 
 pass=0
 fail=0

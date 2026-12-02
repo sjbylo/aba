@@ -602,7 +602,7 @@ _e2e_state_reset_script() {
 		if want runner; then
 			# Kill setsid jobs first. A bare rm leaves them running.
 			if [ -f "$h/aba/scripts/include_all.sh" ]; then
-				sudo -u "$u" -H bash -c 'source "$1" && run_once -G' _ "$h/aba/scripts/include_all.sh" || true
+				sudo -u "$u" -H bash -c 'export ABA_ROOT="$2"; source "$1" && run_once -G' _ "$h/aba/scripts/include_all.sh" "$h/aba" || true
 			fi
 			rm -rf "$h/.aba/runner"
 		fi
