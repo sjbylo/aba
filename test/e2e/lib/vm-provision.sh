@@ -102,6 +102,86 @@ _vm_setup_ssh_keys() {
 	SSHEOF
 }
 
+# Sets _proxy_url, _proxy_host, and _proxy_port from the bastion environment.
+# Empty when no proxy is configured. Callers declare those names local first.
+_vm_proxy_from_env() {
+	_proxy_url="${https_proxy:-${HTTPS_PROXY:-${http_proxy:-${HTTP_PROXY:-}}}}"
+	if [ -z "$_proxy_url" ] && [ -f "$HOME/.proxy-set.sh" ]; then
+		_proxy_url=$(grep -i '^export HTTPS_PROXY=' "$HOME/.proxy-set.sh" | head -1 | sed 's/.*=//;s/"//g')
+	fi
+	_proxy_host=""
+	_proxy_port=""
+	if [ -n "$_proxy_url" ]; then
+		_proxy_host=$(printf '%s\n' "$_proxy_url" | sed 's|https\?://||;s|:.*||')
+		_proxy_port=$(printf '%s\n' "$_proxy_url" | sed 's|.*:||;s|/.*||')
+	fi
+}
+
+# --- _vm_ensure_subscription ------------------------------------------------
+# A golden snapshot must not be the consumer every clone presents. The portal
+# deletes that shared profile, and dnf then gets a 403. refresh cannot create
+# a new one, and register says "already registered" until the local profile
+# is removed. clean is local only: it does not delete the portal consumer, so
+# a clone can register its own system without unregistering the golden.
+# mode=heal: golden build registers only when identity is missing.
+# mode=fresh: a pool clone always registers a new consumer.
+# No credentials: leave the VM as it is.
+
+_vm_ensure_subscription() {
+	local host="$1"
+	local user="${2:-$VM_DEFAULT_USER}"
+	local mode="${3:-heal}"
+
+	if [ -z "${SUB_USERNAME:-}" ] || [ -z "${SUB_PASSWORD:-}" ]; then
+		return 0
+	fi
+
+	local _proxy_url _proxy_host _proxy_port
+	_vm_proxy_from_env
+
+	local _su="$SUB_USERNAME" _sp="$SUB_PASSWORD"
+	echo "  [vm] Checking subscription on $host ($mode) ..."
+	if ! cat <<-REGEOF | _essh "${user}@${host}" -- sudo bash
+		set -e
+		_register() {
+			subscription-manager clean || true
+			if [ -n "${_proxy_host}" ]; then
+				subscription-manager config \
+					--server.proxy_hostname='${_proxy_host}' \
+					--server.proxy_port='${_proxy_port}'
+			fi
+			_name=\$(hostname -s 2>/dev/null || hostname)
+			echo "  [vm] Registering as ${_su} (\$_name) ..."
+			subscription-manager register --username='${_su}' --password='${_sp}' --name="\$_name"
+		}
+		if [ "$mode" = fresh ]; then
+			echo "  [vm] This clone registers its own consumer."
+			_register
+		elif ! subscription-manager identity >/dev/null; then
+			echo "  [vm] Consumer is missing or deleted -- clearing the local profile ..."
+			_register
+		else
+			subscription-manager refresh || true
+		fi
+	REGEOF
+	then
+		echo "  [vm] ERROR: registration failed on $host" >&2
+		return 1
+	fi
+}
+
+# Drop the identity from a golden guest before its snapshot. unregister
+# removes the build-time portal consumer. clean removes the certs so the
+# next clone does not present them.
+
+_vm_release_subscription() {
+	local host="$1"
+	local user="${2:-$VM_DEFAULT_USER}"
+
+	echo "  [vm] Removing the subscription identity from $host before the snapshot ..."
+	_essh "${user}@${host}" -- "sudo bash -c 'subscription-manager unregister || true; subscription-manager clean || true'"
+}
+
 # --- _vm_install_packages ---------------------------------------------------
 # Install all packages needed by conN and disN. Retry loop handles transient
 # dnf failures (network glitches, mirror issues).
@@ -114,15 +194,12 @@ _vm_install_packages() {
 
 	echo "  [vm] Installing required packages on $host ..."
 
-	# Configure dnf + RHSM proxy (required for disN VMs behind a firewall)
-	local _proxy_url="${https_proxy:-${HTTPS_PROXY:-${http_proxy:-${HTTP_PROXY:-}}}}"
-	if [ -z "$_proxy_url" ] && [ -f "$HOME/.proxy-set.sh" ]; then
-		_proxy_url=$(grep -i '^export HTTPS_PROXY=' "$HOME/.proxy-set.sh" | head -1 | sed 's/.*=//;s/"//g')
-	fi
+	# Configure dnf + RHSM proxy (required for disN VMs behind a firewall).
+	# The dnf.conf line stays here. Registration sets the RHSM proxy again
+	# only after clean, which can drop it.
+	local _proxy_url _proxy_host _proxy_port
+	_vm_proxy_from_env
 	if [ -n "$_proxy_url" ]; then
-		local _proxy_host _proxy_port
-		_proxy_host=$(echo "$_proxy_url" | sed 's|https\?://||;s|:.*||')
-		_proxy_port=$(echo "$_proxy_url" | sed 's|.*:||;s|/.*||')
 		echo "  [vm] Configuring dnf + RHSM proxy (${_proxy_host}:${_proxy_port}) on $host ..."
 		_essh "${user}@${host}" -- "sudo subscription-manager config \
 			--server.proxy_hostname='${_proxy_host}' \
@@ -131,33 +208,9 @@ _vm_install_packages() {
 			|| echo 'proxy=${_proxy_url}' | sudo tee -a /etc/dnf/dnf.conf >/dev/null" || true
 	fi
 
-	# Re-register if consumer identity is missing and credentials are available.
-	# A clone of the template still has the old consumer certs. identity fails
-	# once the portal has deleted that profile, but register then says "already
-	# registered" until the local profile is removed. clean does not touch
-	# rhsm.conf; the proxy is set again in case a future clean does.
-	if [ -n "${SUB_USERNAME:-}" ] && [ -n "${SUB_PASSWORD:-}" ]; then
-		local _su="$SUB_USERNAME" _sp="$SUB_PASSWORD"
-		if ! cat <<-REGEOF | _essh "${user}@${host}" -- sudo bash
-			if ! subscription-manager identity >/dev/null; then
-				echo "  [vm] Consumer is missing or deleted -- clearing the local profile ..."
-				subscription-manager clean
-				if [ -n "${_proxy_host:-}" ]; then
-					subscription-manager config \
-						--server.proxy_hostname='${_proxy_host}' \
-						--server.proxy_port='${_proxy_port}'
-				fi
-				echo "  [vm] Registering as ${_su} ..."
-				subscription-manager register --username='${_su}' --password='${_sp}'
-			else
-				subscription-manager refresh || true
-			fi
-		REGEOF
-		then
-			echo "  [vm] ERROR: registration failed on $host" >&2
-			return 1
-		fi
-	fi
+	# The template clone still has the old consumer. Register only when that
+	# identity is gone, so dnf can run. The snapshot step removes it again.
+	_vm_ensure_subscription "$host" "$user" heal || return 1
 
 	cat <<-'PKGEOF' | _essh "${user}@${host}" -- sudo bash
 		set -ex
@@ -309,6 +362,10 @@ _vm_dnf_update_pool() {
 	local poll_interval=20
 
 	echo "  [vm] Checking for OS updates on $host (pool VM) ..."
+
+	# A clone of any golden (rhel8, rhel9, rhel10) must not keep that VM's
+	# consumer. A deleted shared profile makes dnf check-update exit 1.
+	_vm_ensure_subscription "$host" "$user" fresh || return 1
 
 	cat <<-'SCRIPT' | _essh "${user}@${host}" -- "sudo tee /tmp/dnf-update.sh >/dev/null"
 		#!/bin/bash

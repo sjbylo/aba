@@ -58,6 +58,7 @@ _ensure_govc() {
 	fi
 	if [ -f "$_ABA_ROOT/scripts/include_all.sh" ]; then
 		# shellcheck source=../../scripts/include_all.sh
+		export ABA_ROOT="$_ABA_ROOT"
 		source "$_ABA_ROOT/scripts/include_all.sh"
 		if ensure_govc; then
 			return 0
@@ -702,9 +703,21 @@ _golden_power_off() {
 	govc vm.power -off "$_GOLDEN_NAME" || true
 }
 
+_golden_uuid() {
+	govc vm.info -json "$_GOLDEN_NAME" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["virtualMachines"][0]["config"]["uuid"])'
+}
+
 _on_exit() {
 	_cleanup_children
-	_golden_power_off
+	# Only the process that powered this golden on may shut it off. A failed
+	# pool configure used to power off a newer golden of the same name.
+	if [ -n "${_GOLDEN_UUID:-}" ]; then
+		local _now
+		_now=$(_golden_uuid) || _now=""
+		if [ -n "$_now" ] && [ "$_now" = "$_GOLDEN_UUID" ]; then
+			_golden_power_off
+		fi
+	fi
 }
 trap '_cleanup_children' INT TERM HUP
 trap '_on_exit' EXIT
@@ -846,6 +859,7 @@ _prepare_golden() {
 	_vm_ensure_3nics "$_GOLDEN_NAME" || return 1
 	echo "  Powering on clone '$_GOLDEN_NAME' ..."
 	govc vm.power -on "$_GOLDEN_NAME" || true
+	_GOLDEN_UUID=$(_golden_uuid) || _GOLDEN_UUID=""
 	sleep "${VM_BOOT_DELAY:-8}"
 	_vm_annotate "$_GOLDEN_NAME" "Cloned from $_VM_TEMPLATE -- booting"
 
@@ -883,6 +897,8 @@ _prepare_golden() {
 	_vm_annotate "$_GOLDEN_NAME" "Verifying golden VM"
 	_vm_verify_golden "$ip" "$user" || return 1
 
+	_vm_annotate "$_GOLDEN_NAME" "Removing subscription identity before snapshot"
+	_vm_release_subscription "$ip" "$user" || return 1
 	_vm_annotate "$_GOLDEN_NAME" "Shutting down for snapshot"
 	_essh "${user}@${ip}" -- "sudo systemctl enable expand-root.service" || true
 	_essh "${user}@${ip}" -- "sudo rm -f /var/lib/expand-root.done" || true

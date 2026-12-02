@@ -69,6 +69,12 @@ _ensure_pool_infrastructure() {
 	local -a _pools_needing_reclone=()
 	local _need_infra=""
 
+	# --os is the pool's OS from here on. Write it before this run compares
+	# .pool-os, so the next run without --os does not reclone back.
+	if [ -n "${CLI_OS:-}" ]; then
+		_persist_pool_os "${_RUN_DIR}/pools.conf" "$CLI_OS" "$CLI_POOL_LIST" || return 1
+	fi
+
 	# Per-pool RHEL version: CLI --os wins over pools.conf when explicitly set
 	local _default_os="${INT_BASTION_RHEL_VER:-rhel8}"
 	local _p
