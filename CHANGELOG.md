@@ -1,5 +1,9 @@
 ## [Unreleased](https://github.com/sjbylo/aba/compare/v1.4.10...HEAD)
 
+### Added
+
+- **`aba -d mirror upgrade` upgrades an installed Quay registry** — It runs `mirror-registry upgrade` from the pinned installer and signs a new server certificate with the existing Quay CA. Clusters that already trust `rootCA.pem` keep working. The certificate that was being served is saved as `leaf.pem.prev`. Docker, omr, and a registered registry stop. A CA with 30 days or fewer left stops the command.
+
 ### Changed
 
 - **Repo files are read from the ABA checkout** — scripts, Make, and the TUI use that root. A script started on its own finds the root from its own path, walking up to `/`. The help line shows the full path of `README.md`. Files that belong to a mirror or cluster directory stay in that directory.

@@ -148,6 +148,7 @@ unit_tests=(
 	test/func/test-run-once-waiting-message.sh
 	test/func/test-run-once-wait-start-race.sh
 	test/func/test-run-once-concurrency-history.sh
+	test/func/test-run-once-output-path.sh
 	test/func/test-install-runner-wipe-orphan-race.sh
 	test/func/test-e2e-code-coverage.sh
 	test/func/test-self-heal-validation.sh
@@ -219,6 +220,7 @@ unit_tests=(
 	test/func/test-reg-generate-password.sh
 	test/func/test-reg-check-v2-auth.sh
 	test/func/test-reg-idempotent-install.sh
+	test/func/test-reg-upgrade.sh
 	test/func/test-state-management.sh
 
 	# Bundle / backup

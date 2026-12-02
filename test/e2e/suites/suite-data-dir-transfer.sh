@@ -145,7 +145,7 @@ e2e_run_remote "Verify disconnected registry" \
 	"cd ~/aba && aba -d $_MIRROR_NAME verify"
 
 e2e_run_remote "Release image survived the transfer" \
-	"cd ~/aba/$_MIRROR_NAME && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-aba-conf) && source <(normalize-mirror-conf) && export regcreds_dir=\$HOME/.aba/mirror/$_MIRROR_NAME && check_release_image"
+	"cd ~/aba/$_MIRROR_NAME && export ABA_ROOT=\$HOME/aba && source ../scripts/include_all.sh && source <(normalize-aba-conf) && source <(normalize-mirror-conf) && export regcreds_dir=\$HOME/.aba/mirror/$_MIRROR_NAME && check_release_image"
 
 test_end
 

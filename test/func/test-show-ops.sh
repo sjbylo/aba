@@ -10,7 +10,7 @@
 set -eo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-ABA_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
+export ABA_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
 cd "$ABA_ROOT"
 
 VERBOSE=0

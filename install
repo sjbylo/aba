@@ -185,6 +185,8 @@ scripts/ensure-sigstore-registries.sh
 # package from the external list is put back before the command runs. A bundle
 # has no repos; a missing RPM there is a bundle bug, not something to fetch.
 _install_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# ./install is an entry point, like aba and abatui.
+export ABA_ROOT="$_install_dir"
 if [ ! -f "$_install_dir/.bundle" ]; then
 	"$_install_dir/scripts/install-rpms.sh" external
 fi

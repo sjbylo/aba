@@ -10,7 +10,7 @@
 # Prerequisites: catalog indexes in mirror/.index/
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-ABA_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
+export ABA_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
 MIRROR_DIR="$ABA_ROOT/mirror"
 
 VERBOSE=0

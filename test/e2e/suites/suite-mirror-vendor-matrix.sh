@@ -16,6 +16,8 @@
 #
 # Each test block:
 #   Phase 1: install (random pw) → verify → push img1 → check img1
+#   Quay local/default and Quay remote/steve/default then upgrade twice.
+#   Docker local/default refuses upgrade and stays up.
 #   Phase 2: uninstall (keep data) → verify gone → verify data dir exists
 #   Phase 3: re-install → verify → check img1 survived → push img2 → check both
 #   Phase 4: uninstall (delete data) → verify gone → verify data dir gone
@@ -183,6 +185,93 @@ _vm_check_data_dir() {
 	fi
 }
 
+# --- Helper: docker upgrade must stop and leave the registry up ------------
+_vm_docker_upgrade_refused() {
+	local dn="$1"
+	e2e_run "Docker upgrade is refused" \
+		"set +e; out=\$(aba -y -d $dn upgrade 2>&1); rc=\$?; set -e; printf '%s\n' \"\$out\" | grep -q 'not supported yet'; test \"\$rc\" -ne 0"
+	e2e_run "Docker registry still verifies after refused upgrade" \
+		"aba -d $dn verify"
+}
+
+# --- Helper: upgrade a running Quay registry twice --------------------------
+# The registry is already up and holds image 1. One attempt: a failed upgrade
+# must not be repeated automatically.
+_vm_quay_upgrade() {
+	local dn="$1" mode="$2" url="$3"
+	local host="${url#https://}"
+
+	e2e_run "Record leaf, CA, and state before upgrade" "
+		set -e
+		umask 077
+		d=\$HOME/.aba/mirror/$dn
+		. \$d/state.sh
+		echo | openssl s_client -connect ${host} -servername \${reg_host} 2>/dev/null | openssl x509 -out /tmp/aba-leaf-before-$dn.pem
+		openssl x509 -in /tmp/aba-leaf-before-$dn.pem -noout -fingerprint -sha256 > /tmp/aba-fp-before-$dn
+		if [ $mode = remote ]; then
+			ssh -i ${_SSHKEY[steve]} -F ~/.aba/ssh.conf steve@${DIS_HOST} \"sha256sum '\$reg_root/quay-rootCA/rootCA.pem'\" | awk '{print \$1}' > /tmp/aba-ca-$dn
+		else
+			sha256sum \"\$reg_root/quay-rootCA/rootCA.pem\" | awk '{print \$1}' > /tmp/aba-ca-$dn
+		fi
+		printf '%s\n' \"\$reg_pw\" > /tmp/aba-pw-$dn
+		printf '%s\n' \"\$reg_root\" > /tmp/aba-root-$dn
+		printf '%s\n' \"\$reg_root_opts\" > /tmp/aba-opts-$dn
+		printf '%s\n' \"\${last_action:-}\" > /tmp/aba-action-$dn
+		test -s /tmp/aba-fp-before-$dn
+		test -s /tmp/aba-ca-$dn
+	"
+
+	e2e_run -r 1 1 "Upgrade Quay registry" "aba -y -d $dn upgrade"
+
+	e2e_run "Verify after upgrade" "aba -d $dn verify"
+	e2e_run "Image 1 still present after upgrade" "$(_vm_check "$dn" "$_IMG1")"
+
+	e2e_run "Leaf changed, CA and state did not" "
+		set -e
+		d=\$HOME/.aba/mirror/$dn
+		. \$d/state.sh
+		openssl x509 -in \$d/leaf.pem.prev -noout -fingerprint -sha256 > /tmp/aba-fp-prev-$dn
+		cmp /tmp/aba-fp-before-$dn /tmp/aba-fp-prev-$dn
+		echo | openssl s_client -connect ${host} -servername \${reg_host} 2>/dev/null | openssl x509 -out /tmp/aba-leaf-after-$dn.pem
+		openssl x509 -in /tmp/aba-leaf-after-$dn.pem -noout -fingerprint -sha256 > /tmp/aba-fp-after-$dn
+		! cmp -s /tmp/aba-fp-before-$dn /tmp/aba-fp-after-$dn
+		openssl verify -CAfile \$d/rootCA.pem /tmp/aba-leaf-after-$dn.pem
+		if [ $mode = remote ]; then
+			now=\$(ssh -i ${_SSHKEY[steve]} -F ~/.aba/ssh.conf steve@${DIS_HOST} \"sha256sum '\$reg_root/quay-rootCA/rootCA.pem'\" | awk '{print \$1}')
+		else
+			now=\$(sha256sum \"\$reg_root/quay-rootCA/rootCA.pem\" | awk '{print \$1}')
+		fi
+		test \"\$now\" = \"\$(cat /tmp/aba-ca-$dn)\"
+		test \"\$reg_running\" = true
+		test \"\$reg_vendor\" = quay
+		test \"x\$reg_pw\" = \"x\$(cat /tmp/aba-pw-$dn)\"
+		test \"x\$reg_root\" = \"x\$(cat /tmp/aba-root-$dn)\"
+		test \"x\$reg_root_opts\" = \"x\$(cat /tmp/aba-opts-$dn)\"
+		test \"\${last_action:-}\" = \"\$(cat /tmp/aba-action-$dn)\"
+	"
+
+	if [ "$mode" = local ]; then
+		e2e_run "Installer extracted into the mirror directory" \
+			"test -f $dn/mirror-registry && test -f $dn/execution-environment.tar"
+	else
+		e2e_run "Remote upgrade temp dir is gone" \
+			"ssh -i ${_SSHKEY[steve]} -F ~/.aba/ssh.conf steve@${DIS_HOST} 'shopt -s nullglob; set -- /tmp/.aba-steve/reg-upgrade-*; test \$# -eq 0'"
+	fi
+
+	e2e_run -r 1 1 "Upgrade Quay registry again" "aba -y -d $dn upgrade"
+	e2e_run "Verify after second upgrade" "aba -d $dn verify"
+	e2e_run "Image 1 still present after second upgrade" "$(_vm_check "$dn" "$_IMG1")"
+	e2e_run "Second upgrade changed the leaf again" "
+		set -e
+		d=\$HOME/.aba/mirror/$dn
+		. \$d/state.sh
+		echo | openssl s_client -connect ${host} -servername \${reg_host} 2>/dev/null | openssl x509 -out /tmp/aba-leaf-again-$dn.pem
+		openssl x509 -in /tmp/aba-leaf-again-$dn.pem -noout -fingerprint -sha256 > /tmp/aba-fp-again-$dn
+		! cmp -s /tmp/aba-fp-after-$dn /tmp/aba-fp-again-$dn
+		openssl verify -CAfile \$d/rootCA.pem /tmp/aba-leaf-again-$dn.pem
+	"
+}
+
 # --- Helper: run full test for one combination ------------------------------
 _vm_test() {
 	local v="$1" m="$2" u="$3" c="$4"
@@ -216,6 +305,15 @@ _vm_test() {
 
 	e2e_run "Push test image 1" "$(_vm_push "$dn" "$_IMG1")"
 	e2e_run "Check image 1 exists" "$(_vm_check "$dn" "$_IMG1")"
+
+	# Upgrade is Quay-only. Two cells that this suite already installs, plus
+	# one docker cell that must refuse and stay up.
+	if [ "$v" = docker ] && [ "$m" = local ] && [ "$c" = default ]; then
+		_vm_docker_upgrade_refused "$dn"
+	fi
+	if [ "$v" = quay ] && [ "$c" = default ] && { [ "$m" = local ] || { [ "$m" = remote ] && [ "$u" = steve ]; }; }; then
+		_vm_quay_upgrade "$dn" "$m" "$url"
+	fi
 
 	# Phase 2: uninstall keeping data → verify data dir persists
 	e2e_run "Uninstall (keep data)" "aba -d $dn uninstall"

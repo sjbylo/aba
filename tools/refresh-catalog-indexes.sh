@@ -22,8 +22,8 @@
 #   Release tags are immutable -- never force-move them for catalog updates.
 
 cd "$(dirname "$0")/.."
-
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../scripts/include_all.sh"
+export ABA_ROOT="$PWD"
+source "$ABA_ROOT/scripts/include_all.sh"
 
 CATALOGS_DIR="catalogs"
 INDEX_DIR=".index"
