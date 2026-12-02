@@ -1,7 +1,8 @@
 #!/bin/bash
 # Upload ISO image to the KVM host
 
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/include_all.sh"
 
 ARCH=$(uname -m)
 [ "$ARCH" = "amd64" ] && ARCH=x86_64

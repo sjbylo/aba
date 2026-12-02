@@ -2,7 +2,8 @@
 # Install Docker/OCI registry on localhost.
 # Called by reg-install.sh dispatcher; not intended for direct invocation.
 
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/reg-common.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/reg-common.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 

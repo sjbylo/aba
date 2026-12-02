@@ -2,7 +2,8 @@
 # Install and edit the vmware (govc) conf file
 # This script should really only be run on the internal bastion (with access to vCenter) 
 
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/include_all.sh"
 
 ensure_govc
 

@@ -44,7 +44,8 @@ reg_install_begin() {
 	reg_verify_localhost
 }
 
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/include_all.sh"
 
 # Installer archives live in <repo>/mirror/<vendor>/, including when make
 # runs in a named mirror directory. ABA_ROOT is that repo.

@@ -1,7 +1,8 @@
 #!/bin/bash 
 # All configs have been completed, now create the ISO.
 
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/include_all.sh"
 
 # cp into an existing directory nests a second copy inside it. Replace the
 # backup so auth.backup matches the auth directory just written.

@@ -1,6 +1,7 @@
 #!/bin/bash 
 
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/include_all.sh"
 
 # Prep execution on one node. Copy script to node and execute it there.
 if [ ! "$1" = "--exec" ]; then

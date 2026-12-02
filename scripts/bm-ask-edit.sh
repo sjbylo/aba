@@ -26,7 +26,8 @@
 # RE-RUN:      No stops this run only; fix macs/YAML, then re-run the same
 #              `aba … install` (Make resumes; safe to repeat).
 
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 

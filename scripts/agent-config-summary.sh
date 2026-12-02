@@ -44,9 +44,8 @@ if [ ! -f "$FILE" ]; then
 	exit 1
 fi
 
-_dir=$(cd "$(dirname "$0")" && pwd)
-# shellcheck disable=SC1091
-source "$_dir/include_all.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 if ! command -v jq >/dev/null 2>&1; then

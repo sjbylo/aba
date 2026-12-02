@@ -123,7 +123,7 @@ else
 fi
 
 _rc=0
-timeout 8 bash -c 'cd "$1" && source "$2" && wait_for_all_catalogs 9.9' _ "$_tmp/mdir" "$_repo/scripts/include_all.sh" || _rc=$?
+timeout 8 bash -c 'cd "$1" && unset ABA_ROOT && source "$2" && wait_for_all_catalogs 9.9' _ "$_tmp/mdir" "$_repo/scripts/include_all.sh" || _rc=$?
 if [ "$_rc" -eq 0 ]; then
 	_pass "wait_for_all_catalogs returns 0"
 else
@@ -132,7 +132,7 @@ fi
 
 ln -sfn "$_repo/scripts" "$_tmp/mdir/scripts"
 _rc=0
-( cd "$_tmp/mdir" && timeout 8 scripts/download-catalogs-wait.sh ) || _rc=$?
+( cd "$_tmp/mdir" && env -u ABA_ROOT timeout 8 scripts/download-catalogs-wait.sh ) || _rc=$?
 if [ "$_rc" -eq 0 ]; then
 	_pass "catalog wait returns 0"
 else
@@ -140,7 +140,7 @@ else
 fi
 
 _rc=0
-timeout 8 bash -c 'cd "$1" && source "$2" && verify_release_version_exists 1.2.3 stable && verify_upgrade_path_exists 1.2.3 1.2.4 stable' _ "$_tmp/mdir" "$_repo/scripts/include_all.sh" || _rc=$?
+timeout 8 bash -c 'cd "$1" && unset ABA_ROOT && source "$2" && verify_release_version_exists 1.2.3 stable && verify_upgrade_path_exists 1.2.3 1.2.4 stable' _ "$_tmp/mdir" "$_repo/scripts/include_all.sh" || _rc=$?
 if [ "$_rc" -eq 0 ]; then
 	_pass "version checks return 0"
 else

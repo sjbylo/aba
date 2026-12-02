@@ -3,7 +3,8 @@
 # Runs from cluster directory before ISO generation.
 # Designed for extensibility: platform-specific vSphere and BMC checks can source and extend.
 
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 aba_progress "START|ci_preflight"

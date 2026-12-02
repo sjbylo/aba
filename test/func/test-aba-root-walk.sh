@@ -1,6 +1,7 @@
 #!/bin/bash
 # aba_find_root walks to / for the top-level Makefile.
-# A script started directly sets ABA_ROOT from its own path when it is empty.
+# It lives in aba.sh. include_all.sh sets ABA_ROOT from its own path
+# when the variable is empty, and leaves a preset value alone.
 
 set -u
 cd "$(dirname "$0")/../.." || exit 1
@@ -19,13 +20,14 @@ _body() {
 	' "$1"
 }
 
-if [ "$(_body scripts/aba.sh)" = "$(_body scripts/include_all.sh)" ]; then
-	_pass "aba.sh and include_all.sh share one aba_find_root"
+_walk=$(_body "$ROOT/scripts/aba.sh")
+if [ -z "$_walk" ]; then
+	_fail "aba.sh has no aba_find_root"
 else
-	_fail "aba_find_root drifted between aba.sh and include_all.sh"
+	_pass "aba.sh has aba_find_root"
 fi
 
-# Deeper than the old three-level walk.
+# Deeper than the old three-level walk. The function body comes from aba.sh only.
 tree=$(mktemp -d)
 deep="$tree/a/b/c/d/e/f"
 mkdir -p "$deep"
@@ -33,7 +35,7 @@ printf '%s\n' '# Top level Makefile' > "$tree/Makefile"
 found=$(
 	cd /tmp
 	unset ABA_ROOT
-	source "$ROOT/scripts/include_all.sh" >/dev/null 2>&1
+	eval "$_walk"
 	aba_find_root "$deep"
 ) || found=
 if [ "$found" = "$(readlink -f "$tree")" ]; then
@@ -46,7 +48,7 @@ nom=$(mktemp -d)
 if (
 	cd /tmp
 	unset ABA_ROOT
-	source "$ROOT/scripts/include_all.sh" >/dev/null 2>&1
+	eval "$_walk"
 	aba_find_root "$nom"
 ); then
 	_fail "walk accepted a directory with no repo marker"

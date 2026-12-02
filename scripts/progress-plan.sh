@@ -22,7 +22,8 @@
 # Omit for default weight of 1.  Rough categories:
 #   1-2 = seconds, 5 = tens of seconds, 10-20 = minutes, 50+ = many minutes
 
-source "$(dirname "$0")/include_all.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 # Submit a child's plan. The child prints PLAN lines and does not write
@@ -33,7 +34,7 @@ _emit_child_plan() {
 		if [ -n "$_line" ]; then
 			aba_progress "$_line"
 		fi
-	done < <(bash "$(dirname "$0")/$1" plan)
+	done < <(bash "$ABA_ROOT/scripts/$1" plan)
 	return 0
 }
 

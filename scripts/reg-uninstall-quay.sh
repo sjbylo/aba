@@ -9,7 +9,8 @@
 
 [ -z "${INFO_ABA+x}" ] && export INFO_ABA=1
 
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/reg-common.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/reg-common.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 

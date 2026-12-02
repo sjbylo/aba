@@ -7,7 +7,8 @@
 # shares the same task IDs and skips re-downloading.
 # If anything fails, exit silently -- the real download handles it later.
 
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 # Pull secret is required for registry.redhat.io access

@@ -73,7 +73,7 @@ run_test() {
 	fi
 
 	local out
-	out=$(cd "$_tmp/mirror" && bash scripts/mirror-status.sh --shell 2>/dev/null) || true
+	out=$(cd "$_tmp/mirror" && ABA_ROOT="$_tmp" bash scripts/mirror-status.sh --shell 2>/dev/null) || true
 
 	local got_plat got_ops got_addl
 	got_plat=$(echo "$out" | grep "^excl_platform=" | cut -d= -f2)

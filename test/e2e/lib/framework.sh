@@ -2023,6 +2023,8 @@ e2e_setup() {
     mkdir -p "$aba_root"
     cd "$aba_root" || { echo "Cannot cd to $aba_root"; exit 1; }
 
+    # Absolute root. A later cd must still open $ABA_ROOT/scripts.
+    export ABA_ROOT="$aba_root"
     export ABA_TESTING=1
     hash -r  # Forget cached command paths
 

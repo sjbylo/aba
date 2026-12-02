@@ -1,11 +1,8 @@
 #!/bin/bash -e
 
-# Ensure we're in aba root (script is in scripts/ subdirectory)
-# Use pwd -P to resolve symlinks (important when called via cluster-dir/scripts/ symlink)
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
-cd "$SCRIPT_DIR/.." || exit 1
-
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/include_all.sh"
+cd "$ABA_ROOT" || exit 1
 
 aba_debug "Starting: $0 $* in $PWD"
 

@@ -14,7 +14,8 @@ while [ "${1:-}" = "--all" ] || [ "${1:-}" = "--masters" ] || [ "${1:-}" = "--wo
 done
 
 [ ! -f .init ] && echo "Error: Cluster directory $PWD not yet initialized!  See: aba cluster --help" >&2 && exit 1
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/include_all.sh"
 trap - ERR
 
 [ ! -f cluster.conf ] && aba_abort "Only run this command in a 'cluster directory'.  See: aba cluster --help"

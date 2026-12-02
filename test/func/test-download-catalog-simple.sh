@@ -39,8 +39,8 @@ fi
 echo ""
 echo "=== Verifying output files ==="
 
-index_file=".index/redhat-operator-index-v${ocp_ver_major}"
-yaml_file="imageset-config-redhat-operator-catalog-v${ocp_ver_major}.yaml"
+index_file="$ABA_ROOT/.index/redhat-operator-index-v${ocp_ver_major}"
+yaml_file="$ABA_ROOT/mirror/imageset-config-redhat-operator-catalog-v${ocp_ver_major}.yaml"
 
 if [[ -f "$index_file" && -s "$index_file" ]]; then
 	echo "✓ Index file exists: $index_file"

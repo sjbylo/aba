@@ -229,8 +229,7 @@ interactive_mode=1
 
 # The repo root is the directory whose Makefile says "Top level Makefile".
 # Walk to /. A checkout can sit deeper than three directories.
-# ~/bin/aba is a copy of this file, so this walk is inline. Keep the body
-# the same as aba_find_root in scripts/include_all.sh.
+# ~/bin/aba is a copy of this file, so the walk stays here.
 aba_find_root() {
 	local _dir="${1:-}"
 	[ -n "$_dir" ] || return 1

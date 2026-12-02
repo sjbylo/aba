@@ -120,14 +120,17 @@ _test_vip() {
 	# Ensure mirror.conf exists (verify-config sources it)
 	[ -f mirror.conf ] || touch mirror.conf
 
-	# resolve-vips.sh reads aba.conf from the cluster dir, where this harness
-	# has none.  A one-line aba.conf there sets verify_conf for this case only.
+	# verify_conf is read from the repo aba.conf. The test-wide value is conf.
 	if [ "$vconf" != "conf" ]; then
-		echo "verify_conf=$vconf" > aba.conf
+		replace-value-conf -n verify_conf -v "$vconf" -f "$ABA_ROOT/aba.conf"
 	fi
 
 	local output="" rc=0
-	output=$(scripts/resolve-vips.sh 2>&1) || rc=$?
+	output=$(ABA_ROOT="$ABA_ROOT" scripts/resolve-vips.sh 2>&1) || rc=$?
+
+	if [ "$vconf" != "conf" ]; then
+		replace-value-conf -n verify_conf -v conf -f "$ABA_ROOT/aba.conf"
+	fi
 
 	cd "$ABA_ROOT"
 
@@ -336,7 +339,7 @@ _test_auto_alloc() {
 	fi
 
 	local output="" rc=0
-	output=$(scripts/resolve-vips.sh 2>&1) || rc=$?
+	output=$(ABA_ROOT="$ABA_ROOT" scripts/resolve-vips.sh 2>&1) || rc=$?
 
 	cd "$ABA_ROOT"
 

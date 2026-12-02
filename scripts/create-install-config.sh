@@ -36,7 +36,8 @@
 #   5. Everything else (BM, KVM, ESXi-direct) -> platform: baremetal
 #   See devel/01-SPEC.md "install-config.yaml Platform Selection"
 
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/include_all.sh"
 
 # Release-image extract and credential checks happen in this script, before
 # any later step. Repeat START so a skipped resolve-vips/DNS still opens the row.

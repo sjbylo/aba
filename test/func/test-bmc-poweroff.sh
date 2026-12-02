@@ -52,7 +52,7 @@ chmod 600 "$CL/bmc.conf"
 _run() {
 	printf 'h-%s.example=%s\n' master1 "${STATE:-On}" master2 "${STATE:-On}" worker1 "${STATE:-On}" > "$_STUB_POWER_FILE"
 	: > "$WORK/resets.log"
-	out=$(cd "$CL" && printf '%s\n' "${ANSWER:-}" | bash scripts/bm-power.sh "$1" 2>&1) && rc=0 || rc=$?
+	out=$(cd "$CL" && printf '%s\n' "${ANSWER:-}" | bash "$ROOT/scripts/bm-power.sh" "$1" 2>&1) && rc=0 || rc=$?
 	resets=$(tr '\n' ' ' < "$WORK/resets.log")
 }
 
@@ -106,9 +106,15 @@ unset _STUB_POLL_ERR _STUB_STATE_FILE
 	&& _pass "failed PowerState read: keeps polling until Off" \
 	|| _fail "poll error: rc=$rc out: $out"
 
-printf 'ask=true\n' > "$CL/aba.conf"
+# ask is read from the repo aba.conf. Force it on for this one call.
+_ask_bak=$(mktemp)
+cp "$ROOT/aba.conf" "$_ask_bak"
+trap 'cp "$_ask_bak" "$ROOT/aba.conf"; rm -f "$_ask_bak"; rm -rf "$WORK"' EXIT
+sed -i 's/^ask=false/ask=true/' "$ROOT/aba.conf"
 ANSWER=n _run ForceOff
-printf 'ask=false\n' > "$CL/aba.conf"
+cp "$_ask_bak" "$ROOT/aba.conf"
+trap 'rm -rf "$WORK"' EXIT
+rm -f "$_ask_bak"
 [ "$rc" != 0 ] && [ -z "$resets" ] \
 	&& _pass "answer no: no Reset, exit non-zero" \
 	|| _fail "answer no: rc=$rc resets=[$resets] out: $out"

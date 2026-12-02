@@ -369,14 +369,26 @@ echo
 _ci=$(mktemp -d)
 ln -s "$REPO_ROOT/scripts" "$_ci/scripts"
 mkdir -p "$_ci/iso-agent-based/auth"
-printf 'cluster_name=ci\nbase_domain=example.com\n' > "$_ci/cluster.conf"
+cat > "$_ci/cluster.conf" <<'EOF'
+cluster_name=ci
+base_domain=example.com
+machine_network=10.0.0.0
+prefix_length=24
+starting_ip=10.0.0.10
+num_masters=1
+num_workers=0
+hostPrefix=23
+master_prefix=master
+worker_prefix=worker
+next_hop_address=10.0.0.1
+EOF
 printf 'apiVersion: v1\n' > "$_ci/iso-agent-based/auth/kubeconfig"
 printf '%s' 's3cret word' > "$_ci/iso-agent-based/auth/kubeadmin-password"
 _ci_rc=0
 (
 	cd "$_ci" || exit 1
 	INFO_ABA=1 ABA_TRACE_FILE="$_ci/trace.log" verify_conf=off \
-		bash scripts/cluster-info.sh >"$_ci/out" 2>"$_ci/err"
+		bash "$REPO_ROOT/scripts/cluster-info.sh" >"$_ci/out" 2>"$_ci/err"
 ) || _ci_rc=$?
 
 if [ "$_ci_rc" -ne 0 ]; then

@@ -384,8 +384,8 @@ else
 fi
 
 if grep -q 'image_source_is_mirror' scripts/cluster-upgrade.sh \
-	&& grep -q 'progress-plan.sh cluster-upgrade --with-day2' scripts/cluster-upgrade.sh \
-	&& grep -q 'progress-plan.sh cluster-upgrade$' scripts/cluster-upgrade.sh; then
+	&& grep -q 'progress-plan.sh" cluster-upgrade --with-day2' scripts/cluster-upgrade.sh \
+	&& grep -q 'progress-plan.sh" cluster-upgrade$' scripts/cluster-upgrade.sh; then
 	pass "upgrade asks day-2 only when day-2 will run"
 else
 	fail "upgrade plan selection is missing a branch"

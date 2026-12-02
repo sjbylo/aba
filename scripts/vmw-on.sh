@@ -2,7 +2,8 @@
 # Determine if at least one VM is powered on.
 # Thin shim over the VM provider seam -- see scripts/vm-provider.sh.
 
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 if aba_hv_conf_ready vmware.conf; then

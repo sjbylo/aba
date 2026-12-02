@@ -20,6 +20,9 @@
 # Exit code = number of errors reported by preflight_check_vsphere.
 # Zero = all hard checks passed.
 
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/include_all.sh"
+
 CLUSTER_DIR="${1:-.}"
 if [ ! -d "$CLUSTER_DIR" ]; then
 	echo "ERROR: cluster dir '$CLUSTER_DIR' not found" >&2
@@ -32,8 +35,6 @@ if [ ! -f .init ]; then
 	echo "       Generate one with: aba cluster -n <name> -t sno --step cluster.conf" >&2
 	exit 2
 fi
-
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
 
 # A file in this directory overrides the repo default.
 if ! aba_hv_conf_ready vmware.conf; then

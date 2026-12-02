@@ -80,7 +80,7 @@ else
 fi
 
 # Without force, clean must refuse while .install-complete exists
-_refuse_out=$(cd "$_cluster_dir" && bash scripts/cluster-clean.sh 2>&1) && _refuse_rc=0 || _refuse_rc=$?
+_refuse_out=$(cd "$_cluster_dir" && ABA_ROOT="$_tmp" bash scripts/cluster-clean.sh 2>&1) && _refuse_rc=0 || _refuse_rc=$?
 if [ "$_refuse_rc" -ne 0 ] && echo "$_refuse_out" | grep -qi 'Refusing to clean'; then
 	_pass "cluster-clean.sh refuses while .install-complete (no force)"
 else
@@ -89,7 +89,7 @@ else
 fi
 
 # force=1: removes markers + follows clusterstate symlink (post-delete path)
-(cd "$_cluster_dir" && bash scripts/cluster-clean.sh force=1)
+(cd "$_cluster_dir" && ABA_ROOT="$_tmp" bash scripts/cluster-clean.sh force=1)
 
 if [ ! -d "$_ext_state" ]; then
 	_pass "cluster-clean.sh force=1 removed externalized state directory"
@@ -126,7 +126,7 @@ echo ""
 echo "--- Test 2: clean with no clusterstate symlink ---"
 
 touch "$_cluster_dir/.install-complete"
-(cd "$_cluster_dir" && bash scripts/cluster-clean.sh force=1)
+(cd "$_cluster_dir" && ABA_ROOT="$_tmp" bash scripts/cluster-clean.sh force=1)
 
 if [ ! -f "$_cluster_dir/.install-complete" ]; then
 	_pass "cluster-clean.sh works without clusterstate symlink"

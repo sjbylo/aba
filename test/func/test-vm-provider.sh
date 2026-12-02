@@ -416,6 +416,7 @@ GOVC_INSECURE=1
 EOF
 (
 	cd "$SHIM"
+	export ABA_ROOT="$SHIM"
 	export CLUSTER_NAME=ocp1 CP_NAMES="master1 master2" WORKER_NAMES=""
 	export MOCK_VMS="ocp1-master1 ocp1-master2" MOCK_VMS_ON="ocp1-master1 ocp1-master2"
 	export MOCK_TOOLS_DEAD="ocp1-master1" INFO_ABA=1
@@ -437,6 +438,7 @@ EOF
 printf 'ask=true\nverify_conf=off\nplatform=vmw\n' > "$SHIM/aba.conf"
 (
 	cd "$SHIM"
+	export ABA_ROOT="$SHIM"
 	export CLUSTER_NAME=ocp1 CP_NAMES="master1 master2" WORKER_NAMES=""
 	export MOCK_VMS="ocp1-master1 ocp1-master2" MOCK_VMS_ON="ocp1-master1 ocp1-master2"
 	export MOCK_TOOLS_DEAD="" INFO_ABA=1
@@ -452,6 +454,7 @@ printf 'ask=true\nverify_conf=off\nplatform=vmw\n' > "$SHIM/aba.conf"
 printf 'ask=false\nverify_conf=off\nplatform=vmw\n' > "$SHIM/aba.conf"
 (
 	cd "$SHIM"
+	export ABA_ROOT="$SHIM"
 	export CLUSTER_NAME=ocp1 CP_NAMES="master1 master2" WORKER_NAMES=""
 	export MOCK_VMS="ocp1-master1 ocp1-master2" MOCK_VMS_ON="ocp1-master1 ocp1-master2"
 	export MOCK_TOOLS_DEAD="" INFO_ABA=1
@@ -470,6 +473,7 @@ printf 'ask=false\nverify_conf=off\nplatform=vmw\n' > "$SHIM/aba.conf"
 
 (
 	cd "$SHIM"
+	export ABA_ROOT="$SHIM"
 	export CLUSTER_NAME=ocp1 CP_NAMES="master1" WORKER_NAMES="worker1"
 	export MOCK_VMS="ocp1-master1 ocp1-worker1" MOCK_VMS_ON=""
 	export INFO_ABA=1

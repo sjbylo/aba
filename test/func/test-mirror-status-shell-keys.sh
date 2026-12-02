@@ -44,7 +44,7 @@ mirror:
 EOF
 
 # Run mirror-status.sh --shell
-output=$(cd "$_tmp/mirror" && bash scripts/mirror-status.sh --shell 2>/dev/null)
+output=$(cd "$_tmp/mirror" && ABA_ROOT="$_tmp" bash scripts/mirror-status.sh --shell 2>/dev/null)
 rc=$?
 
 if [ $rc -ne 0 ]; then

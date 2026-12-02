@@ -1,7 +1,8 @@
 #!/bin/bash -e
 # Refresh VMs: delete and re-create them, start them.
 
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/include_all.sh"
 
 #[ "$1" = "1" -o "$1" = "true" ] && export DEBUG_ABA=1 && shift
 aba_debug "Starting: $0 $* in $PWD"

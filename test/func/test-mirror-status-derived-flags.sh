@@ -67,7 +67,7 @@ get_key() {
 }
 
 run_status() {
-	cd "$_tmp/mirror" && bash scripts/mirror-status.sh --shell 2>/dev/null
+	cd "$_tmp/mirror" && ABA_ROOT="$_tmp" bash scripts/mirror-status.sh --shell 2>/dev/null
 }
 
 # ── ISC state ───────────────────────────────────────────

@@ -21,38 +21,11 @@
 #set -euo pipefail
 #set -o pipefail
 
+# Repo root is the parent of this file's directory. aba.sh and Make set
+# ABA_ROOT first; this line runs only when it is still empty.
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+
 BASE_NAME=$(basename "${BASH_SOURCE[0]}")  # Needed in case this file is sourced from int. bash shell
-
-# Walk up to / for the Makefile that marks the ABA repo.
-# Prints the directory. Returns 1 when it is not found.
-# Keep the body the same as aba_find_root in scripts/aba.sh. That copy
-# cannot source this file: ~/bin/aba is a copy and runs before the repo is known.
-aba_find_root() {
-	local _dir="${1:-}"
-	[ -n "$_dir" ] || return 1
-	_dir=$(readlink -f "$_dir" 2>/dev/null) || return 1
-	while [ -n "$_dir" ]; do
-		if [ -s "$_dir/Makefile" ] && grep -q "Top level Makefile" "$_dir/Makefile" 2>/dev/null; then
-			printf '%s\n' "$_dir"
-			return 0
-		fi
-		[ "$_dir" = "/" ] && return 1
-		_dir=$(dirname "$_dir")
-	done
-	return 1
-}
-
-# A script started as ./scripts/backup.sh has no ABA_ROOT. aba.sh sets it
-# from the current directory before sourcing this file, and that value stays.
-# Otherwise the file that was sourced is the clue.
-if [ -z "${ABA_ROOT:-}" ]; then
-	_aba_src=$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null) || _aba_src=
-	if [ -n "$_aba_src" ]; then
-		ABA_ROOT=$(aba_find_root "$(dirname "$_aba_src")") || true
-		[ -n "$ABA_ROOT" ] && export ABA_ROOT
-	fi
-	unset _aba_src
-fi
 
 # Check is sudo exists 
 SUDO=
@@ -76,7 +49,7 @@ chmod 700 "$ABA_TMP"
 # Once per process. A cluster make recipe is a new process and sources this
 # file before it uses ssh. install calls the same helper on its own.
 if [ -z "${_ABA_SSH_CONF_ENSURED:-}" ]; then
-	source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/ensure-ssh-conf.sh"
+	source "$ABA_ROOT/scripts/ensure-ssh-conf.sh"
 	ensure_ssh_conf
 	_ABA_SSH_CONF_ENSURED=1
 fi
@@ -5103,10 +5076,6 @@ _aba_rough_size() {
 	fi
 }
 
-# Resolved when this file is sourced, while the relative path still works.
-# A later cd must not make the estimator lookup fail.
-_ABA_SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || _ABA_SCRIPT_DIR=
-
 # Imageset size in bytes, or empty. ABA_MIRROR_ETA_BYTES skips the estimator
 # so tests do not need a real imageset.
 _aba_mirror_estimate_bytes() {
@@ -5116,7 +5085,7 @@ _aba_mirror_estimate_bytes() {
 		printf '%s\n' "$bytes"
 		return 0
 	fi
-	estimator="${_ABA_SCRIPT_DIR:-}/estimate-isc-size.sh"
+	estimator="$ABA_ROOT/scripts/estimate-isc-size.sh"
 	[ -x "$estimator" ] && [ -s "$isc" ] || return 0
 	est=$("$estimator" --shell --isc "$isc" 2>/dev/null) || return 0
 	line=$(printf '%s\n' "$est" | sed -n 's/^estimate_bytes=//p' | head -1)
@@ -7575,9 +7544,8 @@ require_internet_and_pull_secret() {
 }
 
 # Distribution file. Loaded last so ocp_major_of, _is_version_string and
-# ABA_GRAPH_API already exist. readlink follows a symlink of this file, so
-# the companion is found beside the real script rather than beside the link.
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dist.sh"
+# ABA_GRAPH_API already exist.
+source "$ABA_ROOT/scripts/dist.sh"
 
 # Public names. The loaded distribution file supplies the body. The
 # OpenShift bodies are the _ocp_* functions above. OKD does not use the CDN.

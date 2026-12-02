@@ -7,7 +7,7 @@
 #            digest for runtime catalog pinning (see devel/01-SPEC.md "Catalog Digest
 #            Pinning").
 # CALLED BY: download-catalogs-start.sh via run_once (never directly by user)
-# CWD:       ABA repo root (resolved from script location via symlink-safe pwd -P)
+# CWD:       ABA repo root
 # REQUIRES:  podman, jq, curl, skopeo; container auth (via create-containers-auth.sh);
 #            internet access to registry.redhat.io
 # ARGS:      <catalog_name> <version_short>
@@ -76,12 +76,9 @@ _catalog_container_in_use() {
 # Tests source this file to call the checks above. Do not extract a catalog.
 [ "${BASH_SOURCE[0]}" != "$0" ] && return 0
 
-# Derive aba root from script location (this script is in scripts/)
-# Use pwd -P to resolve symlinks (important when called via mirror/scripts/ symlink)
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
-cd "$SCRIPT_DIR/.." || exit 1
-
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/include_all.sh"
+[ -z "${ABA_ROOT:-}" ] && ABA_ROOT=$(dirname "$(dirname "${BASH_SOURCE[0]}")")
+source "$ABA_ROOT/scripts/include_all.sh"
+cd "$ABA_ROOT" || exit 1
 aba_debug "Starting: $0 $* in $PWD"
 
 # Parse required parameters
@@ -402,7 +399,7 @@ container_name=""
 #   - Mixed:       index.json + bundle-*.json
 aba_info "Parsing catalog data..."
 
-source "$SCRIPT_DIR/catalog-extract-functions.sh"
+source "$ABA_ROOT/scripts/catalog-extract-functions.sh"
 
 _skipped_file="$tmp_dir/.skipped-dirs"
 > "$_skipped_file"
