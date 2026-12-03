@@ -60,7 +60,7 @@ test_begin "Setup: install aba and configure"
 e2e_install_aba
 
 e2e_run "Remove oc-mirror caches" \
-    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror | xargs sudo rm -rf"
+    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror -prune -exec rm -rf {} +; sudo find /root /home -path '*/aba/*' -type d -name .oc-mirror -prune -exec rm -rf {} +"
 
 e2e_run "Install aba (verify idempotent)" "../aba/install 2>&1 | grep 'already up-to-date' || ../aba/install 2>&1 | grep 'installed to'"
 
@@ -165,6 +165,14 @@ test_end
 test_begin "OMR: remote install, verify, uninstall"
 
 e2e_run "Create e2e-mirror-omr dir" "aba mirror --name e2e-mirror-omr"
+
+if ! e2e_omr_supported "steve@$DIS_HOST"; then
+	e2e_assert_omr_refused "OMR 3 refuses this host" \
+		"aba -d e2e-mirror-omr install --vendor omr --reg-port 9999 -H $DIS_HOST -k ~/.ssh/id_rsa"
+	e2e_run "Remove refused mirror dir" "rm -rf e2e-mirror-omr \$HOME/.aba/mirror/e2e-mirror-omr"
+	test_end
+else
+
 e2e_add_to_mirror_cleanup "$PWD/e2e-mirror-omr"
 e2e_run "Install omr registry on remote host" \
     "aba -d e2e-mirror-omr install --vendor omr --reg-port 9999 -H $DIS_HOST -k ~/.ssh/id_rsa"
@@ -188,6 +196,7 @@ e2e_run "Verify custom credentials work" \
 e2e_run "Uninstall omr (custom creds)" "aba --dir e2e-mirror-omr uninstall --delete-data"
 
 test_end
+fi
 
 # ============================================================================
 # 5. OC_MIRROR_CACHE: verify custom cache directory
@@ -273,7 +282,7 @@ e2e_run "Disable OC_MIRROR_SINCE (enable differential mode)" \
     "sed -i 's/^OC_MIRROR_SINCE=.*/#&/' ~/.aba/config"
 
 e2e_run "Verify catalog index exists in registry (from initial save/load)" \
-    "cd mirror && source ../scripts/include_all.sh && source <(normalize-mirror-conf) && \
+    "cd mirror && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && \
      skopeo list-tags --tls-verify=false docker://\${reg_host}:\${reg_port}\${reg_path}/redhat/redhat-operator-index | grep -q Tags"
 
 # Add a second operator set and do a differential save
@@ -292,13 +301,13 @@ e2e_run -r 3 2 "Differential save and load (delta only, pushes to remote registr
 # Check ALL tags — oc-mirror may push a new tag per save/load cycle and
 # the latest tag might not contain the full cumulative catalog.
 e2e_run "Verify kiali-ossm in remote registry (from initial load)" \
-    "cd mirror && source ../scripts/include_all.sh && source <(normalize-mirror-conf) && \
+    "cd mirror && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && \
      _base=\${reg_host}:\${reg_port}\${reg_path}/redhat/redhat-operator-index && \
      for _t in \$(skopeo list-tags --tls-verify=false docker://\$_base | python3 -c 'import sys,json; [print(t) for t in json.load(sys.stdin)[\"Tags\"]]'); do \
        oc-mirror list operators --v2 --catalog \${_base}:\$_t 2>/dev/null | grep -q kiali-ossm && exit 0; \
      done; echo 'kiali-ossm not found in any catalog tag'; exit 1"
 e2e_run "Verify servicemeshoperator3 in remote registry (from delta load)" \
-    "cd mirror && source ../scripts/include_all.sh && source <(normalize-mirror-conf) && \
+    "cd mirror && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && \
      _base=\${reg_host}:\${reg_port}\${reg_path}/redhat/redhat-operator-index && \
      for _t in \$(skopeo list-tags --tls-verify=false docker://\$_base | python3 -c 'import sys,json; [print(t) for t in json.load(sys.stdin)[\"Tags\"]]'); do \
        oc-mirror list operators --v2 --catalog \${_base}:\$_t 2>/dev/null | grep -q servicemeshoperator3 && exit 0; \
@@ -331,7 +340,7 @@ e2e_run "Verify /29 machine_network" \
 e2e_run "Verify /29 gateway" \
     "grep '^next_hop_address=$(cidr_gateway "$(pool_small_cidr)")' $CIDR_SNO/cluster.conf"
 e2e_run "Verify /29 starting_ip auto-generated within CIDR" "
-    source scripts/include_all.sh
+    ABA_ROOT=\$HOME/aba source scripts/include_all.sh
     _cidr='$(pool_small_cidr)'
     _net=\${_cidr%/*}
     _pfx=\${_cidr#*/}
@@ -541,21 +550,21 @@ e2e_run "Destroy leftover OOB VM (if any)" \
      govc vm.destroy '$_bm_vm_name' || true"
 
 e2e_run "Upload BM ISO to datastore" \
-    "source scripts/include_all.sh && source scripts/vm-vmw.sh && source <(normalize-vmware-conf) && \
+    "ABA_ROOT=\$HOME/aba source scripts/include_all.sh && source scripts/vm-vmw.sh && source <(normalize-vmware-conf) && \
      vmp_upload_iso $SNO_BM/iso-agent-based/agent.*.iso \$GOVC_DATASTORE '$_bm_iso_remote'"
 
 e2e_run "Create OOB VM for BM SNO" \
-    "source scripts/include_all.sh && source scripts/vm-vmw.sh && source <(normalize-vmware-conf) && \
+    "ABA_ROOT=\$HOME/aba source scripts/include_all.sh && source scripts/vm-vmw.sh && source <(normalize-vmware-conf) && \
      _folder=\${VC_FOLDER:-}; [ -n \"\${VC:-}\" ] && _folder=\"\$VC_FOLDER/$SNO_BM\"; \
      [ -n \"\${VC:-}\" ] && scripts/vmw-create-folder.sh \"\$_folder\"; \
      vmp_create_vm '$_bm_vm_name' 16 32 '$_BM_MAC' \$GOVC_DATASTORE \"\$GOVC_NETWORK\" \"\$_folder\" false"
 
 e2e_run "Attach ISO to OOB VM" \
-    "source scripts/include_all.sh && source scripts/vm-vmw.sh && source <(normalize-vmware-conf) && \
+    "ABA_ROOT=\$HOME/aba source scripts/include_all.sh && source scripts/vm-vmw.sh && source <(normalize-vmware-conf) && \
      vmp_attach_iso '$_bm_vm_name' \$GOVC_DATASTORE '$_bm_iso_remote'"
 
 e2e_run "Power on OOB VM" \
-    "source scripts/include_all.sh && source <(normalize-vmware-conf) && govc vm.power -on '$_bm_vm_name'"
+    "ABA_ROOT=\$HOME/aba source scripts/include_all.sh && source <(normalize-vmware-conf) && govc vm.power -on '$_bm_vm_name'"
 
 # Phase 3: monitor install
 e2e_run -r 2 30 "BM: monitor cluster install" \
@@ -566,10 +575,10 @@ e2e_diag "Show cluster operators" "aba --dir $SNO_BM run --cmd 'oc get co'"
 
 # Cleanup OOB VM
 e2e_run "Destroy OOB VM" \
-    "source scripts/include_all.sh && source scripts/vm-vmw.sh && source <(normalize-vmware-conf) && \
+    "ABA_ROOT=\$HOME/aba source scripts/include_all.sh && source scripts/vm-vmw.sh && source <(normalize-vmware-conf) && \
      vmp_destroy '$_bm_vm_name'"
 e2e_run "Remove vCenter folder for BM OOB (if vCenter)" \
-    "source scripts/include_all.sh && source <(normalize-vmware-conf) && \
+    "ABA_ROOT=\$HOME/aba source scripts/include_all.sh && source <(normalize-vmware-conf) && \
      [ -n \"\${VC:-}\" ] && govc object.destroy \"\$VC_FOLDER/$SNO_BM\" || true"
 e2e_run "Delete BM cluster (state + dir)" "aba -y --dir $SNO_BM delete --force"
 e2e_remove_from_cluster_cleanup "$PWD/$SNO_BM"

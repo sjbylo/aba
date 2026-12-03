@@ -1,7 +1,8 @@
 #!/bin/bash 
 # Upload iso image 
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 ensure_govc
 
@@ -12,7 +13,7 @@ aba_debug "Starting: $0 $* in $PWD"
 
 
 
-if [ -s vmware.conf ]; then
+if aba_hv_conf_ready vmware.conf; then
 	source <(normalize-vmware-conf)  # This is needed for $VC_FOLDER
 else
 	aba_info "vmware.conf file not defined. Run 'aba vmw' to create it if needed"
@@ -20,8 +21,8 @@ else
 fi
 
 if [ ! "$CLUSTER_NAME" ]; then
-	scripts/cluster-config-check.sh || exit 1
-	eval "$(scripts/cluster-config.sh)" || exit 1
+	"$ABA_ROOT/scripts/cluster-config-check.sh" || exit 1
+	eval "$($ABA_ROOT/scripts/cluster-config.sh)" || exit 1
 fi
 
 [ ! "$ISO_DATASTORE" ] && ISO_DATASTORE=$GOVC_DATASTORE
@@ -31,7 +32,7 @@ fi
 
 echo Uploading image $ASSETS_DIR/agent.$ARCH.iso to [$ISO_DATASTORE] images/agent-${CLUSTER_NAME}.iso
 
-source scripts/vm-vmw.sh
+source "$ABA_ROOT/scripts/vm-vmw.sh"
 
 set +e
 trap - ERR

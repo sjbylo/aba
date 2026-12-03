@@ -87,7 +87,7 @@ test_end
 test_begin "Setup: install aba and configure"
 
 e2e_run "Remove oc-mirror caches" \
-    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror | xargs sudo rm -rf"
+    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror -prune -exec rm -rf {} +; sudo find /root /home -path '*/aba/*' -type d -name .oc-mirror -prune -exec rm -rf {} +"
 
 e2e_run "Verify / available space > ${E2E_MIN_DISK_GB}GB after reset" \
     "avail_gb=\$(df / --output=avail -BG | tail -1 | tr -d ' G'); echo \"[setup] / available: \${avail_gb}GB\"; [ \$avail_gb -gt ${E2E_MIN_DISK_GB} ]"
@@ -883,7 +883,7 @@ e2e_run "Set verify_conf=conf" \
 	"aba --verify conf"
 
 e2e_run "Run verify-release-image.sh with verify_conf=conf" \
-	"cd $SNO && scripts/verify-release-image.sh"
+	"cd $SNO && ~/aba/scripts/verify-release-image.sh"
 
 e2e_run "Assert mirror binary re-extracted despite verify_conf=conf" \
 	"test -x $SNO/$_MIRROR_BIN"

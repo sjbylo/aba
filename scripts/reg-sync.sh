@@ -7,7 +7,8 @@
 # (unless explicitly disabled by parent process via --quiet)
 [ -z "${INFO_ABA+x}" ] && export INFO_ABA=1
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -90,7 +91,7 @@ if [ "${ocp_upgrade_to:-}" ] && [ "$ocp_upgrade_to" != "$ocp_version" ]; then
 		excl_platform=false
 		# Regenerate ISC since Make already built it with excl_platform=true
 		aba_info "Regenerating imageset to include release images..."
-		scripts/reg-create-imageset-config.sh
+		"$ABA_ROOT/scripts/reg-create-imageset-config.sh"
 	fi
 fi
 
@@ -142,7 +143,7 @@ fi
 
 # This is needed since sometimes an existing registry may already be available
 aba_debug "Creating containers auth file"
-scripts/create-containers-auth.sh || exit 1
+"$ABA_ROOT/scripts/create-containers-auth.sh" || exit 1
 
 [ ! "$data_dir" ] && data_dir=\~
 reg_root=$data_dir/quay-install
@@ -155,7 +156,7 @@ ensure_sigstore_mirror_config "$reg_host:$reg_port"
 aba_progress "DONE|registry"
 aba_progress "START|sync"
 
-scripts/mirror-status.sh op=sync
+"$ABA_ROOT/scripts/mirror-status.sh" op=sync
 
 # Abort early if imageset has no active content — oc-mirror would fail with "no images to copy"
 if ! sed -n '/^mirror:/,$ p' data/imageset-config.yaml 2>/dev/null | grep -q '^  [^#]'; then

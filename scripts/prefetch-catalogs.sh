@@ -7,7 +7,8 @@
 # shares the same task IDs and skips re-downloading.
 # If anything fails, exit silently -- the real download handles it later.
 
-source ./scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 # Pull secret is required for registry.redhat.io access
@@ -18,9 +19,9 @@ fi
 
 # Container auth for registry.redhat.io — set regcreds_dir so mirror creds are preserved
 export regcreds_dir=$HOME/.aba/mirror/mirror
-scripts/create-containers-auth.sh >/dev/null 2>&1 || exit 0
+"$ABA_ROOT/scripts/create-containers-auth.sh" >/dev/null 2>&1 || exit 0
 
-if [[ -f aba.conf ]]; then
+if [[ -f "$ABA_ROOT/aba.conf" ]]; then
 	source <(normalize-aba-conf 2>/dev/null) || true
 fi
 

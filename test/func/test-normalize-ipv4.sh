@@ -5,6 +5,7 @@
 # Tier: unit (no network)
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 # shellcheck source=/dev/null
 source scripts/include_all.sh noerr
 # shellcheck source=/dev/null

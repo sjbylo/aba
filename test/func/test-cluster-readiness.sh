@@ -3,6 +3,7 @@
 # Uses a mock oc command to simulate various cluster states.
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 REPO_ROOT="$PWD"
 
 GREEN='\033[0;32m'

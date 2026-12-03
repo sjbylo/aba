@@ -2,12 +2,13 @@
 # Power off the VMs immediately on the KVM host.
 # Thin shim over the VM provider seam -- see scripts/vm-provider.sh.
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 aba_progress "START|ci_vms" || true
 
-if [ -s kvm.conf ]; then
+if aba_hv_conf_ready kvm.conf; then
 	ensure_virsh
 	source <(normalize-kvm-conf)
 else
@@ -16,14 +17,14 @@ else
 fi
 
 if [ ! "$CLUSTER_NAME" ]; then
-	scripts/cluster-config-check.sh || exit 1
-	eval "$(scripts/cluster-config.sh)" || exit 1
+	"$ABA_ROOT/scripts/cluster-config-check.sh" || exit 1
+	eval "$($ABA_ROOT/scripts/cluster-config.sh)" || exit 1
 fi
 
 source <(normalize-aba-conf)
 verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
 
-source scripts/vm-provider.sh
+source "$ABA_ROOT/scripts/vm-provider.sh"
 vm_provider_load kvm
 # 2: the user declined the prompt. That is not a power failure.
 _rc=0

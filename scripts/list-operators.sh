@@ -51,11 +51,11 @@ catalog="${2:-redhat-operator}"
 # If the index is already cached and upstream hasn't changed, this is a
 # ~2s no-op (content-layer probe only).
 info "Fetching $catalog v$ocp_ver ..."
-scripts/download-catalog-index.sh "$catalog" "$ocp_ver" \
+"$ABA_ROOT/scripts/download-catalog-index.sh" "$catalog" "$ocp_ver" \
 	|| die "Failed to download catalog index for $catalog v$ocp_ver"
 
 # ── Output the cached index ─────────────────────────────────────────
-index_file=".index/${catalog}-index-v${ocp_ver}"
+index_file="$ABA_ROOT/.index/${catalog}-index-v${ocp_ver}"
 [ -s "$index_file" ] || die "Index file missing after download: $index_file"
 
 cat "$index_file"

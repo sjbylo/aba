@@ -4,6 +4,7 @@
 set -eo pipefail
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 source scripts/include_all.sh
 
 fail=0

@@ -3,7 +3,8 @@
 
 [ -s mirror.conf ] && exit 0
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -30,7 +31,7 @@ if [ -z "$ocp_major" ]; then
 fi
 export hostname
 hostname=$(hostname -s)
-if ! scripts/j2 templates/mirror.conf.j2 > mirror.conf; then
+if ! "$ABA_ROOT/scripts/j2" "$ABA_ROOT/templates/mirror.conf.j2" > mirror.conf; then
 	rm -f mirror.conf
 	aba_abort "Could not render mirror.conf"
 fi

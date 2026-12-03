@@ -4,6 +4,7 @@
 # asked to reach registry.redhat.io. VMware is allowed for OKD.
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 ROOT=$PWD
 
 # dist_load reads aba.conf. Save the checkout file and write the key the

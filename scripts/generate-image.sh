@@ -1,7 +1,8 @@
 #!/bin/bash 
 # All configs have been completed, now create the ISO.
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 # cp into an existing directory nests a second copy inside it. Replace the
 # backup so auth.backup matches the auth directory just written.
@@ -38,7 +39,7 @@ aba_debug "openshift_install_mirror=$openshift_install_mirror"
 
 # Output the cluster configuration, to be installed. FIXME: put into function
 
-config=$(scripts/cluster-config.sh) 
+config=$("$ABA_ROOT/scripts/cluster-config.sh")
 conf_display=$(echo "$config" | grep -v "MAC_ADDRS" | sed "s/export /  /g"  | sed -e "s/=\"/=/g" -e "s/\"$//g"| tr "=" " " | column -t --output-separator " | ")
 len=$(echo "$conf_display" | longest_line)
 printf '=%.0s' $(seq 1 "$len")

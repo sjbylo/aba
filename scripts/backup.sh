@@ -2,23 +2,25 @@
 # INTENT:      Create a tar archive (bundle) of the ABA repo for air-gap transfer
 # CALLED BY:   make tarrepo, make tar, aba bundle, aba tar
 # CWD:         ABA repo root
-# ARGS:        [--inc] incremental backup (based on ~/.aba.previous.backup timestamp)
+# ARGS:        [--inc] incremental backup (based on ~/.aba/.previous.backup timestamp)
 #              [--repo] exclude mirror_*.tar files (light bundle — user copies them separately)
 #              [file] output path (default: /tmp/aba-backup-$USER.tar; "-" for stdout)
 # PRODUCES:    tar archive with .bundle marker; ISC locked for disconnected side
 # SIDE EFFECTS:
-#   - Temporarily touches mirror/data/imageset-config.yaml to lock ISC in the tar
-#   - Creates mirror/data/.isc-pinned if ISC was user-edited (bundle-only flag)
-#   - Restores source repo after tar (touch .created, rm .isc-pinned) — user's workflow unaffected
+#   - Saves the ImageSet and .created mtimes, then touches the ImageSet file
+#     so the archive stores it as newer than .created
+#   - Adds .isc-pinned to the archive when the file was already newer
+#   - Puts the saved mtimes back on the source and removes the source pin
 #   - Removes .aba.conf.seen so user is prompted to edit aba.conf on the disconnected side
 # IDEMPOTENT:  Yes (produces same tar for same inputs; refuses to overwrite existing output)
 # ENV:         None required (sources scripts/include_all.sh)
 #
 # Usage: backup.sh [--inc] [--repo] [file]
-#                   --inc	incremental backup based on the ~/.aba.previous.backup flag file's timestamp
+#                   --inc	incremental backup based on the ~/.aba/.previous.backup flag file's timestamp
 #                   --repo	exclude all */mirror_*tar files from the archive due to disk space restictions.  Copy them separately, if needed.
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -47,18 +49,32 @@ if [ "$dest" != "-" ]; then
 	[ -s $dest ] && aba_abort "File $dest already exists. Aborting!" 
 fi
 
-# Capture actual repo directory name before cd (needed when repo is not named "aba")
+# Tar from the parent so every path starts with this repo's name. --transform
+# rewrites that name to aba, so a tree that is not named aba still unpacks as aba/.
 repo_dir=$(basename "$PWD")
-
-# Assume this script is run via 'make ...' from aba's top level dir
 cd ..  
 
-# If script exits early (crash, Ctrl-C, tar failure): restore source repo to unlocked state.
-# .bundle is a temp marker for tar --transform; .isc-pinned + ISC timestamp must be restored
-# so the user's repo doesn't get stuck in a "locked" state after an interrupted bundle.
+# The ImageSet mtimes change only so the archive stores a locked file.
+# EXIT puts those mtimes back, including after a successful tar.
+_isc_yaml="${repo_dir}/mirror/data/imageset-config.yaml"
+_isc_created="${repo_dir}/mirror/data/.created"
+_isc_pin="${repo_dir}/mirror/data/.isc-pinned"
+_isc_yaml_stamp=
+_isc_created_stamp=
 _restore_cleanup() {
-	rm -f "${repo_dir}/.bundle" "${repo_dir}/mirror/data/.isc-pinned"
-	[ -f "${repo_dir}/mirror/data/.created" ] && touch "${repo_dir}/mirror/data/.created"
+	rm -f "${repo_dir}/.bundle"
+	if [ -n "${_isc_yaml_stamp:-}" ] && [ -f "${_isc_yaml_stamp}" ]; then
+		touch -r "${_isc_yaml_stamp}" "${_isc_yaml}"
+		rm -f "${_isc_yaml_stamp}"
+	fi
+	if [ -n "${_isc_created_stamp:-}" ] && [ -f "${_isc_created_stamp}" ]; then
+		touch -r "${_isc_created_stamp}" "${_isc_created}"
+		rm -f "${_isc_created_stamp}"
+	fi
+	# The pin travels in the archive. The source does not keep it.
+	if [ -n "${_isc_yaml_stamp:-}" ]; then
+		rm -f "${_isc_pin}"
+	fi
 	# Restore per-dir symlinks and remove .primed markers from the SOURCE repo
 	# (.primed only belongs in the tar, not in the connected-side working tree)
 	local _i=0
@@ -73,8 +89,13 @@ _restore_cleanup() {
 }
 trap '_restore_cleanup' EXIT
 
-# If this is the first run OR is doing a full backup ... set up for full backup (i.e. set time in past) 
-[ ! -f ~/.aba.previous.backup -o ! "$inc" ] && touch -t 7001010000 ~/.aba.previous.backup 
+# A full backup, and the first run, stamp the cutoff at 1970-01-01 so -newer
+# includes every file. An incremental run keeps the previous stamp.
+# The stamp lives inside ~/.aba. Drop a leftover at the old path so it cannot
+# keep an incremental bundle on the previous timestamp.
+mkdir -p ~/.aba
+rm -f ~/.aba.previous.backup
+[ ! -f ~/.aba/.previous.backup -o ! "$inc" ] && touch -t 7001010000 ~/.aba/.previous.backup 
 
 # Notes:
 # For the bundle we prefer only install files in cli/ and nothing under ~/bin
@@ -240,7 +261,7 @@ file_list=$(find				\
 								\
 	\( -type f -o -type l \)				\
 								\
-	-newer ~/.aba.previous.backup 				\
+	-newer ~/.aba/.previous.backup 				\
 	-print							\
 )
 
@@ -279,19 +300,37 @@ fi
 
 out_file_list=$(echo $file_list | cut -c-90)
 
-# Bundle ISC protection: make ISC newer than .created so reg-create-imageset-config.sh
-# will skip regeneration on the disconnected side. Without this, the ISC gets regenerated
-# from local config (which may lack ocp_upgrade_to, etc.) causing "no release images found"
-# during oc-mirror load because the new ISC doesn't match the tar contents.
-# .isc-pinned = user hand-edited the ISC before bundling, so the load side should NOT
-# auto-unlock it (the user's customizations must persist permanently).
-if [ -f "${repo_dir}/mirror/data/imageset-config.yaml" ] && [ -f "${repo_dir}/mirror/data/.created" ]; then
-	if [ "${repo_dir}/mirror/data/imageset-config.yaml" -nt "${repo_dir}/mirror/data/.created" ]; then
-		touch "${repo_dir}/mirror/data/.isc-pinned"
+# The archive must store the ImageSet file newer than .created. The disconnected
+# host otherwise regenerates it from local config (which may lack ocp_upgrade_to)
+# and oc-mirror load fails with "no release images found" because the new file
+# does not match the tar contents.
+# Snapshots keep the source mtimes. EXIT copies them back: a caller-owned file
+# stays newer than .created, and an ABA-written file stays unlocked so the next
+# save can regenerate it. The comparison below happens before that touch. A file
+# already newer is caller-owned, so the archive also gets .isc-pinned and load
+# will not unlock it. Equal mtimes are not caller-owned. find has already run,
+# so a new pin is appended to the list and a stale pin is removed from the list
+# before that file is deleted.
+if [ -f "${_isc_yaml}" ] && [ -f "${_isc_created}" ]; then
+	_isc_yaml_stamp=$(mktemp)
+	_isc_created_stamp=$(mktemp)
+	touch -r "${_isc_yaml}" "${_isc_yaml_stamp}"
+	touch -r "${_isc_created}" "${_isc_created_stamp}"
+	if [ "${_isc_yaml}" -nt "${_isc_created}" ]; then
+		touch "${_isc_pin}"
+		# find already ran, so a pin created here is not in the list yet.
+		if ! printf '%s\n' "$file_list" | grep -qx "${_isc_pin}"; then
+			file_list="${file_list}
+${_isc_pin}"
+		fi
 	else
-		rm -f "${repo_dir}/mirror/data/.isc-pinned"
+		# find already listed a stale pin. Drop the name before
+		# deleting the file, or tar exits 2.
+		file_list=$(printf '%s\n' "$file_list" | grep -vx "${_isc_pin}" || true)
+		rm -f "${_isc_pin}"
 	fi
-	touch "${repo_dir}/mirror/data/imageset-config.yaml"
+	# tar reads this touched file. EXIT puts the snapshot mtimes back.
+	touch "${_isc_yaml}"
 fi
 
 aba_debug "Running: 'tar cf $dest $out_file_list...' from inside $PWD"
@@ -300,12 +339,6 @@ set +e   # Needed so we can capture the return code from tar and not just exit (
 tar cf "${dest}" --transform "s,^${repo_dir},aba," $file_list
 ret=$?
 rm -f "${repo_dir}/.bundle"  # Also cleaned up by EXIT trap, but explicit here for clarity
-
-# Restore source repo after tar: touch .created so it's newer than ISC again.
-# Without this, the user's connected-side repo would stay "locked" and
-# subsequent 'aba save'/'aba sync' would skip ISC regeneration even after config changes.
-[ -f "${repo_dir}/mirror/data/.created" ] && touch "${repo_dir}/mirror/data/.created"
-rm -f "${repo_dir}/mirror/data/.isc-pinned"
 
 if [ $ret -ne 0 ]; then
 	echo >&2
@@ -325,7 +358,7 @@ set -e
 # If using 'repo only, then you always want the whole repo to be backed up (so no need to use the timestamp file).
 # NOTE: ONLY INC BACKUPS USE THIS FILE!!! See above. 
 # Upon success, make a note of the time FIXME: Remove the 'inc' feature
-touch ~/.aba.previous.backup
+touch ~/.aba/.previous.backup
 
 if [ "$dest" != "-" ]; then
 	_sz=$(du -sh "$dest" 2>/dev/null | awk '{print $1}') || _sz=""

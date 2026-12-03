@@ -4,17 +4,22 @@
 # Uses the omr mirror-registry binary's 'install' command, which handles
 # init (certs, admin user, database), Quadlet creation, and service start.
 
-source scripts/reg-common.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/reg-common.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
+
+# Refuse before the pull. The image is still downloaded by save and by aba bundle.
+reg_omr_require_local
 
 reg_install_begin "$_OMR_VENDOR"
 
 aba_progress "DONE|reg_env"
 
-_OMR_IMAGE_FILE="omr-image.tgz"
-_OMR_BIN_DIR="omr"
+_OMR_BIN_DIR=$(aba_installer_dir omr)
+_OMR_IMAGE_FILE="$_OMR_BIN_DIR/omr-image.tgz"
 _OMR_BIN="$_OMR_BIN_DIR/mirror-registry"
+mkdir -p "$_OMR_BIN_DIR"
 
 ask "Install $_OMR_VENDOR registry on localhost ($(hostname -s)), accessible via $reg_hostport" || exit 1
 
@@ -26,6 +31,8 @@ aba_info "Installing $_OMR_VENDOR registry on localhost ..."
 if [ ! -f "$_OMR_IMAGE_FILE" ]; then
 	if ! podman image exists "$_OMR_IMAGE" 2>/dev/null; then
 		aba_info "Pulling $_OMR_VENDOR image: $_OMR_IMAGE ..."
+		# registry.redhat.io rejects this pull until the pull secret is in the container auth files.
+		"$ABA_ROOT/scripts/create-containers-auth.sh" || exit 1
 		if ! podman pull "$_OMR_IMAGE"; then
 			aba_abort "Failed to pull $_OMR_VENDOR image: $_OMR_IMAGE" \
 				"Check network connectivity and registry credentials."
@@ -55,7 +62,7 @@ else
 	# Install via mirror-registry, with WORKAROUND for OMR's 30s health-check
 	# timeout (start service / keep-data retry). See reg_omr_install_or_recover()
 	# and BACKLOG.md — remove when upstream timeout is fixed and re-tested.
-	if ! reg_omr_install_or_recover "./$_OMR_BIN" "$_OMR_IMAGE_FILE"; then
+	if ! reg_omr_install_or_recover "$_OMR_BIN" "$_OMR_IMAGE_FILE"; then
 		aba_abort \
 			"$_OMR_VENDOR install failed." \
 			"Check the output above for errors."

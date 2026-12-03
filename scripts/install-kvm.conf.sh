@@ -2,7 +2,8 @@
 # Install and edit the KVM/libvirt conf file
 # This script should only be run on the internal bastion (with SSH access to the KVM host)
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -86,7 +87,7 @@ else
 		cp ~/.kvm.conf kvm.conf
 	else
 		aba_info "Copying 'kvm.conf' from 'templates/kvm.conf'"
-		cp templates/kvm.conf .
+		cp "$ABA_ROOT/templates/kvm.conf" .
 
 		# Set arch-appropriate defaults for boot and graphics
 		if [ "$ARCH" = "s390x" ]; then

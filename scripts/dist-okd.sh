@@ -569,7 +569,7 @@ dist_prepare_oc_mirror() {
 	local key=""
 
 	if [ -z "${OCP_SIGNATURE_VERIFICATION_PK:-}" ]; then
-		key=$(readlink -f templates/okd-release-signing-key.asc)
+		key=$(readlink -f "$ABA_ROOT/templates/okd-release-signing-key.asc")
 		[ -s "$key" ] || aba_abort \
 			"Release signing key not found: templates/okd-release-signing-key.asc" \
 			"oc-mirror needs it to verify the OKD release signature." \

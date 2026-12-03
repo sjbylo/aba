@@ -40,6 +40,7 @@ rm -f ~/.ssh/quay_installer*
 ###int_bastion_hostname=registry.example.com
 ###int_bastion_vm_name=bastion-internal-$internal_bastion_rhel_ver
 
+export ABA_ROOT=$PWD
 source scripts/include_all.sh no-trap  # Need for below normalize fn() calls
 source test/include.sh
 trap - ERR # We don't want this trap during testing.  Needed for below normalize fn() calls

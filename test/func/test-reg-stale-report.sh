@@ -7,6 +7,7 @@
 # Intended to run on conno.example.com (not bastion).
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 REPO_ROOT="$PWD"
 
 GREEN='\033[0;32m'

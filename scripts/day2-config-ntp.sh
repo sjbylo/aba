@@ -1,7 +1,8 @@
 #!/bin/bash 
 # Run this script for day 2 config of NTP
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 
@@ -11,7 +12,7 @@ umask 077
 source <(normalize-aba-conf)
 source <(normalize-cluster-conf)
 
-scripts/progress-plan.sh day2-ntp
+"$ABA_ROOT/scripts/progress-plan.sh" day2-ntp
 aba_progress "START|ntp_access"
 
 verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
@@ -19,7 +20,7 @@ verify-cluster-conf || exit 1
 
 [ ! "$ntp_servers" ] && aba_abort "Define 'ntp_servers' value in 'aba.conf' to configure NTP" 
 
-scripts/cli-install-all.sh --wait oc butane
+"$ABA_ROOT/scripts/cli-install-all.sh" --wait oc butane
 
 # Check the API before writing chrony files. A down cluster used to leave new
 # .bu and yaml files behind and then abort.

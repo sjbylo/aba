@@ -16,6 +16,8 @@
 #
 # Each test block:
 #   Phase 1: install (random pw) → verify → push img1 → check img1
+#   Quay local/default and Quay remote/steve/default then upgrade twice.
+#   Docker local/default refuses upgrade and stays up.
 #   Phase 2: uninstall (keep data) → verify gone → verify data dir exists
 #   Phase 3: re-install → verify → check img1 survived → push img2 → check both
 #   Phase 4: uninstall (delete data) → verify gone → verify data dir gone
@@ -136,13 +138,13 @@ _vm_url() {
 # --- Helper: skopeo push command --------------------------------------------
 _vm_push() {
 	local dn="$1" dest="$2"
-	echo "cd $dn && source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo copy --dest-tls-verify=false --dest-authfile \$HOME/.aba/mirror/$dn/pull-secret-mirror.json docker://$_IMG_SRC docker://\${reg_host}:\${reg_port}\${reg_path}/$dest"
+	echo "cd $dn && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo copy --dest-tls-verify=false --dest-authfile \$HOME/.aba/mirror/$dn/pull-secret-mirror.json docker://$_IMG_SRC docker://\${reg_host}:\${reg_port}\${reg_path}/$dest"
 }
 
 # --- Helper: skopeo inspect command -----------------------------------------
 _vm_check() {
 	local dn="$1" img="$2"
-	echo "cd $dn && source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --tls-verify=false --authfile \$HOME/.aba/mirror/$dn/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/$img | grep -q Digest"
+	echo "cd $dn && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --tls-verify=false --authfile \$HOME/.aba/mirror/$dn/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/$img | grep -q Digest"
 }
 
 # --- Helper: verify data dir exists or is gone (local or remote) -----------
@@ -183,6 +185,93 @@ _vm_check_data_dir() {
 	fi
 }
 
+# --- Helper: docker upgrade must stop and leave the registry up ------------
+_vm_docker_upgrade_refused() {
+	local dn="$1"
+	e2e_run "Docker upgrade is refused" \
+		"set +e; out=\$(aba -y -d $dn upgrade 2>&1); rc=\$?; set -e; printf '%s\n' \"\$out\" | grep -q 'not supported yet'; test \"\$rc\" -ne 0"
+	e2e_run "Docker registry still verifies after refused upgrade" \
+		"aba -d $dn verify"
+}
+
+# --- Helper: upgrade a running Quay registry twice --------------------------
+# The registry is already up and holds image 1. One attempt: a failed upgrade
+# must not be repeated automatically.
+_vm_quay_upgrade() {
+	local dn="$1" mode="$2" url="$3"
+	local host="${url#https://}"
+
+	e2e_run "Record leaf, CA, and state before upgrade" "
+		set -e
+		umask 077
+		d=\$HOME/.aba/mirror/$dn
+		. \$d/state.sh
+		echo | openssl s_client -connect ${host} -servername \${reg_host} 2>/dev/null | openssl x509 -out /tmp/aba-leaf-before-$dn.pem
+		openssl x509 -in /tmp/aba-leaf-before-$dn.pem -noout -fingerprint -sha256 > /tmp/aba-fp-before-$dn
+		if [ $mode = remote ]; then
+			ssh -i ${_SSHKEY[steve]} -F ~/.aba/ssh.conf steve@${DIS_HOST} \"sha256sum '\$reg_root/quay-rootCA/rootCA.pem'\" | awk '{print \$1}' > /tmp/aba-ca-$dn
+		else
+			sha256sum \"\$reg_root/quay-rootCA/rootCA.pem\" | awk '{print \$1}' > /tmp/aba-ca-$dn
+		fi
+		printf '%s\n' \"\$reg_pw\" > /tmp/aba-pw-$dn
+		printf '%s\n' \"\$reg_root\" > /tmp/aba-root-$dn
+		printf '%s\n' \"\$reg_root_opts\" > /tmp/aba-opts-$dn
+		printf '%s\n' \"\${last_action:-}\" > /tmp/aba-action-$dn
+		test -s /tmp/aba-fp-before-$dn
+		test -s /tmp/aba-ca-$dn
+	"
+
+	e2e_run -r 1 1 "Upgrade Quay registry" "aba -y -d $dn upgrade"
+
+	e2e_run "Verify after upgrade" "aba -d $dn verify"
+	e2e_run "Image 1 still present after upgrade" "$(_vm_check "$dn" "$_IMG1")"
+
+	e2e_run "Leaf changed, CA and state did not" "
+		set -e
+		d=\$HOME/.aba/mirror/$dn
+		. \$d/state.sh
+		openssl x509 -in \$d/leaf.pem.prev -noout -fingerprint -sha256 > /tmp/aba-fp-prev-$dn
+		cmp /tmp/aba-fp-before-$dn /tmp/aba-fp-prev-$dn
+		echo | openssl s_client -connect ${host} -servername \${reg_host} 2>/dev/null | openssl x509 -out /tmp/aba-leaf-after-$dn.pem
+		openssl x509 -in /tmp/aba-leaf-after-$dn.pem -noout -fingerprint -sha256 > /tmp/aba-fp-after-$dn
+		! cmp -s /tmp/aba-fp-before-$dn /tmp/aba-fp-after-$dn
+		openssl verify -CAfile \$d/rootCA.pem /tmp/aba-leaf-after-$dn.pem
+		if [ $mode = remote ]; then
+			now=\$(ssh -i ${_SSHKEY[steve]} -F ~/.aba/ssh.conf steve@${DIS_HOST} \"sha256sum '\$reg_root/quay-rootCA/rootCA.pem'\" | awk '{print \$1}')
+		else
+			now=\$(sha256sum \"\$reg_root/quay-rootCA/rootCA.pem\" | awk '{print \$1}')
+		fi
+		test \"\$now\" = \"\$(cat /tmp/aba-ca-$dn)\"
+		test \"\$reg_running\" = true
+		test \"\$reg_vendor\" = quay
+		test \"x\$reg_pw\" = \"x\$(cat /tmp/aba-pw-$dn)\"
+		test \"x\$reg_root\" = \"x\$(cat /tmp/aba-root-$dn)\"
+		test \"x\$reg_root_opts\" = \"x\$(cat /tmp/aba-opts-$dn)\"
+		test \"\${last_action:-}\" = \"\$(cat /tmp/aba-action-$dn)\"
+	"
+
+	if [ "$mode" = local ]; then
+		e2e_run "Installer extracted into the mirror directory" \
+			"test -f $dn/mirror-registry && test -f $dn/execution-environment.tar"
+	else
+		e2e_run "Remote upgrade temp dir is gone" \
+			"ssh -i ${_SSHKEY[steve]} -F ~/.aba/ssh.conf steve@${DIS_HOST} 'shopt -s nullglob; set -- /tmp/.aba-steve/reg-upgrade-*; test \$# -eq 0'"
+	fi
+
+	e2e_run -r 1 1 "Upgrade Quay registry again" "aba -y -d $dn upgrade"
+	e2e_run "Verify after second upgrade" "aba -d $dn verify"
+	e2e_run "Image 1 still present after second upgrade" "$(_vm_check "$dn" "$_IMG1")"
+	e2e_run "Second upgrade changed the leaf again" "
+		set -e
+		d=\$HOME/.aba/mirror/$dn
+		. \$d/state.sh
+		echo | openssl s_client -connect ${host} -servername \${reg_host} 2>/dev/null | openssl x509 -out /tmp/aba-leaf-again-$dn.pem
+		openssl x509 -in /tmp/aba-leaf-again-$dn.pem -noout -fingerprint -sha256 > /tmp/aba-fp-again-$dn
+		! cmp -s /tmp/aba-fp-after-$dn /tmp/aba-fp-again-$dn
+		openssl verify -CAfile \$d/rootCA.pem /tmp/aba-leaf-again-$dn.pem
+	"
+}
+
 # --- Helper: run full test for one combination ------------------------------
 _vm_test() {
 	local v="$1" m="$2" u="$3" c="$4"
@@ -194,11 +283,22 @@ _vm_test() {
 
 	# Phase 1: install → verify → push img1 → check img1
 	e2e_run "Create mirror dir" "aba mirror --name $dn"
-	e2e_add_to_mirror_cleanup "$PWD/$dn"
 
-	local _host _port
+	local _host _port _omr_target
 	[ "$m" = "remote" ] && _host="$DIS_HOST" || _host="$CON_HOST"
 	[ "$c" = "custom" ] && _port="${_CPORT[$v]}" || _port=8443
+	_omr_target=""
+	[ "$m" = "remote" ] && _omr_target="steve@$DIS_HOST"
+
+	# OMR 3 does not run here. The refusal is the result. There is no registry
+	# to verify, and no state for uninstall to read.
+	if [ "$v" = omr ] && ! e2e_omr_supported $_omr_target; then
+		e2e_assert_omr_refused "OMR 3 refuses this host" "aba -d $dn install $flags"
+		e2e_run "Remove refused mirror dir" "rm -rf $dn \$HOME/.aba/mirror/$dn"
+		return 0
+	fi
+
+	e2e_add_to_mirror_cleanup "$PWD/$dn"
 
 	e2e_run "Install registry (pw=$_pw)" "aba -d $dn install $flags"
 	e2e_run "Verify registry" "aba -d $dn verify"
@@ -216,6 +316,15 @@ _vm_test() {
 
 	e2e_run "Push test image 1" "$(_vm_push "$dn" "$_IMG1")"
 	e2e_run "Check image 1 exists" "$(_vm_check "$dn" "$_IMG1")"
+
+	# Upgrade is Quay-only. Two cells that this suite already installs, plus
+	# one docker cell that must refuse and stay up.
+	if [ "$v" = docker ] && [ "$m" = local ] && [ "$c" = default ]; then
+		_vm_docker_upgrade_refused "$dn"
+	fi
+	if [ "$v" = quay ] && [ "$c" = default ] && { [ "$m" = local ] || { [ "$m" = remote ] && [ "$u" = steve ]; }; }; then
+		_vm_quay_upgrade "$dn" "$m" "$url"
+	fi
 
 	# Phase 2: uninstall keeping data → verify data dir persists
 	e2e_run "Uninstall (keep data)" "aba -d $dn uninstall"
@@ -293,7 +402,7 @@ test_begin "Setup: install aba and configure"
 e2e_install_aba
 
 e2e_run "Remove oc-mirror caches" \
-	"sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror | xargs sudo rm -rf"
+	"sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror -prune -exec rm -rf {} +; sudo find /root /home -path '*/aba/*' -type d -name .oc-mirror -prune -exec rm -rf {} +"
 
 e2e_run "Install aba (verify idempotent)" \
 	"../aba/install 2>&1 | grep 'already up-to-date' || ../aba/install 2>&1 | grep 'installed to'"
@@ -438,12 +547,17 @@ e2e_run "Verify Quay" "aba -d $_VS_DN verify"
 e2e_run "Push image (quay)" "$(_vm_push "$_VS_DN" "e2e-vswitch/img:quay")"
 e2e_run "Uninstall Quay (keep data)" "aba -d $_VS_DN uninstall"
 
-# Switch to omr
-e2e_run "Install omr (vendor switch)" \
-	"aba -d $_VS_DN install --vendor omr -H $DIS_HOST -k ~/.ssh/id_rsa --reg-ssh-user steve --reg-password '$_VS_PW'"
-e2e_run "Verify omr" "aba -d $_VS_DN verify"
-e2e_run "Push image (omr)" "$(_vm_push "$_VS_DN" "e2e-vswitch/img:omr")"
-e2e_run "Uninstall omr (keep data)" "aba -d $_VS_DN uninstall"
+# Switch to omr. On RHEL 8 the install is refused and there is nothing to verify.
+if e2e_omr_supported "steve@$DIS_HOST"; then
+	e2e_run "Install omr (vendor switch)" \
+		"aba -d $_VS_DN install --vendor omr -H $DIS_HOST -k ~/.ssh/id_rsa --reg-ssh-user steve --reg-password '$_VS_PW'"
+	e2e_run "Verify omr" "aba -d $_VS_DN verify"
+	e2e_run "Push image (omr)" "$(_vm_push "$_VS_DN" "e2e-vswitch/img:omr")"
+	e2e_run "Uninstall omr (keep data)" "aba -d $_VS_DN uninstall"
+else
+	e2e_assert_omr_refused "OMR 3 refuses this host" \
+		"aba -d $_VS_DN install --vendor omr -H $DIS_HOST -k ~/.ssh/id_rsa --reg-ssh-user steve --reg-password '$_VS_PW'"
+fi
 
 # Clean up data dirs left by earlier vendors (docker, quay) so subsequent
 # tests that use the same host + default paths start clean.
@@ -469,6 +583,14 @@ for _pr_vendor in docker quay omr; do
 	_PR_DN="e2e-vm-portreuse-${_pr_vendor}"
 
 	e2e_run "Create mirror dir (${_pr_vendor})" "aba mirror --name $_PR_DN"
+
+	if [ "$_pr_vendor" = omr ] && ! e2e_omr_supported "steve@$DIS_HOST"; then
+		e2e_assert_omr_refused "OMR 3 refuses this host" \
+			"aba -d $_PR_DN install --vendor omr -H $DIS_HOST -k ~/.ssh/id_rsa --reg-ssh-user steve --reg-port $_PR_PORT --reg-password '$_PR_PW'"
+		e2e_run "Remove refused mirror dir" "rm -rf $_PR_DN \$HOME/.aba/mirror/$_PR_DN"
+		continue
+	fi
+
 	e2e_add_to_mirror_cleanup "$PWD/$_PR_DN"
 
 	e2e_run "Install ${_pr_vendor} on :${_PR_PORT}" \

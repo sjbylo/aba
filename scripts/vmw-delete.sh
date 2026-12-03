@@ -1,12 +1,13 @@
 #!/bin/bash 
 # Delete all VMs in the cluster, as defined by agent config files
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 ensure_govc
 
-if [ -s vmware.conf ]; then
+if aba_hv_conf_ready vmware.conf; then
 	source <(normalize-vmware-conf)  # This is needed for $VC_FOLDER variable
 else
 	aba_info "vmware.conf file not defined. Run 'aba vmw' to create it if needed"
@@ -19,8 +20,8 @@ if [ ! "$CLUSTER_NAME" ]; then
 		aba_info "Cluster config files missing -- nothing to delete"
 		exit 0
 	fi
-	scripts/cluster-config-check.sh || exit 1
-	eval "$(scripts/cluster-config.sh)" || exit 1
+	"$ABA_ROOT/scripts/cluster-config-check.sh" || exit 1
+	eval "$($ABA_ROOT/scripts/cluster-config.sh)" || exit 1
 fi
 
 # Always invoked from the cluster dir (make / aba -d <cluster> delete) → .. is repo root.
@@ -33,7 +34,7 @@ cluster_folder=$VC_FOLDER/$CLUSTER_NAME
 # If at least one VM exists, then show vms.
 # Capture via || so the ERR trap does not treat "no VMs" (exit 1) as fatal.
 _exists_rc=0
-scripts/vmw-exists.sh || _exists_rc=$?
+"$ABA_ROOT/scripts/vmw-exists.sh" || _exists_rc=$?
 if [ $_exists_rc -eq 2 ]; then
 	aba_abort "Cannot reach vCenter — refusing to skip VM cleanup (VMs may still exist)"
 elif [ $_exists_rc -ne 0 ]; then
@@ -51,7 +52,7 @@ fi
 
 ask -n --auto-yes "Delete the above virtual machine(s)" || exit 1
 
-source scripts/vm-vmw.sh
+source "$ABA_ROOT/scripts/vm-vmw.sh"
 
 for name in $CP_NAMES $WORKER_NAMES; do
 	vm=$(vm_name "$CLUSTER_NAME" "$name")

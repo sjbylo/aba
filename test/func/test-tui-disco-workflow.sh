@@ -95,11 +95,8 @@ _SKIP_SETUP="${TUI_SKIP_SETUP:-0}"
 if [[ "$_SKIP_SETUP" == "1" ]] && $_SSH_DISCO "test -f ~/aba/.bundle && test -f ~/aba/mirror/.available" 2>/dev/null; then
 	echo "  (TUI_SKIP_SETUP=1) Phases 2-3 skipped — disco already has bundle + mirror"
 	# Just clean up any existing test cluster
-	if $_SSH_DISCO "test -d ~/aba/$_CLUSTER" 2>/dev/null; then
-		echo "  Cleaning up leftover '$_CLUSTER' cluster..."
-		$_SSH_DISCO "cd ~/aba && aba -d $_CLUSTER delete --yes 2>/dev/null; rm -rf ~/aba/$_CLUSTER; true"
-		sleep 5
-	fi
+	echo "  Resetting leftover '$_CLUSTER' on disco..."
+	tui_reset_named "$_CLUSTER"
 	$_SSH_DISCO "cp ~/.vmware.conf.test ~/.vmware.conf 2>/dev/null; cp ~/.vmware.conf ~/aba/vmware.conf 2>/dev/null; true"
 else
 
@@ -112,12 +109,9 @@ echo "  Phase 2: Clean disco host"
 echo "================================================================"
 echo ""
 
-# Delete any existing test cluster VMs via ABA CLI
-if $_SSH_DISCO "test -d ~/aba/$_CLUSTER" 2>/dev/null; then
-	echo "  Deleting existing '$_CLUSTER' cluster on disco..."
-	$_SSH_DISCO "cd ~/aba && aba -d $_CLUSTER delete --yes 2>/dev/null; true"
-	sleep 3
-fi
+# Directory and VMs gone before the host wipe. Do not rm the dir first.
+echo "  Resetting '$_CLUSTER' on disco..."
+tui_reset_named "$_CLUSTER"
 
 echo "  Wiping disco host..."
 $_SSH_DISCO "
@@ -485,17 +479,15 @@ echo "  Phase 5: Cluster install on disco"
 echo "================================================================"
 echo ""
 
-# Pre-install cleanup: delete any leftover cluster via the TUI (disco host).
-# The TUI handles VM destruction through the hypervisor, freeing the IP.
-tui_delete_cluster "$_CLUSTER"
+# Known start on disco: no TUI delete menu.
+tui_reset_named "$_CLUSTER"
 
-# Also clean up any cluster with the same name on conno — both hosts share
-# the same DNS/IP space, so a running cluster on conno causes IP conflicts.
-if $_SSH_CONNO "test -d ~/aba/$_CLUSTER" 2>/dev/null; then
-	echo "  Cleaning up '$_CLUSTER' cluster on conno (IP conflict prevention)..."
-	$_SSH_CONNO "cd ~/aba && aba -d $_CLUSTER delete --yes 2>/dev/null; rm -rf ~/aba/$_CLUSTER; true"
-	sleep 5
-fi
+# Same name on conno shares the lab IP. Reset there too, then come back.
+echo "  Resetting '$_CLUSTER' on conno (shared lab IP)..."
+_tui_ssh_save=$_TUI_SSH
+_TUI_SSH=$_SSH_CONNO
+tui_reset_named "$_CLUSTER"
+_TUI_SSH=$_tui_ssh_save
 
 echo "--- 5a. Navigate to Install Cluster ---"
 # Make sure we're at the DISCO main menu
@@ -671,9 +663,8 @@ echo ""
 # Delete the DISCO cluster unless kept — same starting_ip (sno=.201) as conno's
 # suite cluster. Leaving it up makes the next conno Cluster Install fail on IP-in-use.
 if [[ "${TUI_SKIP_DELETE:-0}" != "1" ]]; then
-	echo "  Deleting '$_CLUSTER' on disco (frees lab IP for conno suites)..."
-	tui_delete_cluster "$_CLUSTER" || \
-		$_SSH_DISCO "cd ~/aba && aba -d $_CLUSTER delete --yes 2>/dev/null; true"
+	echo "  Resetting '$_CLUSTER' on disco (frees lab IP for conno suites)..."
+	tui_reset_named "$_CLUSTER"
 else
 	echo "  (TUI_SKIP_DELETE=1) leaving '$_CLUSTER' on disco"
 fi

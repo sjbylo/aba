@@ -113,6 +113,7 @@ community-trivy-operator Community Trivy Operator stable
 community-windows-machine-config-operator Community Windows Machine Config Operator preview
 customized-user-remediation Customized User Remediation Operator - Community Edition alpha
 dapr-kubernetes-operator Dapr Control Plane Operator alpha
+dash0-operator Dash0 Operator stable-v0
 datadog-operator Datadog Operator stable
 datatrucker-operator DataTrucker.IO alpha
 dbaas-operator OpenShift Database Access Operator stable
@@ -122,6 +123,7 @@ devopsinabox Devops-in-a-box alpha
 dns-operator DNS Operator stable
 dotvirt-operator dotvirt operator stable-v0
 dynatrace-operator Dynatrace Operator alpha
+ea-hub EA-Hub stable
 eclipse-amlen-operator eclipse-amlen-operator alpha
 eclipse-che Eclipse Che stable
 edp-keycloak-operator EDP Keycloak Operator stable
@@ -240,7 +242,7 @@ sap-hana-express-operator SAP Hana Express Operator stable
 seldon-operator Seldon Operator stable
 self-node-remediation Self Node Remediation Operator - Community Edition stable
 service-binding-operator Service Binding Operator stable
-shellwarden-operator Denegra Shellwarden for NVIDIA OpenShell alpha
+shellwarden-operator Denegra Shellwarden for OpenShell alpha
 shiftwise-operator ShiftWise Operator stable
 sigstore-helm-operator sigstore alpha
 silicom-sts-operator Silicom STS Operator alpha

@@ -14,7 +14,8 @@
 
 set -eo pipefail
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 [ -z "${INFO_ABA+x}" ] && export INFO_ABA=1
@@ -37,7 +38,7 @@ _aba_version="${ABA_VERSION:-$(cat VERSION 2>/dev/null || echo unknown)}"
 
 # Config
 _aba_conf_exists=false
-[ -f aba.conf ] && _aba_conf_exists=true
+[ -f "$ABA_ROOT/aba.conf" ] && _aba_conf_exists=true
 
 _ocp_version=""
 _ocp_channel=""
@@ -99,9 +100,11 @@ _cli_openshift_install=false
 # Registry installer files available
 _reg_installer_quay=false
 _reg_installer_docker=false
+_reg_installer_omr=false
 _min_size=1000000
-find mirror/ -maxdepth 1 -name "mirror-registry*.tar.gz" -size +${_min_size}c 2>/dev/null | grep -q . && _reg_installer_quay=true
-find mirror/ -maxdepth 1 -name "docker-reg-image.tgz" -size +${_min_size}c 2>/dev/null | grep -q . && _reg_installer_docker=true
+find mirror/quay -maxdepth 1 -name "mirror-registry*.tar.gz" -size +${_min_size}c 2>/dev/null | grep -q . && _reg_installer_quay=true
+find mirror/docker -maxdepth 1 -name "docker-reg-image.tgz" -size +${_min_size}c 2>/dev/null | grep -q . && _reg_installer_docker=true
+find mirror/omr -maxdepth 1 -name "omr-image.tgz" -size +${_min_size}c 2>/dev/null | grep -q . && _reg_installer_omr=true
 
 # Saved image archives
 _saved_archives=false
@@ -125,7 +128,7 @@ if [ "$_mirror_installed" = "true" ]; then
 	if [ "$_use_cache" = "true" ]; then
 		_mirror_has_release=$(cat "$_cache_file")
 	else
-		_ms_out=$(cd mirror && "${ABA_ROOT:-.}"/scripts/mirror-status.sh --shell 2>/dev/null) || true
+		_ms_out=$(cd mirror && "$ABA_ROOT/scripts/mirror-status.sh" --shell 2>/dev/null) || true
 		if echo "$_ms_out" | grep -q '^mirror_has_release=true'; then
 			_mirror_has_release=true
 		fi
@@ -190,6 +193,7 @@ shell)
 	echo "cli_openshift_install=$_cli_openshift_install"
 	echo "reg_installer_quay=$_reg_installer_quay"
 	echo "reg_installer_docker=$_reg_installer_docker"
+	echo "reg_installer_omr=$_reg_installer_omr"
 	echo "saved_archives=$_saved_archives"
 	echo "mirror_installed=$_mirror_installed"
 	echo "mirror_has_release=$_mirror_has_release"
@@ -230,6 +234,7 @@ shell)
 		aba_info "    Registry:         $([ "$_mirror_installed" = "true" ] && echo "installed" || echo "not installed")"
 		aba_info "    Quay installer:   $([ "$_reg_installer_quay" = "true" ] && echo "available" || echo "not found")"
 		aba_info "    Docker installer: $([ "$_reg_installer_docker" = "true" ] && echo "available" || echo "not found")"
+		aba_info "    OMR installer:    $([ "$_reg_installer_omr" = "true" ] && echo "available" || echo "not found")"
 		aba_info "    Saved archives:   $([ "$_saved_archives" = "true" ] && echo "yes" || echo "none")"
 
 		echo
@@ -238,7 +243,7 @@ shell)
 		# In --all mode, also run cluster-status if clusters exist
 		if [ $_cluster_count -gt 0 ]; then
 			echo
-			"${ABA_ROOT:-.}"/scripts/cluster-status.sh
+			"$ABA_ROOT/scripts/cluster-status.sh"
 		fi
 
 		echo
@@ -273,7 +278,7 @@ shell)
 
 	if [ "$_mirror_installed" != "true" ] && [ "$_pull_secret_ok" = "true" ]; then
 		if [ "$_mode_detected" = "DISCO" ]; then
-			if [ "$_reg_installer_quay" != "true" ] && [ "$_reg_installer_docker" != "true" ]; then
+			if [ "$_reg_installer_quay" != "true" ] && [ "$_reg_installer_docker" != "true" ] && [ "$_reg_installer_omr" != "true" ]; then
 				_problems+=("No registry installer found (disconnected mode)")
 				_next_steps+=("Transfer a bundle containing registry installer files")
 			else

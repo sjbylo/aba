@@ -9,8 +9,10 @@
 #   - Clean-slate aba install
 #   - aba CLI configuration (aba.conf, vmware.conf, NTP, operator-sets)
 #   - Light bundle creation (specific operator subset)
-#   - Full bundle creation (all operators)
+#   - Bundle from a caller-owned ImageSet file (--imageset), release images only
 #   - Bundle tar verification (contents, mirror_000001.tar presence)
+#   - Fresh disconnected unpack: keep a ~/aba symlink and clear its contents,
+#     otherwise remove ~/aba, then extract, then ./install
 #   - Extra CLIs (virtctl/kn/tkn/helm/opm/argocd/roxctl) in bundle + ~/bin on disco
 #
 # Prerequisites:
@@ -42,10 +44,11 @@ plan_tests \
     "Setup: install and configure aba" \
     "Bundle with operator filters: create" \
     "Bundle with operator filters: verify contents" \
-    "Bundle without operator filters: create" \
-    "Bundle without operator filters: verify contents" \
+    "Bundle from a caller-owned ImageSet file: create" \
+    "Bundle from a caller-owned ImageSet file: verify contents" \
     "All-operators imageset: generate and verify YAML" \
     "mirror clean: removes files and re-extraction works" \
+    "Fresh unpack: remove ~/aba, extract, install" \
     "Load bundle to internal bastion" \
     "Bare-metal simulation: platform=bm two-step install" \
     "Primed bundle: create and transfer to disco" \
@@ -71,12 +74,12 @@ test_begin "Setup: clean slate"
 
 # Clean up leftover state from previous test runs
 e2e_run -q "Remove old files" \
-    "rm -rf $(pool_cluster_name sno) $(pool_cluster_name compact) $(pool_cluster_name standard) ~/.aba.previous.backup ~/.ssh/quay_installer*"
+    "rm -rf $(pool_cluster_name sno) $(pool_cluster_name compact) $(pool_cluster_name standard) ~/.aba/.previous.backup ~/.aba.previous.backup ~/.ssh/quay_installer*"
 
 e2e_install_aba
 
 e2e_run "Remove oc-mirror caches" \
-    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror | xargs sudo rm -rf"
+    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror -prune -exec rm -rf {} +; sudo find /root /home -path '*/aba/*' -type d -name .oc-mirror -prune -exec rm -rf {} +"
 
 e2e_run "Verify / available space > ${E2E_MIN_DISK_GB}GB after reset" \
     "avail_gb=\$(df / --output=avail -BG | tail -1 | tr -d ' G'); echo \"[setup] / available: \${avail_gb}GB\"; [ \$avail_gb -gt ${E2E_MIN_DISK_GB} ]"
@@ -161,22 +164,41 @@ e2e_run -q "Clean up light bundle" "rm -fv ~/tmp/delete-me*tar"
 test_end 0
 
 # ============================================================================
-# 5. Bundle WITHOUT operator filters (zero operators -- smallest bundle)
+# 5. Bundle from a caller-owned ImageSet file (zero operators -- smallest bundle)
+#    Version and channel are already known. --imageset copies the file into
+#    place, so ABA does not generate one.
 # ============================================================================
-test_begin "Bundle without operator filters: create"
+test_begin "Bundle from a caller-owned ImageSet file: create"
 
 e2e_run -q "Clean previous bundles" "rm -fv ~/tmp/delete-me*tar"
 
-# No --op-sets, no --ops: zero operators are downloaded (only OCP release images)
-e2e_run -r 3 2 "Create bundle without operators (channel=$TEST_CHANNEL version=$ocp_version)" \
-    "aba -f bundle --pull-secret '~/.pull-secret.json' --op-sets --ops -o ~/tmp/delete-me -y"
+_byo_major=$(printf '%s\n' "$ocp_version" | cut -d. -f1-2)
+mkdir -p "$HOME/tmp"
+cat > "$HOME/tmp/byo-imageset.yaml" <<EOF
+# e2e-byo-imageset
+kind: ImageSetConfiguration
+apiVersion: mirror.openshift.io/v2alpha1
+mirror:
+  platform:
+    channels:
+    - name: ${ocp_channel}-${_byo_major}
+      minVersion: ${ocp_version}
+      maxVersion: ${ocp_version}
+      type: ocp
+    graph: true
+EOF
+
+e2e_run -r 3 2 "Create bundle from caller-owned ImageSet file (channel=$ocp_channel version=$ocp_version)" \
+    "aba -c $ocp_channel -v $ocp_version --imageset $HOME/tmp/byo-imageset.yaml -f bundle --pull-secret '~/.pull-secret.json' --op-sets --ops -o ~/tmp/delete-me -y"
+e2e_run "Caller-owned ImageSet file was kept" \
+    "grep -q 'e2e-byo-imageset' mirror/data/imageset-config.yaml && [ mirror/data/imageset-config.yaml -nt mirror/data/.created ]"
 
 test_end 0
 
 # ============================================================================
-# 6. Bundle without operator filters: verify contents
+# 6. Bundle from a caller-owned ImageSet file: verify contents
 # ============================================================================
-test_begin "Bundle without operator filters: verify contents"
+test_begin "Bundle from a caller-owned ImageSet file: verify contents"
 
 e2e_run "Show tar file size" "ls -l ~/tmp/delete-me*tar"
 e2e_run "Show tar file size (human)" "ls -lh ~/tmp/delete-me*tar"
@@ -275,6 +297,27 @@ e2e_run "Verify mirror-registry re-extracted" \
 test_end 0
 
 # ============================================================================
+# 8b. Documented disconnected install: a real ~/aba is removed. A symlink
+#     (root's aba on the larger disk) is kept and its contents are removed.
+#     Then the bundle is extracted and ./install runs. A stale file planted
+#     beforehand must be gone.
+# ============================================================================
+test_begin "Fresh unpack: clear ~/aba, extract, install"
+
+e2e_run_remote "Plant a stale file in an existing ~/aba" \
+    "mkdir -p ~/aba && echo stale > ~/aba/.e2e-stale-unpack"
+e2e_run "Clear ~/aba on disN and extract the bundle" \
+    "cat ~/tmp/delete-me*tar | ssh ${INTERNAL_BASTION} 'if [ -L ~/aba ]; then rm -rf ~/aba/* ~/aba/.??*; else rm -rf ~/aba; fi && tar xf - -C ~'"
+e2e_run_remote "Stale file is gone and the archive tree is present" \
+    "test ! -e ~/aba/.e2e-stale-unpack && test -f ~/aba/aba.conf && test -f ~/aba/install"
+e2e_run_remote "Install the extracted tree" \
+    "cd ~/aba && ./install"
+e2e_run_remote "Bundle marker is present after install" \
+    "test -f ~/aba/.bundle"
+
+test_end 0
+
+# ============================================================================
 # 9. Load the no-operator bundle to the internal bastion
 #    This creates ~/aba on dis and installs the mirror registry there,
 #    which is required by the BM two-step install test below.
@@ -282,7 +325,7 @@ test_end 0
 test_begin "Load bundle to internal bastion"
 
 e2e_run "Stream bundle to internal bastion" \
-    "cat ~/tmp/delete-me*tar | ssh ${INTERNAL_BASTION} 'rm -rf ~/aba/* ~/aba/.??* && tar xf - -C ~'"
+    "cat ~/tmp/delete-me*tar | ssh ${INTERNAL_BASTION} 'if [ -L ~/aba ]; then rm -rf ~/aba/* ~/aba/.??*; else rm -rf ~/aba; fi && tar xf - -C ~'"
 e2e_run -q "Clean up local bundle tarball" "rm -fv ~/tmp/delete-me*tar"
 e2e_run_remote "Verify ~/aba exists on internal bastion" "ls ~/aba/aba.conf"
 e2e_run_remote "Install aba on internal bastion" "cd ~/aba && ./install"
@@ -305,7 +348,7 @@ e2e_run_remote "Verify extra CLI artifacts available on disco (>=5 of 7)" \
      [ \$count -ge 5 ] || { echo 'FAIL: fewer than 5 extras on disco'; exit 1; }"
 e2e_run_remote "Ensure available extra CLIs installed on disco" \
     "cd ~/aba && avail=\$(make -sC cli out-install-extra-available); \
-     scripts/cli-install-all.sh --wait \$avail"
+     ABA_ROOT=\$HOME/aba scripts/cli-install-all.sh --wait \$avail"
 e2e_run_remote "Verify available extra CLIs installed to ~/bin on disco" \
     "cd ~/aba && avail=\$(make -sC cli out-install-extra-available); \
      for t in \$avail; do \
@@ -455,8 +498,12 @@ e2e_run_remote "Pre-built: install-config.yaml present" \
 e2e_run_remote "Pre-built: agent-config.yaml present" \
     "test -f ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/agent-config.yaml"
 
-e2e_run_remote "Pre-built: vmware.conf is regular file (not symlink)" \
-    "test -f ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/vmware.conf && test ! -L ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/vmware.conf"
+# The cluster dir no longer carries vmware.conf. aba_hv_conf reads the
+# repo file, and a primed extract must keep that file as a regular file.
+e2e_run_remote "Pre-built: repo vmware.conf is a regular file" \
+    "test -f ~/$PRIMED_EXTRACT_DIR/aba/vmware.conf && test ! -L ~/$PRIMED_EXTRACT_DIR/aba/vmware.conf"
+e2e_run_remote "Pre-built: cluster dir has no vmware.conf" \
+    "test ! -e ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/vmware.conf"
 
 e2e_run_remote "Pre-built: mirror.conf is regular file (not symlink)" \
     "test -f ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/mirror.conf && test ! -L ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/mirror.conf"
@@ -492,8 +539,11 @@ e2e_run_remote "Conf-only: Make WOULD generate install-config" \
 e2e_run_remote "Pre-built: Makefile symlink resolves" \
     "test -e ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/Makefile"
 
-e2e_run_remote "Pre-built: scripts symlink resolves" \
-    "test -d ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/scripts"
+# scripts/ lives in the checkout. A cluster dir no longer has a scripts link.
+e2e_run_remote "Pre-built: repo scripts directory is present" \
+    "test -d ~/$PRIMED_EXTRACT_DIR/aba/scripts && test ! -L ~/$PRIMED_EXTRACT_DIR/aba/scripts"
+e2e_run_remote "Pre-built: cluster dir has no scripts link" \
+    "test ! -e ~/$PRIMED_EXTRACT_DIR/aba/$PRIMED_SNO/scripts"
 
 test_end 0
 
@@ -552,8 +602,9 @@ test_end 0
 # ============================================================================
 # 14. Primed bundle: verify source repo restored on conN
 #
-#     After backup.sh runs, the EXIT trap must restore original symlinks
-#     and remove .primed markers from the source repo.
+#     After backup.sh runs, the EXIT trap must restore the mirror.conf
+#     symlink and remove .primed markers. vmware.conf stays the repo file;
+#     the cluster dir does not get a copy.
 # ============================================================================
 test_begin "Primed bundle: verify source repo restored"
 
@@ -563,8 +614,10 @@ e2e_run "Source repo: no .primed marker in pre-built dir" \
 e2e_run "Source repo: no .primed marker in conf-only dir" \
     "test ! -f $PRIMED_COMPACT/.primed"
 
-e2e_run "Source repo: vmware.conf is still a symlink" \
-    "test -L $PRIMED_SNO/vmware.conf"
+e2e_run "Source repo: cluster dir has no vmware.conf" \
+    "test ! -e $PRIMED_SNO/vmware.conf"
+e2e_run "Source repo: vmware.conf is a regular file" \
+    "test -f vmware.conf && test ! -L vmware.conf"
 
 e2e_run "Source repo: mirror.conf is still a symlink" \
     "test -L $PRIMED_SNO/mirror.conf"

@@ -69,9 +69,9 @@ test_begin "Setup: install aba and configure"
 e2e_install_aba
 
 e2e_run "Remove oc-mirror caches (conN)" \
-    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror | xargs sudo rm -rf"
+    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror -prune -exec rm -rf {} +; sudo find /root /home -path '*/aba/*' -type d -name .oc-mirror -prune -exec rm -rf {} +"
 e2e_run_remote -q "Remove oc-mirror caches (disN)" \
-    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror | xargs sudo rm -rf"
+    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror -prune -exec rm -rf {} +; sudo find /root /home -path '*/aba/*' -type d -name .oc-mirror -prune -exec rm -rf {} +"
 
 suite_configure_aba
 suite_verify_aba_conf
@@ -198,7 +198,7 @@ e2e_run "Stage pool registry creds for transfer" \
 
 # Now do the real tar-pipe transfer
 e2e_run -r 3 2 "Pipe tar to internal bastion" \
-    "aba -d mirror tar --out - | ssh ${INTERNAL_BASTION} 'tar xvf - -C ~'"
+    "aba -d mirror tar --out - | ssh ${INTERNAL_BASTION} 'if [ -L ~/aba ]; then rm -rf ~/aba/* ~/aba/.??*; else rm -rf ~/aba; fi && tar xvf - -C ~'"
 e2e_run -q "Remove saved archives after transfer" "rm -f mirror/data/mirror_*.tar"
 
 e2e_run_remote "Remove dialog RPM to force dnf install path" \
@@ -273,7 +273,7 @@ e2e_run_remote -q "Restore data dir" \
 
 # Negative path: data/ exists but no mirror_*.tar (and no transfer tars)
 e2e_run_remote -q "Move mirror_*.tar and transfer tars aside" \
-	"cd ~/aba && mkdir -p mirror/data/.tmp-bak && mv mirror/data/mirror_*.tar mirror/data/.tmp-bak/ || true && mv mirror/data/aba-transfer*.tar mirror/data/.tmp-bak/ 2>/dev/null || true"
+	"cd ~/aba && mkdir -p mirror/data/.tmp-bak && mv mirror/data/mirror_*.tar mirror/data/.tmp-bak/ || true && mv mirror/data/aba-transfer*.tar mirror/data/.tmp-bak/ 2>/dev/null || true && rm -f mirror/data/.images-loaded"
 e2e_run_must_fail_remote "Load without mirror_*.tar should fail" \
 	"cd ~/aba && aba -d mirror load"
 e2e_run_remote -q "Restore mirror_*.tar and transfer tars" \

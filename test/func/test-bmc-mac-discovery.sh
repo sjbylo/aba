@@ -50,6 +50,7 @@ source "${REPO_ROOT}/test/func/lib/bmc-redfish-stub.sh"
 # Source runtime helpers (aba_success / aba_warn / aba_abort / aba_debug,
 # normalize-bmc-conf, bmc_redact_env). MUST come before bmc-redfish / adapters.
 # ---------------------------------------------------------------------------
+export ABA_ROOT="$REPO_ROOT"
 source "${REPO_ROOT}/scripts/include_all.sh"
 
 # ---------------------------------------------------------------------------

@@ -5,6 +5,7 @@
 set -e
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 
 GREEN='\033[0;32m'
 RED='\033[0;31m'
@@ -31,7 +32,7 @@ for func in preflight_check_dns preflight_check_ntp preflight_check_ip_conflicts
 done
 
 # 4. Sources include_all.sh
-grep -q 'source scripts/include_all.sh' "$SCRIPT" && test_pass "Sources scripts/include_all.sh" || test_fail "Does not source scripts/include_all.sh"
+grep -q 'include_all.sh' "$SCRIPT" && test_pass "Sources include_all.sh" || test_fail "Does not source include_all.sh"
 
 # 5. Uses tabs for indentation (not spaces)
 # Match lines that start with one or more spaces but are NOT pure comment lines.
@@ -44,11 +45,11 @@ else
 	test_pass "Uses tabs for indentation"
 fi
 
-# 6. No $ABA_ROOT usage
-if grep -q '^\s*[^#]*\$ABA_ROOT' "$SCRIPT" 2>/dev/null; then
-	test_fail "Contains \$ABA_ROOT usage (should use relative paths)"
+# 6. Repo scripts come from ABA_ROOT, not the current directory.
+if grep -q 'source scripts/' "$SCRIPT"; then
+	test_fail "Still sources scripts/ from the current directory"
 else
-	test_pass "No \$ABA_ROOT usage (relative paths only)"
+	test_pass "Repo scripts are not loaded from the current directory"
 fi
 
 # 7. Does not use $(<file 2>/dev/null) pattern (bash 5.1.8+ bug)

@@ -25,7 +25,9 @@ echo "  Host: $_TUI_HOST"
 echo "  Cluster: $_CLUSTER (starting=$_lab_starting_ip)"
 echo ""
 
-_saved_platform=$($_TUI_SSH "grep '^platform=' ~/aba/aba.conf 2>/dev/null | head -1 | cut -d= -f2")
+# The platform line carries an inline comment. aba --platform accepts only
+# vmw, kvm, or bm, so the comment has to be stripped before the restore.
+_saved_platform=$($_TUI_SSH "grep '^platform=' ~/aba/aba.conf 2>/dev/null | head -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | tr -d '[:space:]'")
 _saved_platform="${_saved_platform:-vmw}"
 
 _restore_platform() {
@@ -51,18 +53,15 @@ _bm_exit_cleanup() {
 	_restore_platform
 	# Do not leave ISO/dir leftovers consuming lab IPs for later suites.
 	# Leave the TUI process up. The next test reuses it from the main menu.
-	tui_delete_cluster "$_CLUSTER" 2>/dev/null || true
-	tui_delete_cluster compact 2>/dev/null || true
-	tui_delete_cluster standard 2>/dev/null || true
+	# sno stays: day2/upgrade/lifecycle still need it.
+	tui_reset_named "$_CLUSTER" compact standard
 	tui_leave_on_menu 2>/dev/null || true
 }
 trap '_bm_exit_cleanup' EXIT
 
-# Delete while aba.conf is still the saved platform, so vmw/kvm VMs are
-# destroyed. Bare metal has none. The directory and cluster.conf stay.
-tui_delete_cluster "$_CLUSTER"
-tui_delete_cluster compact || true
-tui_delete_cluster standard || true
+# Known start. aba.conf is still the saved platform, so aba delete can
+# destroy vmw/kvm VMs. Bare metal has none. sno is not in this list.
+tui_reset_named "$_CLUSTER" compact standard
 echo "  Pre-cleanup: ensuring starting IP $_lab_starting_ip is free..."
 if ! tui_ensure_ip_free "$_lab_starting_ip"; then
 	echo "  ERROR: IP $_lab_starting_ip still in use"
@@ -726,7 +725,7 @@ else
 	echo "  ✗ FAIL: delete did not keep cluster.conf and drop agent-config.yaml"
 	_TUI_FAIL=$(( _TUI_FAIL + 1 ))
 fi
-_now=$($_TUI_SSH "grep '^platform=' ~/aba/aba.conf | head -1 | cut -d= -f2")
+_now=$($_TUI_SSH "grep '^platform=' ~/aba/aba.conf | head -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | tr -d '[:space:]'")
 if [ "$_now" = "$_saved_platform" ]; then
 	tui_pass "platform restored to $_saved_platform"
 else

@@ -35,12 +35,9 @@
 #   reg-save.sh, make-bundle.sh, tui/v2/abatui2.sh, cli-install-all.sh
 # ──────────────────────────────────────────────────────────────────────
 
-# Ensure we're in aba root (script is in scripts/ subdirectory)
-# Use pwd -P to resolve symlinks (important when called via cluster-dir/scripts/ symlink)
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
-cd "$SCRIPT_DIR/.." || exit 1
-
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
+cd "$ABA_ROOT" || exit 1
 
 aba_debug "Starting: $0 $* in $PWD"
 

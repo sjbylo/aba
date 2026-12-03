@@ -84,10 +84,10 @@ e2e_run "Configure with --version before --channel" \
     "aba --noask --version $OCP_VERSION --channel $TEST_CHANNEL"
 
 e2e_run "Wait for catalog downloads started by --version" \
-    "scripts/download-and-wait-catalogs.sh"
+    "ABA_ROOT=\$HOME/aba scripts/download-and-wait-catalogs.sh"
 
 e2e_run "Catalog jobs succeeded on the first run" \
-    'source scripts/include_all.sh && source <(normalize-aba-conf) && minor=$(_ver_minor "$ocp_version") && [ -n "$minor" ] || exit 1; for catalog in $(dist_catalogs); do d="$HOME/.aba/runner/catalog:${minor}:${catalog}"; rc=$(cat "$d/exit" 2>/dev/null) || rc=MISSING; echo "catalog:$minor:$catalog exit=$rc"; [ "$rc" = 0 ] || { echo "task failed"; cat "$d/history" 2>/dev/null; exit 1; }; if grep -q "ocp_channel incorrectly" "$d/history" "$d"/log.err "$d"/log.err.* 2>/dev/null; then echo "catalog job read aba.conf before ocp_channel was written"; exit 1; fi; if grep -q "COMPLETE rc=1" "$d/history"; then echo "catalog job failed once, then a later run hid it"; cat "$d/history"; exit 1; fi; done; grep -q "^ocp_channel='"$TEST_CHANNEL"'" aba.conf'
+    'ABA_ROOT=$HOME/aba source scripts/include_all.sh && source <(normalize-aba-conf) && minor=$(_ver_minor "$ocp_version") && [ -n "$minor" ] || exit 1; for catalog in $(dist_catalogs); do d="$HOME/.aba/runner/catalog:${minor}:${catalog}"; rc=$(cat "$d/exit" 2>/dev/null) || rc=MISSING; echo "catalog:$minor:$catalog exit=$rc"; [ "$rc" = 0 ] || { echo "task failed"; cat "$d/history" 2>/dev/null; exit 1; }; if grep -q "ocp_channel incorrectly" "$d/history" "$d"/log.err "$d"/log.err.* 2>/dev/null; then echo "catalog job read aba.conf before ocp_channel was written"; exit 1; fi; if grep -q "COMPLETE rc=1" "$d/history"; then echo "catalog job failed once, then a later run hid it"; cat "$d/history"; exit 1; fi; done; grep -q "^ocp_channel='"$TEST_CHANNEL"'" aba.conf'
 
 test_end 0
 
@@ -99,7 +99,7 @@ test_begin "Reset + catalog download"
 e2e_run "Reset aba" "aba reset -f"
 
 e2e_run "Remove oc-mirror caches" \
-    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror | xargs sudo rm -rf"
+    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror -prune -exec rm -rf {} +; sudo find /root /home -path '*/aba/*' -type d -name .oc-mirror -prune -exec rm -rf {} +"
 
 e2e_run "Verify / available space > ${E2E_MIN_DISK_GB}GB after reset" \
     "avail_gb=\$(df / --output=avail -BG | tail -1 | tr -d ' G'); echo \"[setup] / available: \${avail_gb}GB\"; [ \$avail_gb -gt ${E2E_MIN_DISK_GB} ]"
@@ -308,7 +308,7 @@ e2e_run "List from mirror dir shows both sources" \
 
 # --- _merge_images_conf: JSON output ---
 e2e_run "Merge produces valid JSON with all images" \
-    "source scripts/include_all.sh && cd mirror && json=\$(_merge_images_conf .) && echo \"\$json\" | python3 -m json.tool > /dev/null && [ \$(echo \"\$json\" | python3 -c 'import sys,json; print(len(json.load(sys.stdin)))') -eq 3 ]"
+    "ABA_ROOT=\$HOME/aba source scripts/include_all.sh && cd mirror && json=\$(_merge_images_conf .) && echo \"\$json\" | python3 -m json.tool > /dev/null && [ \$(echo \"\$json\" | python3 -c 'import sys,json; print(len(json.load(sys.stdin)))') -eq 3 ]"
 
 # --- ISC generation includes additionalImages ---
 e2e_run "ISC contains additionalImages from images.conf" \

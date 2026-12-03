@@ -6,6 +6,7 @@
 set -eo pipefail
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 source scripts/cluster-write-usb.sh
 
 fail=0

@@ -3,6 +3,7 @@
 # Regression for: Clean-while-installed orphaning VMs (BACKLOG #B85 context).
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 
 pass=0
 fail=0
@@ -27,7 +28,7 @@ touch "$_tmp/cluster/cluster.conf" "$_tmp/cluster/install-config.yaml" \
 	"$_tmp/cluster/agent-config.yaml" "$_tmp/cluster/.install-complete"
 
 # --- Refused while installed ---
-if ( cd "$_tmp/cluster" && bash scripts/cluster-clean.sh ) >/tmp/aba-clean-gate.out 2>&1; then
+if ( cd "$_tmp/cluster" && ABA_ROOT="$_tmp" bash scripts/cluster-clean.sh ) >/tmp/aba-clean-gate.out 2>&1; then
 	_fail "clean should fail while .install-complete exists"
 else
 	_pass "clean fails while installed"
@@ -71,7 +72,7 @@ fi
 
 # --- clean without install marker succeeds ---
 touch "$_tmp/cluster/install-config.yaml" "$_tmp/cluster/agent-config.yaml"
-if ( cd "$_tmp/cluster" && bash scripts/cluster-clean.sh ) >/dev/null 2>&1; then
+if ( cd "$_tmp/cluster" && ABA_ROOT="$_tmp" bash scripts/cluster-clean.sh ) >/dev/null 2>&1; then
 	_pass "clean succeeds when not installed"
 else
 	_fail "clean should succeed when .install-complete absent"

@@ -8,7 +8,8 @@
 # IDEMPOTENT: Yes -- only fills empty fields, never overwrites user-set values
 # ENV:       ASK_OVERRIDE (suppresses abort), name/type/starting_ip (for new clusters)
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -28,11 +29,11 @@ fi
 _filled=0
 _detected=""
 if [ ! "$domain" ]; then
-	v=$(get_domain) && [ "$v" ] && replace-value-conf --lower -q -n domain -v "$v" -f aba.conf && domain="$v"
+	v=$(get_domain) && [ "$v" ] && replace-value-conf --lower -q -n domain -v "$v" -f "$ABA_ROOT/aba.conf" && domain="$v"
 	[ "$domain" ] && { _detected+="  domain=$domain"$'\n'; _filled=$((_filled+1)); }
 fi
 if [ ! "$machine_network" ]; then
-	v=$(get_machine_network) && [ "$v" ] && replace-value-conf -q -n machine_network -v "$v" -f aba.conf && machine_network="$v"
+	v=$(get_machine_network) && [ "$v" ] && replace-value-conf -q -n machine_network -v "$v" -f "$ABA_ROOT/aba.conf" && machine_network="$v"
 	[ "$machine_network" ] && { _detected+="  machine_network=$machine_network"$'\n'; _filled=$((_filled+1)); }
 fi
 # Split CIDR into machine_network (IP) + prefix_length for the cluster.conf template
@@ -41,15 +42,15 @@ if [[ "$machine_network" == */* ]]; then
 	machine_network="${machine_network%/*}"           # IP part (10.0.0.0/24 → 10.0.0.0)
 fi
 if [ ! "$dns_servers" ]; then
-	v=$(get_dns_servers) && [ "$v" ] && replace-value-conf -q -n dns_servers -v "$v" -f aba.conf && dns_servers="$v"
+	v=$(get_dns_servers) && [ "$v" ] && replace-value-conf -q -n dns_servers -v "$v" -f "$ABA_ROOT/aba.conf" && dns_servers="$v"
 	[ "$dns_servers" ] && { _detected+="  dns_servers=$dns_servers"$'\n'; _filled=$((_filled+1)); }
 fi
 if [ ! "$next_hop_address" ]; then
-	v=$(get_next_hop) && [ "$v" ] && replace-value-conf -q -n next_hop_address -v "$v" -f aba.conf && next_hop_address="$v"
+	v=$(get_next_hop) && [ "$v" ] && replace-value-conf -q -n next_hop_address -v "$v" -f "$ABA_ROOT/aba.conf" && next_hop_address="$v"
 	[ "$next_hop_address" ] && { _detected+="  next_hop_address=$next_hop_address"$'\n'; _filled=$((_filled+1)); }
 fi
 if [ ! "$ntp_servers" ]; then
-	v=$(get_ntp_servers) && [ "$v" ] && replace-value-conf -q -n ntp_servers -v "$v" -f aba.conf && ntp_servers="$v"
+	v=$(get_ntp_servers) && [ "$v" ] && replace-value-conf -q -n ntp_servers -v "$v" -f "$ABA_ROOT/aba.conf" && ntp_servers="$v"
 	[ "$ntp_servers" ] && { _detected+="  ntp_servers=$ntp_servers"$'\n'; _filled=$((_filled+1)); }
 fi
 if [ $_filled -gt 0 ]; then
@@ -91,7 +92,7 @@ fi
 # --- New cluster: everything below is for creating a fresh cluster.conf ---
 
 # jinja2 module is needed for template rendering
-scripts/install-rpms.sh internal
+"$ABA_ROOT/scripts/install-rpms.sh" internal
 
 # If auto-detection failed for any mandatory values, tell the user which ones
 _missing=0
@@ -165,7 +166,7 @@ elif [ "$type" = "compact" ]; then
 fi
 
 # This takes quite a few exported vars as input
-if ! scripts/j2 templates/cluster.conf.j2 > cluster.conf; then
+if ! "$ABA_ROOT/scripts/j2" "$ABA_ROOT/templates/cluster.conf.j2" > cluster.conf; then
 	rm -f cluster.conf
 	echo_red "Error: failed to render cluster.conf (is python3 installed?)."
 	exit 1

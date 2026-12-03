@@ -5,6 +5,7 @@
 # Usage: bash test/func/tui-pw-roundtrip.sh
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 source scripts/include_all.sh dummy_arg 2>/dev/null
 
 GREEN='\033[0;32m'

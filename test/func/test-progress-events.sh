@@ -7,6 +7,7 @@
 #   3. aba_progress function works with/without FIFO
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 
 source scripts/include_all.sh skip
 
@@ -211,10 +212,11 @@ test_plan_count cluster-shutdown 4
 test_plan_count cluster-startup  6
 test_plan_count cluster-upgrade  3
 test_plan_count cluster-install  6
+test_plan_count upgrade          6
 echo ""
 
 echo "--- PLAN format ---"
-for wf in install sync save load uninstall bundle day2 day2-ntp day2-osus day2-virt cluster-shutdown cluster-startup cluster-upgrade cluster-install; do
+for wf in install sync save load uninstall upgrade bundle day2 day2-ntp day2-osus day2-virt cluster-shutdown cluster-startup cluster-upgrade cluster-install; do
 	test_plan_format "$wf"
 done
 echo ""
@@ -233,6 +235,9 @@ test_plan_id_coverage save 6 \
 
 test_plan_id_coverage load 5 \
 	scripts/install-rpms.sh scripts/reg-load.sh
+
+test_plan_id_coverage upgrade 6 \
+	scripts/reg-upgrade-quay.sh scripts/reg-upgrade-quay-remote.sh
 
 test_plan_id_coverage uninstall 2 \
 	scripts/reg-uninstall.sh scripts/reg-uninstall-docker.sh scripts/reg-uninstall-quay.sh \
@@ -384,8 +389,8 @@ else
 fi
 
 if grep -q 'image_source_is_mirror' scripts/cluster-upgrade.sh \
-	&& grep -q 'progress-plan.sh cluster-upgrade --with-day2' scripts/cluster-upgrade.sh \
-	&& grep -q 'progress-plan.sh cluster-upgrade$' scripts/cluster-upgrade.sh; then
+	&& grep -q 'progress-plan.sh" cluster-upgrade --with-day2' scripts/cluster-upgrade.sh \
+	&& grep -q 'progress-plan.sh" cluster-upgrade$' scripts/cluster-upgrade.sh; then
 	pass "upgrade asks day-2 only when day-2 will run"
 else
 	fail "upgrade plan selection is missing a branch"
@@ -398,7 +403,7 @@ echo "--- Orphan emitters (START without any PLAN) ---"
 
 # Collect all PLAN IDs across all workflows
 _all_plan_ids=""
-for wf in install sync save load uninstall stop start bundle day2 day2-ntp day2-osus day2-virt cluster-shutdown cluster-startup cluster-upgrade cluster-install; do
+for wf in install sync save load uninstall upgrade stop start bundle day2 day2-ntp day2-osus day2-virt cluster-shutdown cluster-startup cluster-upgrade cluster-install; do
 	_tmpf=$(capture_plans "$wf")
 	_all_plan_ids="$_all_plan_ids $(grep '^PLAN|' "$_tmpf" 2>/dev/null | cut -d'|' -f2)"
 	rm -f "$_tmpf"

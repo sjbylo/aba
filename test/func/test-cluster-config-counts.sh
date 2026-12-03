@@ -6,6 +6,7 @@ set -eo pipefail
 
 cd "$(dirname "$0")/../.."
 root=$(pwd)
+export ABA_ROOT="$root"
 unset ABA_TRACE_FILE
 
 fail=0

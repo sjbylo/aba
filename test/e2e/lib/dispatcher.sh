@@ -64,15 +64,33 @@ _POOL_COOLDOWN_SECONDS=300
 # These helpers check/kill as both the current user and the stored suite user
 # (/tmp/e2e-suite-user) in a single SSH call via sudo -u.
 
-_tmux_has_session() {
+# A remain-on-exit pane stays after the suite exits. That is a finished
+# suite, not a pool that is still working. _live is the only pane check;
+# the stored suite user runs that same function.
+_tmux_suite_running() {
 	local pool_num="$1"
 	_ssh_con "$pool_num" "
-		tmux has-session -t '$_TMUX_SESSION' 2>/dev/null && echo yes && exit 0
+		_live() {
+			tmux has-session -t '$_TMUX_SESSION' 2>/dev/null || return 1
+			_dead=\$(tmux list-panes -t '$_TMUX_SESSION' -F '#{pane_dead}' 2>/dev/null | head -1)
+			[ \"\$_dead\" = 1 ] && return 1
+			return 0
+		}
+		if _live; then echo yes; exit 0; fi
 		_su=\$(cat /tmp/e2e-suite-user 2>/dev/null) || true
 		[ -z \"\$_su\" ] && exit 1
 		[ \"\$_su\" = \"\$(whoami)\" ] && exit 1
-		sudo -u \"\$_su\" tmux has-session -t '$_TMUX_SESSION' 2>/dev/null && echo yes || exit 1
+		sudo -u \"\$_su\" bash -c 'eval \"\$1\"' _ \"\$(declare -f _live); _live\" && echo yes
 	"
+}
+
+# start grows this set and stop shrinks it. The -p from daemon launch does not.
+_dispatch_pool_list() {
+	local cur=""
+	if cur=$(_e2e_read_active_pools); then
+		[ -n "$cur" ] && printf '%s\n' "$cur" && return 0
+	fi
+	printf '%s\n' "$CLI_POOL_LIST"
 }
 
 _tmux_kill_session() {
@@ -442,11 +460,11 @@ _check_pool() {
 	local _grace=60
 
 	local sess_alive="" _ssh_rc=0
-	sess_alive=$(_tmux_has_session "$pool_num") || { _ssh_rc=$?; sess_alive=""; }
+	sess_alive=$(_tmux_suite_running "$pool_num") || { _ssh_rc=$?; sess_alive=""; }
 	if [ "$sess_alive" != "yes" ]; then
 		echo "  DIAG: pool $pool_num tmux check 1 failed (ssh_rc=$_ssh_rc, got='$sess_alive')" >&2
 		sleep 5
-		sess_alive=$(_tmux_has_session "$pool_num") || { _ssh_rc=$?; sess_alive=""; }
+		sess_alive=$(_tmux_suite_running "$pool_num") || { _ssh_rc=$?; sess_alive=""; }
 		if [ "$sess_alive" = "yes" ]; then
 			return
 		fi
@@ -514,9 +532,10 @@ _check_hung() {
 
 _find_free_pool() {
 	local _now=${SECONDS:-0}
-	for _p in $CLI_POOL_LIST; do
-		# Re-read every search. stop can shrink the set while this process is alive,
-		# and a relaunch still carries the original -p list.
+	local _pools
+	_pools=$(_dispatch_pool_list)
+	for _p in $_pools; do
+		# The active file is the set start and stop edit while this process lives.
 		_e2e_pool_in_service "$_p" || continue
 		if [ -z "${_busy_pools[$_p]:-}" ]; then
 			# Skip unreachable pools (state unknown -- could be running a suite)
@@ -648,7 +667,7 @@ _detect_running_and_completed() {
 		_export_pool_ssh_users "$_p"
 		local sess_exists="" _attempt
 		for _attempt in $(seq 1 $_max_ssh_retries); do
-			sess_exists=$(_tmux_has_session "$_p") || sess_exists=""
+			sess_exists=$(_tmux_suite_running "$_p") || sess_exists=""
 			[ -n "$sess_exists" ] && break
 			if _ssh_con "$_p" "echo reachable" | grep -q reachable; then
 				break
@@ -673,18 +692,19 @@ _detect_running_and_completed() {
 		fi
 	done
 
-	# Pass 1b: scan pools OUTSIDE CLI_POOL_LIST for running suites.
+	# Pass 1b: scan pools outside the live set for running suites.
 	# Prevents duplicate dispatch when multiple dispatchers coexist.
-	local _all_known_pools=""
+	local _all_known_pools="" _ours=""
 	_all_known_pools=$(_all_pool_numbers "$_RUN_DIR/pools.conf") || _all_known_pools=""
+	_ours=$(_dispatch_pool_list)
 	for _p in $_all_known_pools; do
 		local _is_cli_pool=""
-		for _cp in $CLI_POOL_LIST; do [ "$_cp" = "$_p" ] && _is_cli_pool=1 && break; done
+		for _cp in $_ours; do [ "$_cp" = "$_p" ] && _is_cli_pool=1 && break; done
 		[ -n "$_is_cli_pool" ] && continue
 		_export_pool_ssh_users "$_p"
 		local sess_exists="" _attempt
 		for _attempt in $(seq 1 $_max_ssh_retries); do
-			sess_exists=$(_tmux_has_session "$_p") || sess_exists=""
+			sess_exists=$(_tmux_suite_running "$_p") || sess_exists=""
 			[ -n "$sess_exists" ] && break
 			if _ssh_con "$_p" "echo reachable" | grep -q reachable; then
 				break
@@ -745,7 +765,7 @@ _recheck_unreachable_pools() {
 		_export_pool_ssh_users "$_p"
 		if _ssh_con "$_p" "echo reachable" | grep -q reachable; then
 			local sess_exists=""
-			sess_exists=$(_tmux_has_session "$_p") || sess_exists=""
+			sess_exists=$(_tmux_suite_running "$_p") || sess_exists=""
 			if [ "$sess_exists" = "yes" ]; then
 				local suite=""
 				suite=$(_ssh_con "$_p" "cat /tmp/e2e-last-suites") || suite=""
@@ -768,11 +788,11 @@ _refresh_external_running() {
 	local -A _new_ext=()
 	for _p in $_all_known_pools; do
 		local _is_cli_pool=""
-		for _cp in $CLI_POOL_LIST; do [ "$_cp" = "$_p" ] && _is_cli_pool=1 && break; done
+		for _cp in $(_dispatch_pool_list); do [ "$_cp" = "$_p" ] && _is_cli_pool=1 && break; done
 		[ -n "$_is_cli_pool" ] && continue
 		_export_pool_ssh_users "$_p"
 		local sess_exists=""
-		sess_exists=$(_tmux_has_session "$_p") || sess_exists=""
+		sess_exists=$(_tmux_suite_running "$_p") || sess_exists=""
 		if [ "$sess_exists" = "yes" ]; then
 			local suite=""
 			suite=$(_ssh_con "$_p" "cat /tmp/e2e-last-suites") || suite=""

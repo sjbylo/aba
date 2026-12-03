@@ -4,6 +4,7 @@
 # the image set subcommand manages curated image groups in images.conf.
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 source scripts/include_all.sh 2>/dev/null
 
 pass=0

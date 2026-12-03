@@ -1,14 +1,15 @@
 #!/bin/bash
 # Upload ISO image to the KVM host
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 ARCH=$(uname -m)
 [ "$ARCH" = "amd64" ] && ARCH=x86_64
 
 aba_debug "Starting: $0 $* in $PWD"
 
-if [ -s kvm.conf ]; then
+if aba_hv_conf_ready kvm.conf; then
 	ensure_virsh
 	source <(normalize-kvm-conf)
 else
@@ -17,8 +18,8 @@ else
 fi
 
 if [ ! "$CLUSTER_NAME" ]; then
-	scripts/cluster-config-check.sh || exit 1
-	eval "$(scripts/cluster-config.sh)" || exit 1
+	"$ABA_ROOT/scripts/cluster-config-check.sh" || exit 1
+	eval "$($ABA_ROOT/scripts/cluster-config.sh)" || exit 1
 fi
 
 iso_src="$ASSETS_DIR/agent.${ARCH}.iso"

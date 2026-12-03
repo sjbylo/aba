@@ -108,7 +108,7 @@ cp "$ABA_ROOT/scripts/transfer-primed.sh" "$REPO/scripts/"
 
 # --- Test 1: Creates tar ---
 echo "Test 1: Creates aba-transfer-configs.tar"
-(cd "$REPO" && bash scripts/transfer-primed.sh 2>/dev/null)
+(cd "$REPO" && ABA_ROOT="$REPO" bash scripts/transfer-primed.sh 2>/dev/null)
 assert_file_exists "Tar file created" "$REPO/mirror/data/aba-transfer-configs.tar"
 
 TAR="$REPO/mirror/data/aba-transfer-configs.tar"

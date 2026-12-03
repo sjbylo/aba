@@ -18,6 +18,7 @@
 # Non-destructive: restores original configs at the end.
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 source test/func/tui-test-lib.sh
 
 echo "=== TUI ISC Verification Test ==="
@@ -48,7 +49,7 @@ _read_isc() {
 # Helper: regenerate ISC and wait
 # Force ISC regeneration by touching .created to be newer than the ISC, then running make
 _regen_isc() {
-	$_TUI_SSH "cd ~/aba && source scripts/include_all.sh 2>/dev/null && \
+	$_TUI_SSH "cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh 2>/dev/null && \
 		run_once -r -i 'aba:isconf:generate' 2>/dev/null; \
 		touch mirror/data/.created 2>/dev/null; \
 		make -sC mirror isconf 2>/dev/null"
@@ -202,7 +203,7 @@ _excl_ops=$($_TUI_SSH "grep '^excl_operators=' ~/aba/aba.conf 2>/dev/null | cut 
 
 # Add an operator for testing, then check ISC
 echo "  Adding test operator 'web-terminal' for ISC verification"
-$_TUI_SSH "cd ~/aba && source scripts/include_all.sh 2>/dev/null && replace-value-conf -n ops -v web-terminal -f aba.conf 2>/dev/null"
+$_TUI_SSH "cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh 2>/dev/null && replace-value-conf -n ops -v web-terminal -f aba.conf 2>/dev/null"
 _regen_isc
 _isc_with_ops=$(_read_isc)
 
@@ -346,7 +347,7 @@ if [[ -z "$_upgrade_to" ]]; then
 		# x.(y+1).0 is often not on the Cincinnati graph (e.g. 4.22.0).
 		# Ask ABA for a reachable next/zstream target from the current version.
 		_ch="${_ocp_ch:-fast}"
-		_upgrade_to=$($_TUI_SSH "cd ~/aba && source scripts/include_all.sh >/dev/null && \
+		_upgrade_to=$($_TUI_SSH "cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh >/dev/null && \
 			source <(normalize-aba-conf) && \
 			fetch_upgrade_targets '${_cur}' '${_ch}' 2 2>/dev/null | \
 			awk -F'\t' '/^(next|zstream)/{print \$2; exit}'" || true)
@@ -444,7 +445,7 @@ echo ""
 echo "--- 11. ISC regeneration after operator change ---"
 
 # Add the 'logging' operator set directly via config (reliable, no TUI navigation)
-$_TUI_SSH "cd ~/aba && source scripts/include_all.sh 2>/dev/null && replace-value-conf -n op_sets -v logging -f aba.conf 2>/dev/null"
+$_TUI_SSH "cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh 2>/dev/null && replace-value-conf -n op_sets -v logging -f aba.conf 2>/dev/null"
 echo "  Set op_sets=logging in aba.conf"
 
 # Force ISC regeneration

@@ -335,17 +335,28 @@ if echo "$_scr" | grep -qi "VM Resources\|Interface\|Network\|Basics\|Cluster"; 
 	tui_pass "Back navigation returned to a wizard page" "$_scr"
 fi
 
-# Cancel out of the wizard entirely — need enough Escapes for all wizard pages
-# plus any confirmation dialogs
+# ESC on any wizard page returns to the main menu. Read the pane first and
+# stop when Actions is already there. Another Escape from that menu opens
+# Confirm Exit, and Escape on that dialog quits.
 for _i in 1 2 3 4 5 6 7 8; do
-	tui_keys Escape; sleep 0.5
-	# Dismiss any "Cancel wizard?" confirmation
+	if ! tui_session_alive; then
+		break
+	fi
 	_scr=$(tui_capture)
 	if echo "$_scr" | grep -qi "Actions"; then
 		break
 	fi
+	# Dismiss any "Cancel wizard?" confirmation
 	if echo "$_scr" | grep -qi "cancel\|discard\|sure\|abort"; then
-		tui_keys Enter; sleep 0.5
+		tui_keys Enter
+		sleep 0.5
+		continue
+	fi
+	tui_keys Escape
+	# The menu redraws after the wizard closes. Wait for it so the next
+	# pass does not send Escape into a blank pane.
+	if tui_wait_for "Actions" 5; then
+		break
 	fi
 done
 sleep 1

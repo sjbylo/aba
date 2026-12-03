@@ -13,6 +13,7 @@
 #   - verify-cluster-conf: starting_ip as a list of node IPs
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 REPO_ROOT="$PWD"
 
 GREEN='\033[0;32m'
@@ -42,7 +43,8 @@ _test_aba() {
 	echo "$conf_content" > "$d/aba.conf"
 
 	local actual
-	actual=$(cd "$d" && eval "$(normalize-aba-conf 2>/dev/null)" && eval "echo \$$var_name")
+	# aba.conf is the repo file. This temp directory is that repo.
+	actual=$(eval "$(ABA_ROOT="$d" normalize-aba-conf 2>/dev/null)" && eval "echo \$$var_name")
 
 	if [ "$actual" = "$expected" ]; then
 		test_pass "$test_name"
@@ -267,7 +269,7 @@ _test_aba_missing() {
 	# No aba.conf at all
 
 	local actual
-	actual=$(cd "$d" && eval "$(normalize-aba-conf 2>/dev/null)" && eval "echo \$$var_name")
+	actual=$(eval "$(ABA_ROOT="$d" normalize-aba-conf 2>/dev/null)" && eval "echo \$$var_name")
 
 	if [ "$actual" = "$expected" ]; then
 		test_pass "$test_name"

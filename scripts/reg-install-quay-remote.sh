@@ -2,7 +2,8 @@
 # Install Quay (mirror-registry) on a remote host via SSH.
 # Called by reg-install.sh dispatcher; not intended for direct invocation.
 
-source scripts/reg-common.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/reg-common.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -29,10 +30,11 @@ fi
 
 # mirror-registry's internal Ansible needs quay_installer to SSH back to
 # the same host.
-$_ssh "if [ ! -s ~/.ssh/quay_installer ]; then mkdir -p ~/.ssh && chmod 700 ~/.ssh && ssh-keygen -t ed25519 -f ~/.ssh/quay_installer -N '' >/dev/null && cat ~/.ssh/quay_installer.pub >> ~/.ssh/authorized_keys; fi"
+reg_quay_installer_key "$_ssh"
 
 aba_info "Copying mirror-registry tarball to remote host ..."
-$_scp mirror-registry-*.tar.gz "$_target:$remote_dir/"
+_quay_dir=$(aba_installer_dir quay)
+$_scp "$_quay_dir"/mirror-registry-*.tar.gz "$_target:$remote_dir/"
 
 aba_progress "DONE|reg_download"
 aba_progress "START|reg_install"

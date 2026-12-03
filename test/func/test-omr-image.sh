@@ -38,5 +38,36 @@ else
 	_fail "download-omr-image does not pull ${image}"
 fi
 
+if printf '%s\n' "$dry" | grep -q '/omr/omr-image.tgz'; then
+	_ok "download-omr-image saves into mirror/omr"
+else
+	_fail "download-omr-image does not save into mirror/omr"
+fi
+
+auth_line=$(printf '%s\n' "$dry" | grep -n 'create-containers-auth.sh' | head -1 | cut -d: -f1)
+pull_line=$(printf '%s\n' "$dry" | grep -n "podman pull ${image}" | head -1 | cut -d: -f1)
+if [ -n "$auth_line" ] && [ -n "$pull_line" ] && [ "$auth_line" -lt "$pull_line" ]; then
+	_ok "download-omr-image creates container auth before the pull"
+else
+	_fail "download-omr-image does not create container auth before the pull"
+fi
+
+inst_auth=$(grep -n 'create-containers-auth.sh' scripts/reg-install-omr.sh | head -1 | cut -d: -f1)
+inst_pull=$(grep -n 'podman pull "\$_OMR_IMAGE"' scripts/reg-install-omr.sh | head -1 | cut -d: -f1)
+if [ -n "$inst_auth" ] && [ -n "$inst_pull" ] && [ "$inst_auth" -lt "$inst_pull" ]; then
+	_ok "reg-install-omr.sh creates container auth before the pull"
+else
+	_fail "reg-install-omr.sh does not create container auth before the pull"
+fi
+
+# aba_installer_dir returns an absolute path. Prefixing ./ makes the shell
+# look for a relative file named ./ /that/path, which does not exist.
+if grep -q 'reg_omr_install_or_recover "\$_OMR_BIN"' scripts/reg-install-omr.sh \
+	&& ! grep -q 'reg_omr_install_or_recover "\./\$_OMR_BIN"' scripts/reg-install-omr.sh; then
+	_ok "local OMR install invokes the absolute binary"
+else
+	_fail "local OMR install still prefixes ./ onto the binary"
+fi
+
 echo "Results: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

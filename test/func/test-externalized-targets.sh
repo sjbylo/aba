@@ -158,8 +158,10 @@ _EXT_BASE=$(mktemp -d "$PWD/tmp.extXXXXXX")
 TMPDIR_TEST="$_EXT_BASE/cluster"
 mkdir -p "$TMPDIR_TEST"
 _ABA_CONF_BAK=
+_VMW_BAK=
 cleanup() {
 	[ -n "$_ABA_CONF_BAK" ] && [ -f "$_ABA_CONF_BAK" ] && mv -f "$_ABA_CONF_BAK" aba.conf
+	[ -n "$_VMW_BAK" ] && [ -e "$_VMW_BAK" ] && mv -f "$_VMW_BAK" vmware.conf
 	rm -rf "$_EXT_BASE"
 }
 trap cleanup EXIT
@@ -178,8 +180,20 @@ _ABA_CONF_BAK=$(mktemp "$PWD/tmp.abaconfXXXXXX")
 cp -a aba.conf "$_ABA_CONF_BAK"
 sed -i 's/^platform=.*/platform=vmw/' aba.conf
 
+# aba ls resolves vmware.conf from the repo. Hide it so the missing-file
+# check is the one under test. The cluster dir has no copy of its own.
+_VMW_BAK=
+if [ -e vmware.conf ] || [ -L vmware.conf ]; then
+	_VMW_BAK=$(mktemp "$PWD/tmp.vmwXXXXXX")
+	mv vmware.conf "$_VMW_BAK"
+fi
+
 out=$(aba --dir "$TMPDIR_TEST" ls 2>&1 || true)
 
+if [ -n "$_VMW_BAK" ]; then
+	mv -f "$_VMW_BAK" vmware.conf
+	_VMW_BAK=
+fi
 mv -f "$_ABA_CONF_BAK" aba.conf
 _ABA_CONF_BAK=
 

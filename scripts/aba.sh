@@ -20,10 +20,10 @@
 # =============================================================================
 
 # Semantic version (updated by build/release.sh at release time)
-ABA_VERSION=1.4.10
+ABA_VERSION=1.4.11
 
 # Build timestamp (updated by build/pre-commit-checks.sh)
-ABA_BUILD=20261126232758
+ABA_BUILD=20261203201834
 
 # Sanity check version and build timestamp at startup
 # FIXME: Can only use 'echo' here since can't locate the include_all.sh file yet
@@ -69,6 +69,8 @@ dir_already_set=false # Only process first --dir/-d
 _CLI_CLUSTER_NAME=""  # Extracted from --name/-n for flag handlers
 _CLI_DISTRIBUTION="" # Extracted from --distribution, applied after aba.conf is loaded
 _CLI_DISTRIBUTION_SET="" # 1 when the flag was present, even if its value was missing
+_CLI_IMAGESET="" # Extracted from --imageset, installed before -v starts any fetch
+_CLI_ORIG_PWD=$PWD
 i=1
 
 while [ $i -le $# ]; do
@@ -159,17 +161,46 @@ while [ $i -le $# ]; do
 			# Extract channel early so --version latest/previous resolves against
 			# the correct channel regardless of flag order (#1225).
 			# -v is parsed before -c, so this value must already be fast/stable/
-			# candidate. The letter the prompt accepts (f, s, c, e) is expanded
-			# here. The later -c handler expands it again for the file write.
+			# candidate. A letter that is not one of those is rejected here.
+			# The later -c handler would say the same thing, but only after
+			# -v had already looked up a version on the bad name.
+			# aba_abort is not loaded yet.
 			i=$((i + 1))
 			chan="${!i}"
+			if [ -z "${chan:-}" ] || [[ "$chan" == -* ]]; then
+				echo >&2
+				echo "[ABA] Error: missing argument after option $arg" >&2
+				exit 1
+			fi
 			case "$chan" in
 				stable|s) chan=stable ;;
 				fast|f) chan=fast ;;
 				eus|e) chan=eus ;;
 				candidate|c) chan=candidate ;;
+				*)
+					echo >&2
+					echo "[ABA] Error: wrong value [$chan] after option $arg" >&2
+					exit 1
+					;;
 			esac
 			new_args+=("$arg" "$chan")
+			;;
+
+		--imageset)
+			# Taken out of the main parse so the file is in place before -v
+			# starts a catalog or version fetch, whichever flag is first.
+			i=$((i + 1))
+			_CLI_IMAGESET="${!i}"
+			if [[ -z "${_CLI_IMAGESET:-}" || "$_CLI_IMAGESET" =~ ^- ]]; then
+				echo "Error: missing argument after option --imageset" >&2
+				exit 1
+			fi
+			# Paths are relative to the directory aba was started in.
+			# -d may change directory before the file is copied.
+			case "$_CLI_IMAGESET" in
+				/*) ;;
+				*) _CLI_IMAGESET="$_CLI_ORIG_PWD/$_CLI_IMAGESET" ;;
+			esac
 			;;
 
 		--distribution)
@@ -208,23 +239,32 @@ export ABA_ROOT
 interactive_mode=1
 
 
-# Check the repo location
-# Need to be sure location of the top of the repo in order to find the important files
-# FIXME: Place the files (scripts and templates etc) into a well known location, e.g. /opt/aba/...
-if [ -s Makefile ] && grep -q "Top level Makefile" Makefile; then
-	ABA_ROOT=$PWD
-	#ABA_ROOT='.'
-	###interactive_mode=1
-elif [ -s ../Makefile ] && grep -q "Top level Makefile" ../Makefile; then
-	ABA_ROOT=$(realpath "..")
-	interactive_mode=
-elif [ -s ../../Makefile ] && grep -q "Top level Makefile" ../../Makefile; then
-	ABA_ROOT=$(realpath "../..")
-	interactive_mode=
-elif [ -s ../../../Makefile ] && grep -q "Top level Makefile" ../../../Makefile; then
-	ABA_ROOT=$(realpath "../../..")
-	interactive_mode=
+# The repo root is the directory whose Makefile says "Top level Makefile".
+# Walk to /. A checkout can sit deeper than three directories.
+# ~/bin/aba is a copy of this file, so the walk stays here.
+aba_find_root() {
+	local _dir="${1:-}"
+	[ -n "$_dir" ] || return 1
+	_dir=$(readlink -f "$_dir" 2>/dev/null) || return 1
+	while [ -n "$_dir" ]; do
+		if [ -s "$_dir/Makefile" ] && grep -q "Top level Makefile" "$_dir/Makefile" 2>/dev/null; then
+			printf '%s\n' "$_dir"
+			return 0
+		fi
+		[ "$_dir" = "/" ] && return 1
+		_dir=$(dirname "$_dir")
+	done
+	return 1
+}
+
+_aba_dir=$(pwd -P)
+ABA_ROOT=$(aba_find_root "$_aba_dir") || ABA_ROOT=
+if [ -n "$ABA_ROOT" ]; then
+	# Interactive prompts only when already standing in the repo root.
+	[ "$_aba_dir" = "$ABA_ROOT" ] || interactive_mode=
+	unset _aba_dir
 else
+	unset _aba_dir
 	# Give an error to change to the top level dir. Text must be coded here.
 	_cmd=$(basename "$0")
 	(
@@ -484,12 +524,37 @@ _aba_set_build_file() {
 	BUILD_COMMAND="$BUILD_COMMAND ${_key}='${_path}'"
 }
 
+# ADR-007 locks reg_vendor and reg_port after install or register, the same
+# way -H locks reg_host. A registered registry is reg_vendor=existing, and
+# uninstall refuses that vendor, so the recovery command is unregister.
+# $1 flag, $2 field, $3 new value. Returns when there is no conflict.
+_aba_reject_locked_mirror_field() {
+	local _flag="$1" _field="$2" _new="$3"
+	local _file _old _how
+	_file="$HOME/.aba/mirror/$(basename "$WORK_DIR")/state.sh"
+	[ -s "$_file" ] || return 0
+	_old=$(grep "^${_field}=" "$_file" 2>/dev/null | head -1 | cut -d= -f2)
+	[ -n "$_old" ] && [ "$_old" != "$_new" ] || return 0
+	if grep -qx 'reg_vendor=existing' "$_file"; then
+		_how="run '$(aba_cmd unregister)' first."
+	else
+		_how="run '$(aba_cmd unregister)' (or 'uninstall') first."
+	fi
+	aba_abort \
+		"${_field} is locked to '${_old}' by installed state." \
+		"The ${_flag} flag cannot override an installed/registered registry." \
+		"To change it, ${_how}"
+}
+
 # Required mirror.conf value. $1 flag, $2 raw value, $3 key, $4 validator, $5 abort text.
 _aba_set_mirror_conf() {
 	local _flag="$1" _val="$2" _key="$3" _check="$4" _err="$5"
 	_require_mirror_dir "$_flag"
 	[[ "$_val" =~ ^- || -z "$_val" ]] && aba_abort "missing argument after option $_flag"
 	"$_check" "$_val" || aba_abort "$_err"
+	case "$_key" in
+		reg_vendor|reg_port) _aba_reject_locked_mirror_field "$_flag" "$_key" "$_val" ;;
+	esac
 	# force skips the editor prompt when mirror.conf is created.
 	make -sC $WORK_DIR mirror.conf force=yes
 	replace-value-conf -n "$_key" -v "$_val" -f $WORK_DIR/mirror.conf
@@ -657,6 +722,9 @@ do
 		if [ ! "$_ht" ]; then
 			cat $ABA_ROOT/others/help-aba.txt
 		elif [ "$_ht" = "mirror" -o "$_ht" = "save" -o "$_ht" = "load" -o "$_ht" = "sync" -o "$_ht" = "register" -o "$_ht" = "unregister" -o "$_ht" = "install" -o "$_ht" = "uninstall" -o "$_ht" = "verify" ]; then
+			cat $ABA_ROOT/others/help-mirror.txt
+		elif [ "$_ht" = "upgrade" ] && grep -qs '^# Mirror Makefile' "$WORK_DIR/Makefile"; then
+			# In a mirror dir, upgrade is the registry upgrade.
 			cat $ABA_ROOT/others/help-mirror.txt
 		elif [ "$_ht" = "cluster" -o "$_ht" = "upgrade" ]; then
 			cat $ABA_ROOT/others/help-cluster.txt
@@ -1559,6 +1627,11 @@ for i in imgs:
 done
 }
 
+# --imageset was stored before this parse so -v cannot start a fetch first.
+if [ -n "${_CLI_IMAGESET:-}" ]; then
+	aba_isc_install_user_file "$_CLI_IMAGESET"
+fi
+
 aba_parse_args "$@"
 
 
@@ -1595,16 +1668,14 @@ _ensure_vm_platform_ready() {
 	_resolve_cluster_platform
 	case "$platform" in
 		vmw)
-			# Remove dangling symlink so ln can recreate it
+			# A broken link is not an override. The repo file is the default.
 			[ -L vmware.conf ] && [ ! -e vmware.conf ] && rm -f vmware.conf
-			[ ! -s vmware.conf ] && [ -f ../vmware.conf ] && ln -s ../vmware.conf
-			[ -s vmware.conf ] || aba_abort "vmware.conf not found. Run 'aba vmw' first."
+			aba_hv_conf_ready vmware.conf || aba_abort "vmware.conf not found. Run 'aba vmw' first."
 			ensure_govc
 			;;
 		kvm)
 			[ -L kvm.conf ] && [ ! -e kvm.conf ] && rm -f kvm.conf
-			[ ! -s kvm.conf ] && [ -f ../kvm.conf ] && ln -s ../kvm.conf
-			[ -s kvm.conf ] || aba_abort "kvm.conf not found. Run 'aba kvm' first."
+			aba_hv_conf_ready kvm.conf || aba_abort "kvm.conf not found. Run 'aba kvm' first."
 			ensure_virsh
 			;;
 		bm)
@@ -1622,6 +1693,17 @@ _ensure_vm_platform_ready() {
 
 if [ "$cur_target" ]; then
 	aba_debug cur_target=$cur_target
+
+	# In a mirror dir, upgrade means the registry. Run it before the cluster
+	# guard and the cluster-only checks below. Cluster dirs are unchanged.
+	if [ "$cur_target" = "upgrade" ] && grep -qs '^# Mirror Makefile' "$WORK_DIR/Makefile"; then
+		if [ "${upgrade_to:-}${upgrade_dry_run:-}${upgrade_skip_day2:-}${upgrade_allow_not_recommended:-}${upgrade_shell:-}${upgrade_wait:-}${opt_force:-}" ]; then
+			aba_abort "--to, --dry-run, --skip-day2, --allow-not-recommended, --shell, --wait and --force apply to cluster upgrade only." \
+				"Upgrade the mirror registry with: $(aba_cmd upgrade)"
+		fi
+		aba_debug "Running: make -sC $WORK_DIR upgrade (mirror registry)"
+		exec make -sC "$WORK_DIR" upgrade
+	fi
 
 	# --validate: validate name and exit (no side effects)
 	if [ "$_cli_validate_only" ] && [ "$cur_target" = "cluster" ]; then
@@ -1917,12 +1999,6 @@ if [ "$cur_target" ]; then
 				kill -9 $_oi_pids 2>/dev/null || true
 			fi
 
-			# Ensure scripts/templates symlinks exist (may be corrupted or missing)
-			if [ ! -L scripts ] || [ ! -L templates ]; then
-				rm -rf scripts templates 2>/dev/null
-				ln -sfn ../scripts scripts 2>/dev/null || true
-				ln -sfn ../templates templates 2>/dev/null || true
-			fi
 			# init may fail on corrupted state — non-fatal for delete
 			make -s init 2>/dev/null || aba_warn "Cluster .init failed — proceeding with best-effort delete."
 
@@ -2035,7 +2111,7 @@ if [ "$cur_target" ]; then
 			exec_cmd="make -s init"
 			aba_debug "Running: $exec_cmd (upload)"
 			$exec_cmd
-			if scripts/${HV}-exists.sh 2>/dev/null; then
+			if "$ABA_ROOT/scripts/${HV}-exists.sh" 2>/dev/null; then
 				ask "VMs exist and must be powered off before uploading the ISO. Power off" || exit 1
 				$ABA_ROOT/scripts/${HV}-kill.sh || true
 			fi
@@ -2123,12 +2199,12 @@ if [ -f .bundle ]; then
 	# aba is running on the internal bastion, in 'bundle mode'.
 
 	# make & jq are needed below and in the next steps. Best to install all at once.
-	scripts/install-rpms.sh internal
+	"$ABA_ROOT/scripts/install-rpms.sh" internal
 
 	# Start extracting all CLI binaries and mirror-registry in parallel (tarballs already in bundle)
 	# These run in background and will be ready when user runs commands that need them
 	
-	scripts/cli-install-all.sh                                    # Start: CLI extractions. Wait: ensure_oc() etc in include_all.sh
+	"$ABA_ROOT/scripts/cli-install-all.sh"                                    # Start: CLI extractions. Wait: ensure_oc() etc in include_all.sh
 	run_once -i "$TASK_INST_QUAY_REG" -- "${CMD_INST_QUAY_REG[@]}"  # Start: Quay extract. Wait: ensure_quay_registry() in include_all.sh
 
 	echo_yellow "ABA install bundle detected for OpenShift v$ocp_version."
@@ -2269,7 +2345,7 @@ fi
 		esac
 	done
 
-	replace-value-conf -q -n ocp_channel -v $ocp_channel -f aba.conf
+	replace-value-conf -q -n ocp_channel -v $ocp_channel -f "$ABA_ROOT/aba.conf"
 	aba_info "'ocp_channel' set to '$ocp_channel' in aba.conf"
 
 #fi
@@ -2433,7 +2509,7 @@ fi
 
 	# Update the conf file
 	aba_debug "Updating aba.conf with validated version: $target_ver"
-	replace-value-conf -q -n ocp_version -v $target_ver -f aba.conf
+	replace-value-conf -q -n ocp_version -v $target_ver -f "$ABA_ROOT/aba.conf"
 	aba_info "'ocp_version' set to '$target_ver' in aba.conf"
 #fi
 
@@ -2442,7 +2518,7 @@ fi
 # Trigger download of all CLI binaries (oc-mirror needed for mirror save/sync/load)
 # Note: Non-interactive mode already started these at line ~205
 # Note: Another place this is checked is in "scripts/reg-save.sh"
-scripts/cli-download-all.sh
+"$ABA_ROOT/scripts/cli-download-all.sh"
 
 # Fetch the operator indexes (in the background to save time).
 # Use new helper function for parallel catalog downloads (runs in background)
@@ -2456,7 +2532,7 @@ download_all_catalogs "$ocp_ver_short"
 start_all_registry_downloads
 
 # make & jq are needed below and in the next steps 
-scripts/install-rpms.sh external 
+"$ABA_ROOT/scripts/install-rpms.sh" external
 
 # Just in case, check the target ocp version in aba.conf matches any existing versions defined in oc-mirror imageset config files. 
 # FIXME: Any better way to do this?! .. or just keep this check in 'aba -d mirror sync' and 'aba -d mirror save' (i.e. before we d/l the images
@@ -2489,7 +2565,7 @@ if [ ! "$editor" ]; then
 		fi
 	fi
 
-	replace-value-conf -n editor -v "$new_editor" -f aba.conf
+	replace-value-conf -n editor -v "$new_editor" -f "$ABA_ROOT/aba.conf"
 	export editor=$new_editor
 fi
 
@@ -2559,9 +2635,9 @@ if ask "Install OpenShift into a fully disconnected network environment"; then
 	echo
 	echo_white "Run: aba bundle --out /path/to/portable/media             # to save all images to local disk & then create the install bundle"
 	echo_white "                                                          # (size ~20-30GB for a base installation)."
-	echo_white "     aba bundle --out - | ssh user@remote -- tar xvf -    # Stream the archive to a remote host and unpack it there."
+	echo_white "     aba bundle --out - | ssh user@remote -- 'rm -rf aba && tar xvf -'  # Stream the archive. The destination must not already exist."
 	echo_white "     aba bundle --out - | split -b 10G - ocp_             # Stream the archive and split it into several, more manageable files."
-	echo_white "                                                          # Unpack the files on the internal bastion with: cat ocp_* | tar xvf - "
+	echo_white "                                                          # Unpack on the internal bastion with: rm -rf aba && cat ocp_* | tar xvf -"
 	echo_white "     aba bundle --help                                    # See for help."
 	echo
 

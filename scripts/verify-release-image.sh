@@ -1,7 +1,8 @@
 #!/bin/bash
 # Verify the correct/matching release image exists in the registry. Required access to the registry of course!
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -15,7 +16,7 @@ verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
 verify-mirror-conf || aba_abort "Invalid or incomplete mirror.conf. Check the errors above and fix mirror/mirror.conf."
 
 #aba_info "Ensuring CLI binaries are installed"
-scripts/cli-install-all.sh --wait oc openshift-install
+"$ABA_ROOT/scripts/cli-install-all.sh" --wait oc openshift-install
 
 if [ ! -x ~/bin/openshift-install ]; then
 	aba_abort "The ~/bin/openshift-install CLI is missing!  Please run aba first."

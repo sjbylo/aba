@@ -7,6 +7,7 @@
 # Re-run anytime; scenarios stay valid as new majors ship.
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 source scripts/include_all.sh 2>/dev/null
 trap - ERR
 

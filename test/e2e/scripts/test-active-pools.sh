@@ -86,6 +86,17 @@ _assert "busy in-service pools were not a reason to SSH retired ones" test ! -s 
 unset '_busy_pools[1]'
 unset '_busy_pools[2]'
 
+# start can add pools the daemon was not launched with.
+CLI_POOL_LIST="1"
+printf '1\n2\n3\n4\n' > "$E2E_ACTIVE_POOLS"
+_busy_pools[1]="upgrade"
+: > "$_ssh_log"
+free=$(_find_free_pool)
+_assert "a pool added by start is free" test "$free" = "2"
+_assert "the added pool is the one that was probed" test "$(cat "$_ssh_log")" = "con2"
+unset '_busy_pools[1]'
+CLI_POOL_LIST="1 2 3 4"
+
 # cmd_stop / cmd_start without touching the real daemon or vCenter.
 _powered=""
 _cleaned=""
@@ -157,6 +168,38 @@ _e2e_guest_shutdown dis3 steve@dis3.example.com > "$_tmp/halt-fail" 2> "$_tmp/ha
 _assert "stuck guest is halted first" grep -qx 'steve@dis3.example.com sudo halt -p' "$_halt_log"
 _assert "stuck guest is then powered off" grep -qx 'vm.power -off dis3' "$_govc_log"
 _assert "stuck guest says why power was cut" grep -q 'halt did not finish' "$_tmp/halt-fail-err"
+
+# --os writes the named pools and leaves the rest of the file alone.
+# shellcheck disable=SC1091
+source "$_E2E_DIR/lib/cli.sh"
+_pc="$_tmp/pools.conf"
+cat > "$_pc" <<'EOF'
+# pool1 stays commented
+#pool1  con1  dis1  aba-e2e-template-rhel9  INT_BASTION_RHEL_VER=rhel9  POOL_NUM=1
+
+pool1  con1  dis1  aba-e2e-template-rhel9   INT_BASTION_RHEL_VER=rhel9  POOL_NUM=1  VM_DATASTORE=Datastore4-1
+pool2  con2  dis2  aba-e2e-template-rhel9   INT_BASTION_RHEL_VER=rhel9  POOL_NUM=2  VM_DATASTORE=Datastore4-2
+pool3  con3  dis3  aba-e2e-template-rhel10  POOL_NUM=3
+EOF
+_before=$(cat "$_pc")
+_persist_pool_os "$_pc" rhel8 "1" > "$_tmp/persist-out"
+_assert "persist names the pool it changed" grep -q 'pools.conf: 1 set to rhel8' "$_tmp/persist-out"
+_assert "pool 1 template follows --os" grep -q 'pool1  con1  dis1  aba-e2e-template-rhel8   INT_BASTION_RHEL_VER=rhel8  POOL_NUM=1  VM_DATASTORE=Datastore4-1' "$_pc"
+_assert "pool 2 is left on rhel9" grep -q 'aba-e2e-template-rhel9   INT_BASTION_RHEL_VER=rhel9  POOL_NUM=2' "$_pc"
+_assert "a pool outside -p is not given an OS key" grep -qx 'pool3  con3  dis3  aba-e2e-template-rhel10  POOL_NUM=3' "$_pc"
+_assert "a commented pool line is not rewritten" grep -qx '#pool1  con1  dis1  aba-e2e-template-rhel9  INT_BASTION_RHEL_VER=rhel9  POOL_NUM=1' "$_pc"
+_persist_pool_os "$_pc" rhel10 "3" > "$_tmp/persist-missing"
+_assert "a pool with no OS key gains one" grep -qx 'pool3  con3  dis3  aba-e2e-template-rhel10  POOL_NUM=3 INT_BASTION_RHEL_VER=rhel10' "$_pc"
+_persist_pool_os "$_pc" rhel8 "1" > "$_tmp/persist-again"
+_assert "a second --os with the same value does not announce a write" test ! -s "$_tmp/persist-again"
+cp "$_pc" "$_tmp/pools-bad"
+if _persist_pool_os "$_pc" rhel7 "2" > "$_tmp/persist-bad" 2> "$_tmp/persist-bad-err"; then
+	_assert "a bad --os is rejected" test -n ""
+else
+	_assert "a bad --os is rejected" grep -q 'must be rhel8' "$_tmp/persist-bad-err"
+fi
+_assert "a rejected --os leaves the file" cmp -s "$_pc" "$_tmp/pools-bad"
+_assert "the original file was not identical to the result" test "$_before" != "$(cat "$_pc")"
 
 echo ""
 echo "PASS: $pass  FAIL: $fail"

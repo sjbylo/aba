@@ -9,13 +9,10 @@
 # include_all.sh calls dist_load once, after aba.sh has written the key.
 
 dist_load() {
-	local d="" here repo line
+	local d="" line
 
-	here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
-	repo="$(dirname "$here")"
-
-	if [ -f "$repo/aba.conf" ]; then
-		line="$(grep -E '^[[:space:]]*distribution=' "$repo/aba.conf" | tail -1 || true)"
+	if [ -f "$ABA_ROOT/aba.conf" ]; then
+		line="$(grep -E '^[[:space:]]*distribution=' "$ABA_ROOT/aba.conf" | tail -1 || true)"
 		d="${line#*=}"				# value after the first =
 		d="${d%%#*}"				# drop an inline comment
 		d="${d#"${d%%[![:space:]]*}"}"		# trim leading whitespace
@@ -27,7 +24,7 @@ dist_load() {
 	fi
 
 	case "$d" in
-		okd) source "$here/dist-okd.sh" ;;
-		*) source "$here/dist-ocp.sh" ;;
+		okd) source "$ABA_ROOT/scripts/dist-okd.sh" ;;
+		*) source "$ABA_ROOT/scripts/dist-ocp.sh" ;;
 	esac
 }

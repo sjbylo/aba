@@ -6,6 +6,7 @@
 set -eo pipefail
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 source scripts/include_all.sh
 
 fail=0
@@ -54,7 +55,7 @@ else
 	fail=1
 fi
 
-auth=$(grep -n 'create-containers-auth.sh --load' scripts/cluster-upgrade.sh | head -1 | cut -d: -f1)
+auth=$(grep -n 'create-containers-auth.sh" --load' scripts/cluster-upgrade.sh | head -1 | cut -d: -f1)
 kube=$(grep -n 'kubeconfig not found' scripts/cluster-upgrade.sh | head -1 | cut -d: -f1)
 if [ -n "$auth" ] && [ -n "$kube" ] && [ "$kube" -lt "$auth" ]; then
 	echo "PASS: upgrade checks kubeconfig before writing container auth"

@@ -245,7 +245,7 @@ A `platform=bm` install does not create, upload to, or power on hypervisors. On 
 
 The cluster stays `platform=bm`. Neither script changes Make stamps (`.iso-uploaded`, `.vms-ready`, and the rest), so the bare-metal install chain still treats the hypervisor steps as a no-op. `aba delete` does not remove these VMs. Use `bm-sim-delete.sh` for that.
 
-Needs `vmware.conf` in the cluster directory (`aba -d <cluster> vmw` writes it) and `govc` on `PATH` or in `~/bin`.
+Needs `vmware.conf`. A file in the cluster directory overrides the repo file. `aba vmw` writes the repo file. `govc` must be on `PATH` or in `~/bin`.
 
 ### Boot the agent ISO
 

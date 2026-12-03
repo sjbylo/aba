@@ -28,7 +28,8 @@
 # -----------------------------------------------------------------------------
 _BMC_BOOT_VERSION="1.2.0"
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -70,8 +71,8 @@ normalize-bmc-conf >/dev/null
 # Source the Redfish wrapper + the generic adapter. Per-node iRMC overlay is
 # sourced inside _bm_boot_one_node when bmc_type_<node>=irmc (D-01).
 # -----------------------------------------------------------------------------
-source scripts/bmc-redfish.sh
-source scripts/bmc-adapter-generic.sh
+source "$ABA_ROOT/scripts/bmc-redfish.sh"
+source "$ABA_ROOT/scripts/bmc-adapter-generic.sh"
 
 # -----------------------------------------------------------------------------
 # Helper: list node names from bmc.conf (shared bmc_host_list in include_all.sh).
@@ -355,7 +356,7 @@ _bm_rollback() {
 		aba_warn "BMC: partial-failure rollback - ejecting media from:$mounted_nodes"
 		# Unquoted $mounted_nodes: intentional IFS split of space-separated node names.
 		# Values are alphanumeric + underscore + hyphen only (bmc_host_ regex at source).
-		scripts/bmc-unmount.sh $mounted_nodes
+		"$ABA_ROOT/scripts/bmc-unmount.sh" $mounted_nodes
 		# D-18: remove state for successfully-rolled-back nodes so the next run
 		# starts them fresh at session-login.
 		for node in $mounted_nodes; do
@@ -464,10 +465,10 @@ _bm_boot_one_node() {
 	# ensure the generic definitions are the active ones by re-sourcing the generic
 	# adapter (bash function-redefine-wins; re-sourcing generic reverts any prior
 	# iRMC overlay for subsequent generic nodes). Also reset the ETag flag.
-	source scripts/bmc-adapter-generic.sh
+	source "$ABA_ROOT/scripts/bmc-adapter-generic.sh"
 	_bm_patch_if_match_required=false
 	if [ "$adapter" = "irmc" ]; then
-		source scripts/bmc-adapter-irmc.sh
+		source "$ABA_ROOT/scripts/bmc-adapter-irmc.sh"
 	fi
 
 	# Step 1: session login. On success, SESSION_TOKEN_<node> / SESSION_URI_<node>

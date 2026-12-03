@@ -8,6 +8,7 @@
 set -e
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 
 GREEN='\033[0;32m'
 RED='\033[0;31m'
@@ -275,9 +276,9 @@ _path_teardown
 # ---------------------------------------------------------------------------
 # Vendor adapter injection helper.
 #
-# _bm_boot_one_node sources scripts/bmc-adapter-generic.sh at its entry point
+# _bm_boot_one_node sources the generic adapter from ABA_ROOT at its entry point
 # (resetting all adapter function overrides to generic defaults). The shipped
-# code then only sources scripts/bmc-adapter-irmc.sh for bmc_type=irmc; Phase 8
+# code then only sources the iRMC adapter for bmc_type=irmc; Phase 8
 # vendor adapters (lenovo/supermicro/ilo) are not auto-dispatched.
 #
 # _patch_boot_fn_with_adapter <adapter_script>
@@ -295,7 +296,7 @@ _path_teardown
 _patch_boot_fn_with_adapter() {
 	local adapter_script="$1"
 	eval "$(declare -f _bm_boot_one_node | sed \
-		"s|source scripts/bmc-adapter-generic.sh|source scripts/bmc-adapter-generic.sh; source ${adapter_script}|g")"
+		"s|source \"\$ABA_ROOT/scripts/bmc-adapter-generic.sh\"|source \"\$ABA_ROOT/scripts/bmc-adapter-generic.sh\"; source ${adapter_script}|g")"
 }
 
 # ---------------------------------------------------------------------------

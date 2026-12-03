@@ -4216,3 +4216,107 @@ Then re-download the main operators with that pin and replace the size data `est
 
 **Workaround:** None until 2.0.1 is the oc-mirror ABA runs. Estimates keep assuming every architecture.
 
+---
+
+## #B123: Show version-cache curl errors only on the CLI terminal
+
+**Severity:** LOW
+**Status:** Planned
+**Added:** 2026-11-26
+
+**Problem:** When OpenShift or OKD version data is cached to disk and `curl` fails, the user never sees curl's own error (`curl: (6) …`, `curl: (28) …`). The CLI abort says the version fetch failed and then prints the `run_once` error log, which does not contain that line.
+
+**Root cause:** `_fetch_cached` in `scripts/include_all.sh` runs `curl -f -s`. `-s` hides both the progress meter and curl's error. The helper is documented as never printing errors; on failure it only calls `aba_debug`. A stale cache file still counts as success. The fetch is started by `aba_version_fetch_start` through background `run_once`, whose stderr is the task `log.err`, so `[ -t 2 ]` is false even while the `aba` prompt is on screen. `try_cmd -q` records `[ABA] Failed after N attempts: curl` in that log, without curl's reason. Some callers also redirect stderr to `/dev/null`.
+
+**Proposed fix:** Show curl's error only when the CLI terminal can be written. When stdout is a tty, `aba` duplicates it onto `ABA_TTY_FD` and exports that fd. The background fetch inherits it. In `_fetch_cached`, if `ABA_TTY_FD` is a terminal, run curl with `-sS` and send its stderr to that fd, including when a stale cache is kept. Otherwise keep `-s` and stay quiet. Do not key off `[ -t 2 ]`: that fd is the task log, not the terminal. The TUI has a terminal and does not set `ABA_TTY_FD`, so the dialog, tests, and pipes stay quiet.
+
+**Workaround:** `DEBUG_ABA=1` logs `fetch failed: <url>` and still omits curl's reason. Run the same URL with curl by hand to see it.
+
+---
+
+## #B124: Measure `aba` startup and make the slow part faster
+
+**Severity:** LOW
+**Status:** Planned
+**Added:** 2026-11-27
+
+**Problem:** `aba` does a lot of work before the command the user asked for. There is no measurement of that CLI startup path, so a change that is supposed to make it faster cannot be checked, and a change that makes it slower is easy to miss.
+
+**Root cause:** Every `aba` runs `install -q` first. On a connected host that runs `scripts/install-rpms.sh`, which sources `scripts/include_all.sh`. `aba.sh` then sources `include_all.sh` again. That file is large. Loading it rewrites `~/.aba/ssh.conf` and can start a background version fetch. #B89 timed the TUI (`abatui2.sh`) on 2026-11-02 and found the connectivity wait and the RPM check. It did not time the CLI, and the startup path has grown since then.
+
+**Proposed fix:** Time a command that does no mirror or cluster work, such as `aba -h`, and record each stage: `install -q`, the RPM check, sourcing `include_all.sh`, writing `ssh.conf`, and the version fetch. Keep that breakdown. Speed up the stage that dominates. #B89 already names one candidate: cache the RPM check so later starts skip `dnf`. Do not change behavior until the numbers say which stage is worth it.
+
+**Workaround:** None. The cost is paid on every `aba`.
+
+---
+
+## #B125: Put scripts, templates, and cli under /opt/aba
+
+**Severity:** LOW
+**Status:** Planned
+**Added:** 2026-11-29
+
+**Problem:** The ABA checkout is both the program and the working directory. `scripts/`, `templates/`, and `cli/` sit next to `mirror/`, cluster directories, and the config files. That mixes the program with the work, and every script has to find the program tree from whatever directory it was started in.
+
+**Root cause:** Repo files are read from `$ABA_ROOT`, and `$ABA_ROOT` is the checkout. The checkout is also where `aba mirror` and `aba cluster` create their directories.
+
+**Proposed fix:** Install `scripts/`, `templates/`, and `cli/` under a prefix such as `/opt/aba`. Scripts read the program from that prefix. The working directory keeps `aba.conf`, `vmware.conf`, `kvm.conf`, mirrors, and clusters. `scripts/init.sh` already sources `$PREFIX/scripts/include_all.sh` with `PREFIX=/opt/aba` for one installed layout. This item is the layout for the whole program, not that one line.
+
+**Workaround:** None. The three directories stay in the checkout.
+
+---
+
+## #B126: Replace direct iptables calls for CentOS Stream 10
+
+**Severity:** LOW
+**Status:** Planned
+**Added:** 2026-11-30
+
+**Problem:** CentOS Stream 10 deprecates iptables in favor of nftables. A normal ABA registry install does not need a change: it opens the port with `firewall-cmd`, and firewalld already writes nftables. A host that no longer has the `iptables` command will fail the fallback path, the KVM masquerade rule, and the tests that insert rules with iptables.
+
+**Root cause:** `reg_open_firewall` and `reg_close_firewall` in `scripts/reg-common.sh` try firewalld first, then run `iptables -I` / `iptables -D` when firewalld is not installed. The live check already reads the nft table `inet firewalld` before it looks at iptables. Direct iptables also remains in `tools/setup-kvm-host.sh` (NAT masquerade), the LinuxONE steps in `README.md`, the Docker install hint in `scripts/reg-install-docker.sh`, and a few e2e suites that insert and delete iptables rules.
+
+**Proposed fix:** Keep `firewall-cmd` as the way ABA opens a port. When firewalld is not installed, add and remove the port with `nft` instead of `iptables`. Move the KVM masquerade rule and the LinuxONE and Docker hints to nft. Update the e2e suites that currently drive iptables.
+
+**Workaround:** Install firewalld, or keep the iptables compatibility package, so the current commands still run.
+
+---
+
+## #B127: Pass `run_once -O` from callers that write a file
+
+**Severity:** MEDIUM
+**Status:** Planned
+**Added:** 2026-12-03
+
+**Problem:** `run_once` treats a zero exit as done even after the file that task wrote has been deleted. The next caller skips the work, then fails because the file is gone.
+
+**Root cause:** The `-O` check is in the working copy of `scripts/include_all.sh`. A successful task is run again when a recorded output path is missing. A call with no `-O`, and no stored path, still trusts the exit file alone, which is what every caller does today. `test/func/test-run-once-output-path.sh` covers the engine and is not in `test/func/run-all-tests.sh`. Neither the engine change nor that test is committed.
+
+**Proposed fix:** Land the engine change and add the func test to the unit list. Then pass `-O` from each caller that writes a file, on the start and on a later peek or wait for the same id. A path stored once is honored by a later wait that omits `-O`, so the producing call has to pass it while the task is still successful. Start with the download and install tasks: `oc`, `openshift-install`, `oc-mirror`, the catalog indexes, and the Quay tarball. Leave callers that only record success unchanged. Mirror sync, save, and load need their own pass, because a missing archive should re-run only that task.
+
+**Workaround:** Delete that task's directory under `~/.aba/runner`, or run `run_once -r` for its id, so the task runs again.
+
+---
+
+## #B128: Hidden `aba reset` flag that deletes every mirror and cluster first
+
+**Severity:** LOW
+**Status:** Planned
+**Added:** 2026-12-03
+
+**Problem:** `aba reset --force` returns the checkout to an unpacked state and leaves registries running and cluster VMs in place. Wiping a lab checkout means repeating `aba -d <mirror> uninstall --delete-data` and `aba -d <cluster> delete --force` by hand, then resetting. Doing the reset first deletes the files those commands need.
+
+**Root cause:** Top-level `reset` is a file wipe. Its Makefile comment says it does not uninstall the mirror. Mirror `reset`, when `.available` is present, only prints that the registry is still running. `~/.aba/` is kept on purpose. `--force` only skips the confirmation.
+
+**Proposed fix:** Add a hidden flag, `--delete-absolutely-everything`, on `aba reset`. Do not mention it in `aba --help` or the README. `aba reset --force` stays the file wipe it is today unless this flag is also present. When it is present, and only then:
+
+1. Print the directory names, even when `-y` was passed.
+2. For each immediate child whose Makefile is a mirror: `aba -y -d <dir> uninstall --delete-data`.
+3. For each immediate child that has `cluster.conf`: `aba -y -d <dir> delete --force`.
+4. Stop on the first failure. Do not continue into reset.
+5. Run the existing `aba reset --force`.
+
+Scope is this checkout. Do not search the hypervisor for VMs that have no directory here, and do not remove `~/.aba`. If `agent-config.yaml` is missing, `aba delete` reports nothing to delete and `--force` still removes the directory (#B85, #B114). Treat that as a failure and stop, so the VM is not orphaned and the config needed to retry is still there. Test suites keep deleting the names they own. This flag is for a person standing on a host who wants that checkout empty, including any long-lived cluster directory in the same tree.
+
+**Workaround:** Uninstall each mirror with `--delete-data`, delete each cluster with `--force`, and only then run `aba reset --force`.
+

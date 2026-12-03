@@ -3,7 +3,7 @@
 #              Provides: color output, config normalize/verify, IP math,
 #              run_once, ensure_* tool installers, cluster state helpers
 #              (ADR-007), HTTP probing, TUI validation, CLI tool management.
-# CALLED BY:   Every script via 'source scripts/include_all.sh'
+# CALLED BY:   Every script, from the scripts directory next to this file.
 # CWD:         Varies (caller's working directory)
 # REQUIRES:    Nothing (self-contained)
 # PRODUCES:    No stdout (only function definitions and variable setup)
@@ -20,6 +20,10 @@
 # -o pipefail : catch errors in any part of a pipeline
 #set -euo pipefail
 #set -o pipefail
+
+# aba, abatui, and Make export ABA_ROOT before this file is sourced.
+# A direct source with it empty stops here.
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
 
 BASE_NAME=$(basename "${BASH_SOURCE[0]}")  # Needed in case this file is sourced from int. bash shell
 
@@ -41,6 +45,14 @@ export ARCH=$(uname -m)
 ABA_TMP="/tmp/.aba-${USER:-$(id -un)}"
 mkdir -p "$ABA_TMP"
 chmod 700 "$ABA_TMP"
+
+# Once per process. A cluster make recipe is a new process and sources this
+# file before it uses ssh. install calls the same helper on its own.
+if [ -z "${_ABA_SSH_CONF_ENSURED:-}" ]; then
+	source "$ABA_ROOT/scripts/ensure-ssh-conf.sh"
+	ensure_ssh_conf
+	_ABA_SSH_CONF_ENSURED=1
+fi
 
 _ABA_CONF_ERR="Invalid or incomplete aba.conf. Check the errors above, fix aba.conf or run aba or ./abatui."
 
@@ -497,8 +509,8 @@ vm_load_names() {
 	local _names
 	[ -n "${CLUSTER_NAME:-}" ] && return 0
 	if [ -s install-config.yaml ] && [ -s agent-config.yaml ]; then
-		scripts/cluster-config-check.sh || return 1
-		eval "$(scripts/cluster-config.sh)" || return 1
+		"$ABA_ROOT/scripts/cluster-config-check.sh" || return 1
+		eval "$("$ABA_ROOT/scripts/cluster-config.sh")" || return 1
 		return 0
 	fi
 	if [ -s cluster.conf ]; then
@@ -520,7 +532,7 @@ _vm_annotation() {
 		cluster_type=standard
 	fi
 	local aba_ver
-	aba_ver="$(cat "${ABA_ROOT:-..}/VERSION" 2>/dev/null || echo unknown)"
+	aba_ver="$(cat "$ABA_ROOT/VERSION" 2>/dev/null || echo unknown)"
 	local role_label
 	[ "$role" = "control" ] && role_label="Control" || role_label="Worker"
 	cat <<-EOF
@@ -669,11 +681,13 @@ normalize-aba-conf() {
 	# Output only the values from aba.conf (with defaults for backwards compat).
 	# Coerce the same key (ask=0/false, domain case). Do not emit derived names
 	# (ocp_major, prefix_length) — those are helpers. See ADR-005.
-	[ ! -s aba.conf ] && echo "ask=true" && return 0  # if aba.conf is missing, output a safe default, "ask=true"
+	# The repo file. A work directory does not keep its own copy.
+	local _aba_conf="$ABA_ROOT/aba.conf"
+	[ ! -s "$_aba_conf" ] && echo "ask=true" && return 0  # if aba.conf is missing, output a safe default, "ask=true"
 
 	# Sanitize config and normalize boolean flags (users may write =0/=1/=true/=false).
 	# RFC 1123: domain must be lowercase for Kubernetes.
-	_normalize_export < aba.conf | \
+	_normalize_export < "$_aba_conf" | \
 		sed -E	\
 			-e "s/ask=0\b/ask=/g" -e "s/ask=false/ask=/g" \
 			-e "s/ask=1\b/ask=true/g" \
@@ -688,9 +702,9 @@ normalize-aba-conf() {
 			-e 's/^(export domain=)(.*)/\1\L\2/'
 
 	# Default verify_conf to "all" if not set or empty in config
-	grep -q '^verify_conf=\S' aba.conf 2>/dev/null || echo "export verify_conf=all"
+	grep -q '^verify_conf=\S' "$_aba_conf" 2>/dev/null || echo "export verify_conf=all"
 	# A file with no distribution= line is OpenShift.
-	grep -q '^distribution=\S' aba.conf 2>/dev/null || echo "export distribution=ocp"
+	grep -q '^distribution=\S' "$_aba_conf" 2>/dev/null || echo "export distribution=ocp"
 }
 
 warn_if_cluster_unstable() {
@@ -818,8 +832,9 @@ auto_complete_install() {
 verify-aba-conf() {
 	apply_cidr_split
 	[ "$verify_conf" = "off" ] && return 0
-	[ -f aba.conf ] && [ ! -s aba.conf ] && echo_red "$PWD/aba.conf file is empty!" && return 1
-	[ ! -s aba.conf ] && return 0
+	local _aba_conf="$ABA_ROOT/aba.conf"
+	[ -f "$_aba_conf" ] && [ ! -s "$_aba_conf" ] && echo_red "$_aba_conf file is empty!" && return 1
+	[ ! -s "$_aba_conf" ] && return 0
 
 	local ret=0
 
@@ -839,7 +854,7 @@ verify-aba-conf() {
 		for f in $(echo $op_sets | tr , " ")
 		do
 			[ "$f" = "all" ] && continue # Skip checking this since 'all' means all operators
-			test -s templates/operator-set-$f || { echo_red "Error: No such operator set [templates/operator-set-$f]!" >&2; ret=1; }
+			test -s "$ABA_ROOT/templates/operator-set-$f" || { echo_red "Error: No such operator set [templates/operator-set-$f]!" >&2; ret=1; }
 		done
 	fi
 
@@ -2074,6 +2089,59 @@ cluster_api_reachable() {
 	timeout 3 bash -c "</dev/tcp/$_host/$_port" 2>/dev/null
 }
 
+# oc adm uncordon exits 0 when the patch fails. kubectl prints the error and
+# returns success, so the exit code is not the result. A node can take new
+# pods only when a fresh read shows spec.unschedulable clear and no
+# node.kubernetes.io/unschedulable taint. The scheduler honors both.
+# Ready=True still includes SchedulingDisabled.
+# One read: name|spec.unschedulable|yes.
+# Repeated tabs are one separator in bash, which would hide the taint.
+_cluster_node_sched_lines() {
+	local oc_cmd=${OC:-oc}
+	aba_debug "Running: $oc_cmd get nodes (schedulable check)"
+	$oc_cmd get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.spec.unschedulable}{"|"}{range .spec.taints[?(@.key=="node.kubernetes.io/unschedulable")]}yes{end}{"\n"}{end}'
+}
+
+# Return 0 when every node is schedulable. No nodes, or a failed read, is not success.
+cluster_nodes_schedulable() {
+	local lines name unsched taint saw=
+	lines=$(_cluster_node_sched_lines) || return 1
+	[ -n "$lines" ] || return 1
+	while IFS='|' read -r name unsched taint || [ -n "$name" ]; do
+		[ -n "$name" ] || continue
+		saw=1
+		if [ "$unsched" = "true" ] || [ -n "$taint" ]; then
+			return 1
+		fi
+	done <<< "$lines"
+	[ -n "$saw" ]
+}
+
+# Uncordon nodes that are still blocked, then re-read. Ignore oc's exit code.
+cluster_uncordon_unschedulable() {
+	local lines name unsched taint oc_cmd=${OC:-oc}
+	lines=$(_cluster_node_sched_lines) || return 1
+	[ -n "$lines" ] || return 1
+	while IFS='|' read -r name unsched taint || [ -n "$name" ]; do
+		[ -n "$name" ] || continue
+		if [ "$unsched" = "true" ] || [ -n "$taint" ]; then
+			aba_debug "Running: $oc_cmd adm uncordon $name"
+			$oc_cmd adm uncordon "$name" || true
+		fi
+	done <<< "$lines"
+	cluster_nodes_schedulable
+}
+
+# Ready=True is not enough: SchedulingDisabled is Ready and still unschedulable.
+cluster_all_nodes_ready() {
+	local oc_cmd=${OC:-oc} ready
+	aba_debug "Running: $oc_cmd get nodes (all_nodes_ready check)"
+	cluster_nodes_schedulable || return 1
+	ready=$($oc_cmd get nodes -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}') || return 1
+	[ -n "$ready" ] || return 1
+	[ -z "$(printf '%s\n' "$ready" | grep -v '^True$')" ]
+}
+
 # Externalize cluster state to ~/.aba/clusters/<name>.<domain>/
 # Copies auth, config backups, and creates clusterstate symlink.
 # Must be called from the cluster directory (e.g. ~/aba/sno/).
@@ -2427,7 +2495,7 @@ _state_override_mirror() {
 	# mirror_ocp_version and mirror_ocp_upgrade_from are the mirror-fact equivalents:
 	# they track what's actually in the mirror registry (set by reg-sync.sh / reg-load.sh).
 	local _status="reg_host reg_port reg_path reg_root reg_user reg_pw mirror_ocp_version mirror_ocp_upgrade_from last_action last_action_at"
-	local _field _sval _cval _drifted=""
+	local _field _sval _cval _drifted="" _change
 
 	source "$_state"
 
@@ -2448,9 +2516,15 @@ _state_override_mirror() {
 	# Show drift warning once per aba invocation (file flag using parent PID)
 	if [ -n "$_drifted" ] && [ ! -f "$ABA_TMP/drift.$$" ]; then
 		touch "$ABA_TMP/drift.$$"
+		# uninstall refuses reg_vendor=existing. unregister is the command that drops it.
+		if grep -qx 'reg_vendor=existing' "$_state"; then
+			_change="To change, run '$(aba_cmd unregister)' first, then edit mirror.conf."
+		else
+			_change="To change, run '$(aba_cmd uninstall)' first, then edit mirror.conf."
+		fi
 		aba_warn \
 			"mirror.conf differs from installed registry: $_drifted" \
-			"Using installed values. To change, run '$(aba_cmd uninstall)' first, then edit mirror.conf."
+			"Using installed values. $_change"
 	fi
 }
 
@@ -2677,13 +2751,40 @@ verify-cluster-conf() {
 	return $ret
 }
 
+# Path of a hypervisor config file.
+# A file in the work directory is a per-cluster override, including an old
+# symlink to the repo file. Otherwise the repo file is the default.
+# Prints the path. Returns 1 when neither exists.
+aba_hv_conf() {
+	local _name="${1:-}"
+	[ -n "$_name" ] || return 1
+	if [ -f "$_name" ]; then
+		printf '%s\n' "$_name"
+		return 0
+	fi
+	if [ -n "${ABA_ROOT:-}" ] && [ -f "$ABA_ROOT/$_name" ]; then
+		printf '%s\n' "$ABA_ROOT/$_name"
+		return 0
+	fi
+	return 1
+}
+
+# True when the resolved hypervisor config exists and is not empty.
+aba_hv_conf_ready() {
+	local _path
+	_path=$(aba_hv_conf "$1") || return 1
+	[ -s "$_path" ]
+}
+
 normalize-vmware-conf()
 {
 	# Determine if ESXi or vCenter and adjust VC_FOLDER accordingly
 
-	[ ! -s vmware.conf ] &&                                                              return 0  # vmware.conf can be empty
+	local _hv
+	_hv=$(aba_hv_conf vmware.conf) || return 0
+	[ ! -s "$_hv" ] && return 0  # vmware.conf can be empty
 
-	vars=$(_normalize_export < vmware.conf)
+	vars=$(_normalize_export < "$_hv")
 	eval "$vars"
 
 	# Temporarily unset datacenter/cluster before ESXi detection.
@@ -2858,10 +2959,12 @@ bmc_redact_env()
 
 normalize-kvm-conf()
 {
-	[ ! -s kvm.conf ] && return 0
+	local _hv
+	_hv=$(aba_hv_conf kvm.conf) || return 0
+	[ ! -s "$_hv" ] && return 0
 
 	local vars
-	vars=$(_normalize_export < kvm.conf)
+	vars=$(_normalize_export < "$_hv")
 	eval "$vars"
 	echo "$vars"
 
@@ -3911,6 +4014,8 @@ _ocp_fetch_older_version() {
 # Returns: 0 if path exists, 1 if source not in graph, 2 if no path to target
 ############################################
 verify_upgrade_path_exists() {
+	# The ImageSet file already states the versions. Do not fetch the graph.
+	aba_isc_is_user_managed "$(_aba_isc_file)" && return 0
 	local current_ver="${1:-}"
 	local target_ver="${2:-}"
 	local channel="${3:-${ocp_channel:-stable}}"
@@ -4203,7 +4308,7 @@ aba_upgrade_targets_start() {
 	local ver="${1:-${ocp_version:-}}" channel="${2:-${ocp_channel:-stable}}"
 	[[ -n "$ver" ]] || return 0
 	run_once -i "aba:upgrade-targets:${ver}" -t "$(parse_duration "$ABA_CACHE_TTL")" -- \
-		bash -lc "source ./scripts/include_all.sh; fetch_all_upgrade_targets '$ver' '$channel'"
+		bash -lc "source '$ABA_ROOT/scripts/include_all.sh'; fetch_all_upgrade_targets '$ver' '$channel'"
 }
 
 ############################################
@@ -4971,10 +5076,6 @@ _aba_rough_size() {
 	fi
 }
 
-# Resolved when this file is sourced, while the relative path still works.
-# A later cd must not make the estimator lookup fail.
-_ABA_SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || _ABA_SCRIPT_DIR=
-
 # Imageset size in bytes, or empty. ABA_MIRROR_ETA_BYTES skips the estimator
 # so tests do not need a real imageset.
 _aba_mirror_estimate_bytes() {
@@ -4984,7 +5085,7 @@ _aba_mirror_estimate_bytes() {
 		printf '%s\n' "$bytes"
 		return 0
 	fi
-	estimator="${_ABA_SCRIPT_DIR:-}/estimate-isc-size.sh"
+	estimator="$ABA_ROOT/scripts/estimate-isc-size.sh"
 	[ -x "$estimator" ] && [ -s "$isc" ] || return 0
 	est=$("$estimator" --shell --isc "$isc" 2>/dev/null) || return 0
 	line=$(printf '%s\n' "$est" | sed -n 's/^estimate_bytes=//p' | head -1)
@@ -5209,13 +5310,14 @@ run_once() {
 	local waiting_message=""
 	local quiet_wait=false
 	local skip_validation=false
+	local -a output_paths=()
 	local OPTIND=1
 
 	# Allow override for tests
 	local WORK_DIR="${RUN_ONCE_DIR:-$HOME/.aba/runner}"
 	mkdir -p "$WORK_DIR"
 
-	while getopts "swi:cprAGFt:eoEW:m:qS" opt; do
+	while getopts "swi:cprAGFt:eoEW:m:qSO:" opt; do
 		case "$opt" in
 			s) mode="start" ;;
 			w) mode="wait" ;;
@@ -5234,6 +5336,7 @@ run_once() {
 			m) waiting_message=$OPTARG ;;
 			q) quiet_wait=true ;;
 			S) skip_validation=true ;;
+			O) output_paths+=("$OPTARG") ;;
 			*) return 1 ;;
 		esac
 	done
@@ -5299,7 +5402,7 @@ run_once() {
 			if [[ "$rc" -ne 0 ]]; then
 				aba_debug "Cleaning failed task: $id (exit code: $rc)"
 				_kill_id "$id"
-				rm -f "$d"/{cmd.sh,cmd,cwd}   # Full clean (like explicit -r)
+				rm -f "$d"/{cmd.sh,cmd,cwd,output}   # Full clean (like explicit -r)
 			fi
 		elif [[ -e "$d" ]]; then
 			# Zombie task: directory exists but no exit file.
@@ -5309,7 +5412,7 @@ run_once() {
 			if ( exec 9>>"$lockf" && flock -n 9 ); then
 				aba_debug "Cleaning zombie task: $id (no exit file, lock free)"
 				_kill_id "$id"
-				rm -f "$d"/{cmd.sh,cmd,cwd}   # Full clean (like explicit -r)
+				rm -f "$d"/{cmd.sh,cmd,cwd,output}   # Full clean (like explicit -r)
 				else
 					aba_debug "Skipping task: $id (no exit file, lock held — still running)"
 				fi
@@ -5402,8 +5505,84 @@ run_once() {
 		_log_history "RESET caller_pid=$$ ppid=$PPID${_pp_cmd:+ pp_cmd=\"$_pp_cmd\"}"
 		aba_debug "run_once: task '$work_id' explicitly reset (killing and clearing state)"
 		_kill_id "$work_id"
-		rm -f "$id_dir"/{cmd.sh,cmd,cwd}
+		rm -f "$id_dir"/{cmd.sh,cmd,cwd,output}
 		return 0
+	fi
+
+	# A successful task (exit 0) whose recorded output is gone must run again.
+	# Paths passed on this call are stored even when the task already succeeded,
+	# so a later peek or wait sees them. No path means the exit file alone
+	# decides, which is what every existing caller depends on. -S skips the
+	# old self-heal re-run; it does not skip this check. get_exit, get_output,
+	# get_error, and active do not consult output paths.
+	_run_once_honor_outputs() {
+		local _base="" _p="" _line="" _rc_now="" _output_file="$id_dir/output"
+		local -a _norm=() _check=()
+		local _saw=0
+
+		_base="$(pwd)"
+		if [[ -f "$id_dir/cwd" ]]; then
+			_base="$(cat "$id_dir/cwd" 2>/dev/null || true)"
+		fi
+
+		for _p in "${output_paths[@]}"; do
+			[[ -z "$_p" ]] && continue
+			_saw=1
+			# The caller passes an expanded path. A literal ~ is not special.
+			if [[ "$_p" != /* ]]; then
+				_p="${_base%/}/$_p"
+			fi
+			_norm+=("$_p")
+		done
+
+		if [[ "$_saw" -eq 1 ]]; then
+			printf '%s\n' "${_norm[@]}" > "${_output_file}.tmp"
+			mv -f "${_output_file}.tmp" "$_output_file"
+			_check=("${_norm[@]}")
+		elif [[ -f "$_output_file" ]]; then
+			while IFS= read -r _line || [[ -n "$_line" ]]; do
+				[[ -z "$_line" ]] && continue
+				_check+=("$_line")
+			done < "$_output_file"
+		fi
+
+		[[ ${#_check[@]} -eq 0 ]] && return 0
+		[[ -f "$exit_file" ]] || return 0
+		_rc_now="$(cat "$exit_file" 2>/dev/null || true)"
+		# A failed task stays failed. Only a recorded success is stale
+		# when an output path is gone.
+		[[ "$_rc_now" == "0" ]] || return 0
+
+		for _p in "${_check[@]}"; do
+			# -e, not -f or -s: an empty file, a directory, and a symlink
+			# to an existing target all count. A dangling symlink does not.
+			if [[ ! -e "$_p" ]]; then
+				# Hold the lock across the delete so a waiter blocked on it
+				# cannot read the old success and return before the file is gone.
+				# A live job already holds the lock; leave its exit file alone.
+				if [[ -f "$lock_file" ]]; then
+					exec 9>>"$lock_file"
+					if flock -n 9; then
+						rm -f "$exit_file"
+						_log_history "OUTPUT_MISSING clearing exit"
+						aba_debug "run_once: task '$work_id' output missing, clearing success"
+						exec 9>&-
+					else
+						exec 9>&-
+						aba_debug "run_once: task '$work_id' output missing but lock held, leaving exit"
+					fi
+				else
+					rm -f "$exit_file"
+					_log_history "OUTPUT_MISSING clearing exit"
+					aba_debug "run_once: task '$work_id' output missing, clearing success"
+				fi
+				return 0
+			fi
+		done
+	}
+
+	if [[ "$mode" == "start" || "$mode" == "peek" || "$mode" == "wait" ]]; then
+		_run_once_honor_outputs
 	fi
 
 	# --- PEEK ---
@@ -5816,6 +5995,9 @@ download_all_catalogs() {
 	local version_short="${1}"
 	local ttl="${2:-}"
 
+	# Indexes exist only so ABA can write the ImageSet file.
+	aba_isc_is_user_managed "$(_aba_isc_file)" && return 0
+
 	if [[ -z "$version_short" ]]; then
 		echo_red "[ABA] Error: download_all_catalogs requires version (e.g., 4.19)" >&2
 		return 1
@@ -5844,7 +6026,7 @@ download_all_catalogs() {
 		fi
 
 		run_once -i "catalog:${version_short}:${catalog}" -t "$ttl" -- \
-			scripts/download-catalog-index.sh "$catalog" "$version_short"
+			"$ABA_ROOT/scripts/download-catalog-index.sh" "$catalog" "$version_short"
 		running=$(( running + 1 ))
 	done
 
@@ -5860,7 +6042,10 @@ download_all_catalogs() {
 #       may be redirected to YAML file. ALL user messages MUST use >&2 (stderr)!
 wait_for_all_catalogs() {
 	local version_short="${1}"
-	
+
+	# Indexes exist only so ABA can write the ImageSet file.
+	aba_isc_is_user_managed "$(_aba_isc_file)" && return 0
+
 	if [[ -z "$version_short" ]]; then
 		echo_red "[ABA] Error: wait_for_all_catalogs requires version (e.g., 4.19)" >&2
 		return 1
@@ -5908,9 +6093,9 @@ wait_for_all_catalogs() {
 _populate_shipped_indexes() {
 	local f target
 	# .index/ is an empty directory in the repo. Do not create it here.
-	for f in catalogs/*-operator-index-v*; do
+	for f in "$ABA_ROOT"/catalogs/*-operator-index-v*; do
 		[[ -s "$f" ]] || continue
-		target=".index/$(basename "$f")"
+		target="$ABA_ROOT/.index/$(basename "$f")"
 		[[ -s "$target" ]] && continue
 		cp "$f" "$target"
 	done
@@ -6012,7 +6197,7 @@ _oc_mirror_pin_catalogs_by_digest() {
 	for ocp_ver_major in "$@"; do
 		[ -z "$ocp_ver_major" ] && continue
 		for catalog_name in $(dist_catalogs); do
-			local digest_file="../.index/.${catalog_name}-index-v${ocp_ver_major}.digest"
+			local digest_file="$ABA_ROOT/.index/.${catalog_name}-index-v${ocp_ver_major}.digest"
 			[ -s "$digest_file" ] || continue
 			local digest
 			digest=$(cat "$digest_file")
@@ -6554,18 +6739,18 @@ if [[ -z "${TASK_INST_OC_MIRROR+x}" ]]; then
 	readonly TASK_DL_OMR_REG="mirror:reg:download:omr"
 
 	# Download commands (arrays)
-	CMD_DL_OC=(make -sC cli download-oc)
-	CMD_DL_OC_MIRROR=(make -sC cli download-oc-mirror)
-	CMD_DL_OPENSHIFT_INSTALL=(make -sC cli download-openshift-install)
-	CMD_DL_GOVC=(make -sC cli download-govc)
-	CMD_DL_BUTANE=(make -sC cli download-butane)
+	CMD_DL_OC=(make -sC "$ABA_ROOT/cli" download-oc)
+	CMD_DL_OC_MIRROR=(make -sC "$ABA_ROOT/cli" download-oc-mirror)
+	CMD_DL_OPENSHIFT_INSTALL=(make -sC "$ABA_ROOT/cli" download-openshift-install)
+	CMD_DL_GOVC=(make -sC "$ABA_ROOT/cli" download-govc)
+	CMD_DL_BUTANE=(make -sC "$ABA_ROOT/cli" download-butane)
 
 	# Install commands (arrays) — plain make, no nesting
-	CMD_INST_OC=(make -sC cli oc)
-	CMD_INST_OC_MIRROR=(make -sC cli oc-mirror)
-	CMD_INST_OPENSHIFT_INSTALL=(make -sC cli openshift-install)
-	CMD_INST_GOVC=(make -sC cli govc)
-	CMD_INST_BUTANE=(make -sC cli butane)
+	CMD_INST_OC=(make -sC "$ABA_ROOT/cli" oc)
+	CMD_INST_OC_MIRROR=(make -sC "$ABA_ROOT/cli" oc-mirror)
+	CMD_INST_OPENSHIFT_INSTALL=(make -sC "$ABA_ROOT/cli" openshift-install)
+	CMD_INST_GOVC=(make -sC "$ABA_ROOT/cli" govc)
+	CMD_INST_BUTANE=(make -sC "$ABA_ROOT/cli" butane)
 
 	# Mirror registry commands (arrays) — one command per vendor file (no races)
 	# Callers run from the repo root or from inside a mirror dir, so pick the dir at run time.
@@ -6583,12 +6768,12 @@ task_dl_openshift_install() { echo "cli:download:openshift-install:${ocp_version
 
 # Start all CLI tarball downloads (parallel, non-blocking)
 start_all_cli_downloads() {
-	scripts/cli-download-all.sh
+	"$ABA_ROOT/scripts/cli-download-all.sh"
 }
 
 # Wait for all CLI tarball downloads to complete
 wait_all_cli_downloads() {
-	scripts/cli-download-all.sh --wait
+	"$ABA_ROOT/scripts/cli-download-all.sh" --wait
 }
 
 # Ensure the mirror registry has sigstore writes enabled in registries.d.
@@ -6981,7 +7166,9 @@ _merge_images_conf() {
 
 # Start check-image in background (non-blocking)
 aba_mirror_verify_start() {
-	run_once -i "aba:mirror:check-image" -- bash -lc "cd '${ABA_ROOT:-.}' || exit 1; $_MIRROR_MAKE" _ check-image
+	# A named mirror directory is already the work dir. Anywhere else, the
+	# repo root is ABA_ROOT and the mirror directory is the one named mirror.
+	run_once -i "aba:mirror:check-image" -- bash -lc "if ! grep -qs '^# Mirror Makefile' Makefile 2>/dev/null; then cd '${ABA_ROOT:-.}' || exit 1; fi; $_MIRROR_MAKE" _ check-image
 }
 
 # Re-trigger after sync/load (invalidate old result, start fresh check)
@@ -7007,7 +7194,7 @@ aba_mirror_verify_exit() {
 # Start runtime check in background (non-blocking)
 aba_mirror_runtime_start() {
 	run_once -i "aba:mirror:runtime" -- \
-		bash -lc "cd '${ABA_ROOT:-.}/mirror' && ../scripts/mirror-status.sh --runtime"
+		bash -lc "cd '$ABA_ROOT/mirror' && '$ABA_ROOT/scripts/mirror-status.sh' --runtime"
 }
 
 # Reset + restart (after state-changing operations)
@@ -7031,7 +7218,7 @@ aba_mirror_runtime_read() {
 # Start internet check in background (non-blocking)
 aba_inet_check_start() {
 	run_once -i "aba:check:internet" -- \
-		bash -lc "source '${ABA_ROOT:-.}/scripts/include_all.sh' && check_internet_connectivity aba quiet"
+		bash -lc "source '$ABA_ROOT/scripts/include_all.sh' && check_internet_connectivity aba quiet"
 }
 
 # Wait for internet check result (blocking)
@@ -7057,7 +7244,7 @@ aba_inet_check_reset() {
 aba_inet_check_cached() {
 	local ttl="${1:-30}"
 	run_once -i "aba:check:internet" -t "$ttl" -- \
-		bash -lc "source '${ABA_ROOT:-.}/scripts/include_all.sh' && check_internet_connectivity aba quiet" 2>/dev/null
+		bash -lc "source '$ABA_ROOT/scripts/include_all.sh' && check_internet_connectivity aba quiet" 2>/dev/null
 	# If no result exists yet (first call or after TTL expiry), wait for the check to complete.
 	# Uses -S: TTL already ensures freshness — self-healing validation is redundant here.
 	if ! run_once -p -i "aba:check:internet" 2>/dev/null; then
@@ -7074,9 +7261,9 @@ aba_version_fetch_channel() {
 	local _ch="${1:-stable}"
 	local _ttl
 	_ttl="$(_ocp_version_ttl)"
-	run_once -i "ocp:${_ch}:latest_version"          -t "$_ttl" -- bash -lc "source ./scripts/include_all.sh; trap - ERR; fetch_latest_version $_ch"
-	run_once -i "ocp:${_ch}:latest_version_previous" -t "$_ttl" -- bash -lc "source ./scripts/include_all.sh; trap - ERR; fetch_previous_version $_ch"
-	run_once -i "ocp:${_ch}:latest_version_older"    -t "$_ttl" -- bash -lc "source ./scripts/include_all.sh; trap - ERR; fetch_older_version $_ch"
+	run_once -i "ocp:${_ch}:latest_version"          -t "$_ttl" -- bash -lc "source '$ABA_ROOT/scripts/include_all.sh'; trap - ERR; fetch_latest_version $_ch"
+	run_once -i "ocp:${_ch}:latest_version_previous" -t "$_ttl" -- bash -lc "source '$ABA_ROOT/scripts/include_all.sh'; trap - ERR; fetch_previous_version $_ch"
+	run_once -i "ocp:${_ch}:latest_version_older"    -t "$_ttl" -- bash -lc "source '$ABA_ROOT/scripts/include_all.sh'; trap - ERR; fetch_older_version $_ch"
 }
 
 # Start version fetches for all channels in background (non-blocking).
@@ -7105,12 +7292,47 @@ aba_version_fetch_wait() {
 
 # --- ISC helpers ---
 
-# Returns 0 if the ISC file has been manually edited by the user (newer than .created).
-# The .created sentinel is touched after every ABA-managed ISC generation.
-# A missing .created means ABA never generated the ISC — not user-managed.
+# Where the ImageSet file lives from this working directory.
+# Make runs inside the mirror, so the file is data/imageset-config.yaml.
+# aba from the repo root still has it under mirror/data/.
+_aba_isc_file() {
+	if [ -s Makefile ] && grep -q "Mirror Makefile" Makefile; then
+		printf '%s\n' "data/imageset-config.yaml"
+	else
+		printf '%s\n' "$ABA_ROOT/mirror/data/imageset-config.yaml"
+	fi
+}
+
+# Returns 0 when the caller owns the ImageSet file.
+# ABA touches .created after every generation. A non-empty file with no
+# .created was placed by the caller. Treating that as "not generated yet"
+# would make the next save overwrite it.
+# A file strictly newer than .created was edited after that generation.
+# Equal timestamps are not an edit. s390x can leave them equal, and those
+# must still regenerate.
 aba_isc_is_user_managed() {
 	local _isc="${1:-mirror/data/imageset-config.yaml}"
-	[[ -f "$_isc" && -f "${_isc%/*}/.created" && "$_isc" -nt "${_isc%/*}/.created" ]]
+	local _created="${_isc%/*}/.created"
+	[[ -s "$_isc" && ! -f "$_created" ]] && return 0
+	[[ -f "$_isc" && -f "$_created" && "$_isc" -nt "$_created" ]]
+}
+
+# Copy a caller-owned ImageSet file into place.
+# .created is stamped in the past so the archive stores the same pair a hand-edit would.
+aba_isc_install_user_file() {
+	local src="$1" dest dir
+	[ -s "$src" ] || aba_abort "file not found or empty: $src"
+	# jq exits 0 when its input is empty, so a failed parse must be checked on its own.
+	local json
+	json=$(yaml2json < "$src") || aba_abort "Image set file is not YAML: $src"
+	printf '%s\n' "$json" | jq -e '.mirror | type == "object"' >/dev/null \
+		|| aba_abort "Image set file has no mirror: key: $src"
+	dest="$(_aba_isc_file)"
+	dir=$(dirname "$dest")
+	mkdir -p "$dir"
+	cp "$src" "$dest"
+	touch -d '2000-01-01' "$dir/.created"
+	touch "$dest"
 }
 
 # --- ISC generation ---
@@ -7119,7 +7341,7 @@ aba_isc_is_user_managed() {
 # Uses make directly to avoid aba.sh's CLI download side-effects (SIGPIPE race condition)
 aba_isconf_generate_start() {
 	run_once -i "aba:isconf:generate" -- \
-		make -sC "${ABA_ROOT:-.}/mirror" isconf
+		make -sC "$ABA_ROOT/mirror" isconf
 }
 
 # --- Podman preflight (TUI background check) ---
@@ -7172,17 +7394,19 @@ ensure_govc() {
 
 ensure_vmware_conf() {
 	local cluster_dir="${1:?usage: ensure_vmware_conf <cluster-dir>}"
+	# The cluster Makefile builds $(ABA_ROOT)/vmware.conf by calling this.
+	# make must run at the repo, or the cluster vmw target calls this again
+	# until the shell is killed. A file already in the cluster directory is
+	# an override and is not replaced. No symlink is created.
+	aba_debug "ensure_vmware_conf: repo file, cluster dir $cluster_dir"
+	cd "$ABA_ROOT" || return 1
 	if [ -f vmware.conf ]; then
-		[ -f "$cluster_dir/vmware.conf" ] || ln -s ../vmware.conf "$cluster_dir/vmware.conf"
 		echo "[ABA] vmware.conf initialized"
-	else
-		ensure_govc
-		make -s vmw
-		if [ -f vmware.conf ] && [ ! -f "$cluster_dir/vmware.conf" ]; then
-			ln -s ../vmware.conf "$cluster_dir/vmware.conf"
-			echo "[ABA] vmware.conf initialized"
-		fi
+		return 0
 	fi
+	ensure_govc
+	make -s vmw
+	[ -f vmware.conf ]
 }
 
 ensure_virsh() {
@@ -7260,7 +7484,12 @@ get_task_error() {
 # The .bundle flag file is created by backup.sh when building the archive.
 # Returns: 0 if in bundle mode, 1 otherwise.
 is_bundle_mode() {
-	[ -f "${ABA_ROOT:-.}/.bundle" ]
+	# The flag lives at the repo root. A copied tree with no root found
+	# still has it in the current directory.
+	if [ -n "${ABA_ROOT:-}" ] && [ -f "$ABA_ROOT/.bundle" ]; then
+		return 0
+	fi
+	[ -f .bundle ]
 }
 
 # Download optional convenience CLIs (virtctl, kn, tkn, helm, opm, argocd, roxctl).
@@ -7270,11 +7499,7 @@ is_bundle_mode() {
 #        cli_download_extra_clis --reset   # reset task state
 cli_download_extra_clis() {
 	local _mode="${1:-}"
-	# Prefer CWD-relative scripts/ (works from aba root and from mirror/ via symlink)
-	local _dl="scripts/cli-download-all.sh"
-	if [ ! -f "$_dl" ] && [ -n "${ABA_ROOT:-}" ] && [ -f "${ABA_ROOT}/scripts/cli-download-all.sh" ]; then
-		_dl="${ABA_ROOT}/scripts/cli-download-all.sh"
-	fi
+	local _dl="$ABA_ROOT/scripts/cli-download-all.sh"
 
 	# Soft-fail in Make recipes: skip missing extras instead of aborting bundle/save.
 	# Direct "aba -d cli download-extra-clis" leaves SOFT_EXTRA unset → hard fail.
@@ -7397,9 +7622,8 @@ require_internet_and_pull_secret() {
 }
 
 # Distribution file. Loaded last so ocp_major_of, _is_version_string and
-# ABA_GRAPH_API already exist. readlink follows a symlink of this file, so
-# the companion is found beside the real script rather than beside the link.
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dist.sh"
+# ABA_GRAPH_API already exist.
+source "$ABA_ROOT/scripts/dist.sh"
 
 # Public names. The loaded distribution file supplies the body. The
 # OpenShift bodies are the _ocp_* functions above. OKD does not use the CDN.
@@ -7409,7 +7633,11 @@ fetch_latest_version() { dist_fetch_latest_version "$@"; }
 fetch_latest_z_version() { dist_fetch_latest_z_version "$@"; }
 fetch_previous_version() { dist_fetch_previous_version "$@"; }
 fetch_older_version() { dist_fetch_older_version "$@"; }
-verify_release_version_exists() { dist_verify_release "$@"; }
+verify_release_version_exists() {
+	# The caller already named the version. Do not fetch the graph to prove it.
+	aba_isc_is_user_managed "$(_aba_isc_file)" && return 0
+	dist_verify_release "$@"
+}
 
 # aba.sh sets _ABA_DIST_HOLD when aba.conf does not exist yet. It writes
 # the key, then calls dist_load itself. Every other source loads now.

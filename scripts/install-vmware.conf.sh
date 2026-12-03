@@ -2,7 +2,8 @@
 # Install and edit the vmware (govc) conf file
 # This script should really only be run on the internal bastion (with access to vCenter) 
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 ensure_govc
 
@@ -139,7 +140,7 @@ else
 		cp ~/.vmware.conf vmware.conf   # The working user edited file, if it exists
 	else
 		aba_info "Copying 'vmware.conf' from 'templates/vmware.conf'"
-		cp templates/vmware.conf .  # The default template 
+		cp "$ABA_ROOT/templates/vmware.conf" .  # The default template
 	fi
 
 	trap - ERR

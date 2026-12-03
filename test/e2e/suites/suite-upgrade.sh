@@ -91,7 +91,7 @@ e2e_run "Save older (previous) version" "
 "
 
 e2e_run "Resolve upgrade pair from release metadata" "
-    cd ~/aba && source scripts/include_all.sh &&
+    cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh &&
     . aba.conf &&
     major=\$(echo \$ocp_version | cut -d. -f1) &&
     cur_minor_num=\$(echo \$ocp_version | cut -d. -f2) &&
@@ -246,7 +246,7 @@ e2e_run "Verify ISC normal mode after first upgrade" "
 "
 
 e2e_run "Set second upgrade target (graph-validated)" "
-    cd ~/aba && source scripts/include_all.sh &&
+    cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh &&
     desired=\$(cat /tmp/e2e-ocp-version-desired) &&
     . aba.conf &&
     channel=\${ocp_channel:-fast} &&

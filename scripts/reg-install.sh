@@ -5,7 +5,8 @@
 
 [ -z "${INFO_ABA+x}" ] && export INFO_ABA=1
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -36,7 +37,7 @@ aba_progress "START|reg_config"
 
 # Dispatch: remote (SSH) or local
 if [ "$reg_ssh_key" ]; then
-	exec scripts/reg-install-${vendor}-remote.sh "$@"
+	exec "$ABA_ROOT/scripts/reg-install-${vendor}-remote.sh" "$@"
 else
-	exec scripts/reg-install-${vendor}.sh "$@"
+	exec "$ABA_ROOT/scripts/reg-install-${vendor}.sh" "$@"
 fi

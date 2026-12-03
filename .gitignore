@@ -69,9 +69,11 @@ mirror/.*
 mirror/.??*
 mirror/.redhat-operator-index*
 mirror/mirror.conf*
+mirror/docker/
 mirror/docker-reg-image.tgz
 mirror/omr-image.tgz
 mirror/omr/
+mirror/quay/
 mirror/quay-ng-image.tgz
 mirror/quay-ng/
 mirror/cli

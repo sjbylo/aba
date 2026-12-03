@@ -1,7 +1,8 @@
 #!/bin/bash 
 # Script to generate the agent-config.yaml file.  macs.conf file can be used to hold a list of addresses.
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -334,7 +335,7 @@ aba_debug "arr_macs=${arr_macs[@]}"
 
 # Note that arr_ports, arr_ips, arr_dns_servers, arr_ntp_servers, arr_macs, mac_prefix, rendezvous_ip and others are exported vars and used by scripts/j2 
 [ -s agent-config.yaml ] && cp agent-config.yaml agent-config.yaml.backup
-scripts/j2 templates/$template_file > agent-config.yaml
+"$ABA_ROOT/scripts/j2" "$ABA_ROOT/templates/$template_file" > agent-config.yaml
 
 aba_success "$PWD/agent-config.yaml generated successfully!"
 

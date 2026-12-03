@@ -5,6 +5,7 @@
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 ROOT=$(pwd)
+export ABA_ROOT="$ROOT"
 
 pass=0
 fail=0

@@ -22,7 +22,8 @@
 # Omit for default weight of 1.  Rough categories:
 #   1-2 = seconds, 5 = tens of seconds, 10-20 = minutes, 50+ = many minutes
 
-source "$(dirname "$0")/include_all.sh"
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 # Submit a child's plan. The child prints PLAN lines and does not write
@@ -33,7 +34,7 @@ _emit_child_plan() {
 		if [ -n "$_line" ]; then
 			aba_progress "$_line"
 		fi
-	done < <(bash "$(dirname "$0")/$1" plan)
+	done < <(bash "$ABA_ROOT/scripts/$1" plan)
 	return 0
 }
 
@@ -107,6 +108,15 @@ case "$1" in
 	start)
 		aba_progress "PLAN|start_reg|Start registry|5"
 		aba_progress "PLAN|start_verify|Verify running|3"
+		;;
+
+	upgrade)
+		aba_progress "PLAN|reg_config|Validate configuration|2"
+		aba_progress "PLAN|reg_download|Prepare registry software|10"
+		aba_progress "PLAN|reg_cert|Renew server certificate|2"
+		aba_progress "PLAN|reg_upgrade|Upgrade registry|15"
+		aba_progress "PLAN|reg_postcfg|Configure credentials|3"
+		aba_progress "PLAN|reg_verify|Verify connectivity|2"
 		;;
 
 	# ── Bundle workflow (called from _progress_plan-bundle Makefile target) ──

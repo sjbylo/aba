@@ -13,8 +13,12 @@ ifndef DEBUG_ABA
 MAKEFLAGS += --no-print-directory
 endif
 
-TEMPLATES := ../templates
-SCRIPTS   := ../scripts
+# Recipes start scripts. This makefile is one directory below the repo.
+ABA_ROOT := $(abspath ..)
+export ABA_ROOT
+
+TEMPLATES := $(ABA_ROOT)/templates
+SCRIPTS   := $(ABA_ROOT)/scripts
 
 # Older versions created a mirror -> . self-link here; scp -r, WinSCP and cp -rL loop on it.
 # Their run_once tasks saved "make -sC mirror ..." with this dir as CWD, and replaying that needs the link.
@@ -56,7 +60,13 @@ else ifeq ($(arch),aarch64)
 else
   MR_ARCH := $(arch)
 endif
-MR_TARBALL := mirror-registry-$(MR_ARCH).tar.gz
+MR_TARBALL_NAME := mirror-registry-$(MR_ARCH).tar.gz
+# Archives always live under the repo's mirror/<vendor>/, even when make
+# runs in a named mirror directory.
+INSTALLER_MIRROR := $(ABA_ROOT)/mirror
+MR_TARBALL := $(INSTALLER_MIRROR)/quay/$(MR_TARBALL_NAME)
+DOCKER_REG_FILE := $(INSTALLER_MIRROR)/docker/docker-reg-image.tgz
+OMR_FILE := $(INSTALLER_MIRROR)/omr/omr-image.tgz
 
 # Determine registry prerequisite based on vendor and architecture.
 # Docker registry needs only the lightweight Docker image; Quay needs the full mirror-registry tarball.
@@ -64,11 +74,11 @@ MR_TARBALL := mirror-registry-$(MR_ARCH).tar.gz
 # arm64 always uses Docker (Quay binary not available for that architecture).
 _REG_VENDOR := $(shell grep '^reg_vendor=' mirror.conf 2>/dev/null | head -1 | cut -d= -f2- | sed 's/[[:space:]]*\#.*//')
 ifeq ($(_REG_VENDOR),docker)
-  _REGISTRY_PREREQ := docker-reg-image.tgz
+  _REGISTRY_PREREQ := $(DOCKER_REG_FILE)
 else ifeq ($(_REG_VENDOR),omr)
-  _REGISTRY_PREREQ := omr-image.tgz
+  _REGISTRY_PREREQ := $(OMR_FILE)
 else ifeq ($(arch),aarch64)
-  _REGISTRY_PREREQ := docker-reg-image.tgz
+  _REGISTRY_PREREQ := $(DOCKER_REG_FILE)
 else
   _REGISTRY_PREREQ := mirror-registry execution-environment.tar
 endif
@@ -93,11 +103,14 @@ endif
 
 # Verify SHA256 checksum of a downloaded file.
 # Usage: $(call verify-sha256,FILE,SHA256SUM_URL)
+# The published sums name the file, not its directory. sha256sum --check
+# opens that name in the current directory, so the check runs in the file's
+# directory. The Quay archive lives in mirror/quay/.
 # On failure: removes the file so Make retries from scratch next time.
 define verify-sha256
 	@echo -n "[ABA] Verifying checksum for $(1): "
 	@curl -f --retry 8 -sL -o $(1).sha256 $(2) && \
-		grep "  $(notdir $(1))$$" $(1).sha256 | sha256sum --check --status && \
+		grep "  $(notdir $(1))$$" $(1).sha256 | (cd $(dir $(1)) && sha256sum --check --status) && \
 		echo "valid!" || \
 		{ echo "INVALID or checksum unavailable! Removing $(1)."; rm -f $(1) $(1).sha256; exit 1; }
 endef
@@ -107,15 +120,10 @@ all: install
 ##@ Help-related tasks
 .PHONY: help
 help: ## Help
-	@cat ../others/help-mirror.txt
+	@cat $(ABA_ROOT)/others/help-mirror.txt
 
 init: .init 
-.init: ../aba.conf
-	ln -fs $(TEMPLATES) 
-	ln -fs $(SCRIPTS) 
-	ln -fs ../cli
-	ln -fs ../aba.conf
-	[ -L .index ] || { rm -rf .index 2>/dev/null; ln -fs ../.index; }
+.init: $(ABA_ROOT)/aba.conf
 	mkdir -p ~/.aba/mirror/$$(basename $$PWD)
 	ln -sfn ~/.aba/mirror/$$(basename $$PWD) regcreds
 	touch .init
@@ -141,7 +149,7 @@ unregister: .init
 	@touch .unavailable
 
 # If aba.conf does not exist, must abort!
-../aba.conf:
+$(ABA_ROOT)/aba.conf:
 	echo [ABA] "aba/aba.conf file missing! Please read the README.md on how to get started!"
 	@exit 1
 
@@ -168,7 +176,7 @@ isconf: imagesetconf ## Same as imagesetconf
 #   - ISC is always regenerated UNLESS the user has edited it after generation.
 #   - The .created file is touched after each generation; if the ISC file is newer
 #     than .created, it means the user modified it and their changes are preserved.
-data/imageset-config.yaml: ../aba.conf $(wildcard mirror.conf) $(wildcard ../images.conf) $(wildcard images.conf) catalogs-download catalogs-wait $(wildcard ../.index/*-operator-index-*)
+data/imageset-config.yaml: $(ABA_ROOT)/aba.conf $(wildcard mirror.conf) $(wildcard $(ABA_ROOT)/images.conf) $(wildcard images.conf) catalogs-download catalogs-wait $(wildcard $(ABA_ROOT)/.index/*-operator-index-*)
 	$(SCRIPTS)/reg-create-imageset-config.sh -f $(force)
 
 
@@ -185,9 +193,13 @@ _progress_plan-sync:
 
 .PHONY: save
 # Note that for a connected workstation or bastion there is no need to install all the required packages, only 'rpmsext' is needed.
-# For 'save' (mirrorToDisk) we need to download ALL CLI binaries because we don't know which OS will be used (RHEL8 or 9) internally. 
+# For 'save' (mirrorToDisk) we need to download ALL CLI binaries because we don't know which OS will be used (RHEL8 or 9) internally.
 # Note: catalogs-download dependency ensures catalogs start downloading; imageset config will wait for completion
-# Registry binaries: Quay tarball is required (fatal if missing); Docker image is best-effort (warn only).
+# Registry installers are the same. This host may be RHEL 9 or 10 while the
+# disconnected host is RHEL 8, or the other way around. OMR 3 runs only on
+# RHEL 9 and 10. Quay 2.0.13 is what RHEL 8 installs. Download all three.
+# Do not skip one because of this host's OS.
+# Quay tarball is required (fatal if missing); Docker and OMR images are best-effort (warn only).
 save: _progress_plan-save .init .rpmsext                                                 status-preflight data/imageset-config.yaml  ## Save images from the Internet to aba/mirror/data/mirror_000001.tar. Use --retry [count] to retry after failure.
 	@echo "[ABA] Downloading registry vendor binaries (Quay tarball, Docker image, OMR image) ..."
 	@$(MAKE) quay-tarball-pin
@@ -203,6 +215,10 @@ endif
 	@[ -f $(DOCKER_REG_FILE) ] || echo "[ABA] Warning: Docker registry image not available (docker.io may not be reachable). Bundle will not include Docker registry support."
 	@[ -f $(OMR_FILE) ] || echo "[ABA] Warning: OMR registry image not available. Bundle will not include OMR registry support."
 	$(SCRIPTS)/reg-save.sh          $(retry)
+	@# A failed oc-mirror save deletes mirror_*.tar and leaves this marker.
+	@# The next make expands an empty wildcard, so the marker looks current
+	@# and load is skipped. Remove it only after save succeeds so this make runs load.
+	@rm -f data/.images-loaded
 
 .PHONY: _progress_plan-save
 _progress_plan-save:
@@ -259,7 +275,6 @@ mirror-registry execution-environment.tar: $(MR_TARBALL) ## Extract the mirror-r
 	tar xmvzf $(MR_TARBALL) || { echo "[ABA] Error: $(MR_TARBALL) is corrupt or truncated. Deleting — re-run to re-download."; rm -f $(MR_TARBALL) mirror-registry execution-environment.tar image-archive.tar sqlite3.tar 2>/dev/null; exit 1; }
 
 # Per-vendor download targets (each has its own run-once ID — one ID per file, no races)
-# Use literal filenames (not variables) because DOCKER_REG_FILE/OMR_FILE are defined later
 .PHONY: download-quay-tarball download-docker-image download-omr-image quay-tarball-pin
 # A file saved from mirror-registry/latest may be 3.0.0. Replace it only when
 # this mirror's vendor is quay, then forget the quay download record so the
@@ -275,8 +290,8 @@ ifneq ($(arch),aarch64)
 	@$(MAKE) quay-tarball-pin
 	@$(MAKE) $(MR_TARBALL)
 endif
-download-docker-image: docker-reg-image.tgz
-download-omr-image: omr-image.tgz
+download-docker-image: $(DOCKER_REG_FILE)
+download-omr-image: $(OMR_FILE)
 
 .PHONY: download-registries
 download-registries: download-quay-tarball download-docker-image download-omr-image
@@ -288,19 +303,20 @@ download-registries: download-quay-tarball download-docker-image download-omr-im
 mirror_registry_url = https://mirror.openshift.com/pub/cgw/mirror-registry/2.0.13
 
 $(MR_TARBALL): ## Download the mirror-registry tarball for $(MR_ARCH)
-	echo [ABA] "Downloading $(mirror_registry_url)/$(MR_TARBALL) ..."
+	mkdir -p $(dir $@)
+	echo [ABA] "Downloading $(mirror_registry_url)/$(MR_TARBALL_NAME) ..."
 ifeq ($(arch),aarch64)
-	curl -f $(CURL_PROGRESS) -OL $(mirror_registry_url)/$(MR_TARBALL) || { \
-		echo "[ABA] ERROR: Failed to download $(MR_TARBALL)" ; \
+	curl -fL $(CURL_PROGRESS) -o $@ $(mirror_registry_url)/$(MR_TARBALL_NAME) || { \
+		echo "[ABA] ERROR: Failed to download $(MR_TARBALL_NAME)" ; \
 		echo "[ABA] The mirror-registry binary for arm64 may not be available yet." ; \
 		echo "[ABA] Check $(mirror_registry_url) for available builds." ; \
 		echo "[ABA] Workaround: use a Docker registry instead -- set reg_vendor=docker in mirror.conf and run 'aba -d mirror install'" ; \
 		exit 1 ; \
 	}
 else
-	curl -f $(CURL_PROGRESS) -OL $(mirror_registry_url)/$(MR_TARBALL)
+	curl -fL $(CURL_PROGRESS) -o $@ $(mirror_registry_url)/$(MR_TARBALL_NAME)
 endif
-	file $(MR_TARBALL) | grep -q "gzip compressed data"
+	file $@ | grep -q "gzip compressed data"
 	$(call verify-sha256,$@,$(mirror_registry_url)/sha256sum.txt)
 
 # Docker registry image for air-gapped environments.
@@ -309,16 +325,19 @@ endif
 # if this file is missing there, the bundle was not properly created.
 # Ignore pull errors on connected side since docker.io may not be whitelisted.
 DOCKER_REG_IMAGE := docker.io/library/registry:latest
-DOCKER_REG_FILE  := docker-reg-image.tgz
 $(DOCKER_REG_FILE):
-	@$(SCRIPTS)/download-docker-reg-image.sh $(DOCKER_REG_IMAGE) $(DOCKER_REG_FILE)
+	@mkdir -p $(dir $@)
+	@$(SCRIPTS)/download-docker-reg-image.sh $(DOCKER_REG_IMAGE) $@
 
 # omr registry image (Go-based single-binary Quay mirror registry)
+# registry.redhat.io rejects the pull until the pull secret is in the container
+# auth files. reg-save.sh writes those files only after this recipe has finished.
 OMR_IMAGE ?= registry.redhat.io/openshift/mirror-registry-rhel9:v3.0
-OMR_FILE  := omr-image.tgz
 $(OMR_FILE):
-	@echo "[ABA] Pulling $(OMR_IMAGE) and saving to $(OMR_FILE) ..."
-	@podman pull $(OMR_IMAGE) && podman save -o $(OMR_FILE) $(OMR_IMAGE)
+	@mkdir -p $(dir $@)
+	@$(SCRIPTS)/create-containers-auth.sh
+	@echo "[ABA] Pulling $(OMR_IMAGE) and saving to $@ ..."
+	@podman pull $(OMR_IMAGE) && podman save -o $@ $(OMR_IMAGE)
 
 .PHONY: install-docker-registry
 install-docker-registry:
@@ -451,6 +470,15 @@ start: .init _progress_plan-start   ## Start a previously stopped mirror registr
 _progress_plan-start:
 	@$(SCRIPTS)/progress-plan.sh start
 
+# Reads ~/.aba/mirror/<name>/state.sh, not mirror.conf, so only .init is needed.
+.PHONY: upgrade
+upgrade: .init _progress_plan-upgrade   ## Upgrade the installed Quay mirror registry and renew its server cert.
+	$(SCRIPTS)/reg-upgrade.sh
+
+.PHONY: _progress_plan-upgrade
+_progress_plan-upgrade:
+	@$(SCRIPTS)/progress-plan.sh upgrade
+
 .PHONY: cluster
 cluster:
 	@echo [ABA] "Run: 'aba cluster ...' from ABA's top-level directory" >&2
@@ -494,11 +522,10 @@ reset:                # Clean up all files. Only use if you know what you're doi
 	@$(SCRIPTS)/run-once.sh -r -i "mirror:reg:download:docker"
 	@$(SCRIPTS)/run-once.sh -r -i "mirror:reg:download:omr"
 	make clean
-	rm -rf *.tar mirror-registry omr
+	rm -rf *.tar mirror-registry omr quay docker
 	rm -rf regcreds
 	@[ -f mirror.conf ] && mv mirror.conf mirror.conf.bk && echo "[ABA] mirror.conf backed up to mirror.conf.bk" || true
 	rm -rf          oc-mirror-workspace 
-	rm -f $(DOCKER_REG_FILE)
 	rm -rf mirror-registry-*.tar.gz
 	rm -f *.conf *.yaml 
 	rm -rf data 

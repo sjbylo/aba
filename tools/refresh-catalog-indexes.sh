@@ -22,8 +22,8 @@
 #   Release tags are immutable -- never force-move them for catalog updates.
 
 cd "$(dirname "$0")/.."
-
-source scripts/include_all.sh
+export ABA_ROOT="$PWD"
+source "$ABA_ROOT/scripts/include_all.sh"
 
 CATALOGS_DIR="catalogs"
 INDEX_DIR=".index"
@@ -305,7 +305,7 @@ if [[ ${#needs_download[@]} -gt 0 ]]; then
 		printf -v _label "%-18s  v%-5s" "$catalog" "$ver"
 
 		echo "  ${_label} ..."
-		if scripts/download-catalog-index.sh "$catalog" "$ver"; then
+		if "$ABA_ROOT/scripts/download-catalog-index.sh" "$catalog" "$ver"; then
 			# Save content layer digest for future change detection
 			local cld
 			cld=$(_get_content_layer_digest "$remote_ref") || cld=""
@@ -411,7 +411,7 @@ echo ""
 echo "=== Phase 2: Verifying catalogs ==="
 verify_failed=()
 _prev_ver=""
-source scripts/catalog-extract-functions.sh
+source "$ABA_ROOT/scripts/catalog-extract-functions.sh"
 
 for ver in "${VERSIONS[@]}"; do
 	for catalog in "${CATALOGS[@]}"; do

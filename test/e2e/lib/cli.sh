@@ -87,7 +87,7 @@ _usage() {
 	  -R, --recreate-vms     Force reclone conN/disN from golden (scoped to -p)
 	  -y, --yes              Auto-accept prompts
 	  -q, --quiet            CI mode (implies -y)
-	  -o, --os RHEL          RHEL version for pool VMs (rhel8|rhel9|rhel10)
+	  -o, --os RHEL          RHEL version for the pools in -p (rhel8|rhel9|rhel10). Written into pools.conf.
 	  -v, --vmware-conf F    Path to vmware.conf (e.g. ~/.vmware-esxi.conf)
 	  -u, --user USER        SSH user for both conN and disN
 	  --con-user USER        SSH user for conN only
@@ -203,6 +203,64 @@ _pool_conf_get() {
 }
 
 _pool_rhel_ver() { _pool_conf_get "$1" "$2" INT_BASTION_RHEL_VER rhel8; }
+
+# Write --os into pools.conf for the pools this run is actually configuring.
+# A later run with no --os reads this file. A daemon that only injects suites
+# does not call this, because that invocation does not change the pool OS.
+# Updates INT_BASTION_RHEL_VER and the aba-e2e-template-rhelN token. Other
+# lines, including comments, stay as they are.
+_persist_pool_os() {
+	local pools_file="$1" os="$2" pools="$3"
+	[ -n "$os" ] || return 0
+	[ -n "$pools" ] || return 0
+	[ -f "$pools_file" ] || return 1
+	case "$os" in
+		rhel8|rhel9|rhel10) ;;
+		*)
+			echo "ERROR: --os must be rhel8, rhel9, or rhel10 (got $os)" >&2
+			return 1
+			;;
+	esac
+
+	local tmp line new pnum tok want p changed=""
+	tmp=$(mktemp)
+	while IFS= read -r line || [ -n "$line" ]; do
+		if [[ "$line" =~ ^[[:space:]]*# ]] || [ -z "${line//[[:space:]]/}" ]; then
+			printf '%s\n' "$line"
+			continue
+		fi
+		pnum=""
+		for tok in $line; do
+			case "$tok" in
+				POOL_NUM=*) pnum="${tok#POOL_NUM=}" ;;
+			esac
+		done
+		want=""
+		for p in $pools; do
+			[ "$p" = "$pnum" ] && want=1 && break
+		done
+		new="$line"
+		if [ -n "$want" ]; then
+			new=$(printf '%s\n' "$line" | sed -E \
+				-e "s/aba-e2e-template-rhel[0-9]+/aba-e2e-template-${os}/" \
+				-e "s/INT_BASTION_RHEL_VER=rhel[0-9]+/INT_BASTION_RHEL_VER=${os}/")
+			if [[ "$line" != *"INT_BASTION_RHEL_VER="* ]]; then
+				new="${new} INT_BASTION_RHEL_VER=${os}"
+			fi
+			if [ "$new" != "$line" ]; then
+				changed="${changed} ${pnum}"
+			fi
+		fi
+		printf '%s\n' "$new"
+	done < "$pools_file" > "$tmp"
+
+	if [ -n "$changed" ]; then
+		mv "$tmp" "$pools_file"
+		echo "  pools.conf:${changed} set to ${os}"
+	else
+		rm -f "$tmp"
+	fi
+}
 _pool_vmware_conf() { _pool_conf_get "$1" "$2" VMWARE_CONF; }
 _pool_con_user() { _pool_conf_get "$1" "$2" CON_SSH_USER; }
 _pool_dis_user() { _pool_conf_get "$1" "$2" DIS_SSH_USER; }

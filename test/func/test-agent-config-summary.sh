@@ -3,6 +3,7 @@
 # The shape follows the local example scripts. This checks the product script.
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 
 pass=0
 fail=0

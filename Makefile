@@ -6,8 +6,12 @@ ifndef DEBUG_ABA
 MAKEFLAGS += --no-print-directory
 endif
 
-TEMPLATES = templates
-SCRIPTS   = scripts
+# Recipes start scripts. Those scripts need the repo root, which is this directory.
+ABA_ROOT := $(abspath .)
+export ABA_ROOT
+
+TEMPLATES = $(ABA_ROOT)/templates
+SCRIPTS   = $(ABA_ROOT)/scripts
 name     ?= standard	# def. cluster name
 type     ?=		# cluster type (sno|compact|standard), empty = use existing or template default
 #light    ?=		# by def. do not create light install bundle
@@ -126,15 +130,15 @@ cluster:  aba.conf  ## Initialize install dir and install OpenShift with your op
 #FIXME: Remove? Use -a
 .PHONY: ask
 ask: # Automatically accept the default answer to all prompts. Set 'ask' in aba.conf to 'true'.
-	@[ ! -s aba.conf ] && cp templates/aba.conf . || true
-	@[ -s aba.conf ] && sed -i "s/^ask=.*/ask=true/g" aba.conf && echo [ABA] value ask has been set to true in aba.conf.
+	@[ ! -s $(ABA_ROOT)/aba.conf ] && cp $(ABA_ROOT)/templates/aba.conf $(ABA_ROOT)/aba.conf || true
+	@[ -s $(ABA_ROOT)/aba.conf ] && sed -i "s/^ask=.*/ask=true/g" $(ABA_ROOT)/aba.conf && echo [ABA] value ask has been set to true in aba.conf.
 #.PHONY: setask
 #setask: ask
 
 .PHONY: noask
 noask:  # Disable prompts. Use 'aba --noask' or 'aba -Y' instead.
-	@[ ! -s aba.conf ] && cp templates/aba.conf . || true
-	@[ -s aba.conf ] && sed -i "s/^ask=.*/ask=false/g" aba.conf && echo [ABA] value ask has been set to false in aba.conf.
+	@[ ! -s $(ABA_ROOT)/aba.conf ] && cp $(ABA_ROOT)/templates/aba.conf $(ABA_ROOT)/aba.conf || true
+	@[ -s $(ABA_ROOT)/aba.conf ] && sed -i "s/^ask=.*/ask=false/g" $(ABA_ROOT)/aba.conf && echo [ABA] value ask has been set to false in aba.conf.
 #.PHONY: setnoask
 #setnoask: noask
 

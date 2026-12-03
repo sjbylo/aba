@@ -16,8 +16,12 @@ ifndef DEBUG_ABA
 MAKEFLAGS += --no-print-directory
 endif
 
-TEMPLATES = ../templates
-SCRIPTS   = ../scripts
+# Recipes start scripts. This makefile is one directory below the repo.
+ABA_ROOT := $(abspath ..)
+export ABA_ROOT
+
+TEMPLATES = $(ABA_ROOT)/templates
+SCRIPTS   = $(ABA_ROOT)/scripts
 
 os     := $(strip $(shell uname -o))
 arch   := $(strip $(shell uname -m))
@@ -97,7 +101,7 @@ endif
 govc_tar_file := govc_Linux_$(govc_arch).tar.gz
 
 # Include aba.conf if it exists
--include ../aba.conf
+-include $(ABA_ROOT)/aba.conf
 ocp_version := $(strip $(shell echo $(ocp_version)))
 platform := $(strip $(shell echo $(platform)))
 
@@ -189,14 +193,13 @@ endef
 # so every ~/bin/* target also depends on the ~/bin directory via order-only prerequisite.
 .init:
 	mkdir -p ~/bin
-	ln -fs ../scripts
 	touch .init
 
 ~/bin:
 	mkdir -p ~/bin
 
 # aba.conf should never be missing!
-../aba.conf:
+$(ABA_ROOT)/aba.conf:
 	@echo "[ABA] aba/aba.conf missing! Run 'aba' for interactive mode or read the README.md file on how to get started!"
 	@exit 1
 
@@ -245,8 +248,8 @@ openshift_install_url	:= https://mirror.openshift.com/pub/openshift-v$(ocp_major
 # helpers; ${1:?} would abort the shell.
 ifeq ($(distribution),okd)
   ifneq ($(strip $(ocp_version)),)
-    openshift_install_url	:= $(shell bash -c 'source ../scripts/dist.sh; dist_load; dist_cli_base_url "$(ocp_version)"')
-    openshift_install_file	:= $(shell bash -c 'source ../scripts/dist.sh; dist_load; dist_cli_install_file "$(os)" "$(ARCH)" "$(ocp_version)"')
+    openshift_install_url	:= $(shell bash -c 'source $(ABA_ROOT)/scripts/dist.sh; dist_load; dist_cli_base_url "$(ocp_version)"')
+    openshift_install_file	:= $(shell bash -c 'source $(ABA_ROOT)/scripts/dist.sh; dist_load; dist_cli_install_file "$(os)" "$(ARCH)" "$(ocp_version)"')
     rhel9_oc_url		:= $(openshift_install_url)/$(rhel9_oc_tar_file)
     rhel8_oc_url		:= $(openshift_install_url)/$(rhel8_oc_tar_file)
   endif
@@ -761,14 +764,14 @@ out-install-extra-available:
 
 .PHONY: clean
 clean: ## Clean up installed binaries
-	@../scripts/cli-install-all.sh --reset
+	@$(SCRIPTS)/cli-install-all.sh --reset
 	@rm -f ~/bin/{oc,kubectl,oc-mirror,openshift-install,govc,butane,virtctl,kn,tkn,helm,opm,argocd,roxctl} *sha256sum.txt *.sha256
 	@rm -rf .tmp.*
 
 .PHONY: reset
 reset: clean  ## Clean up everything (tarballs + binaries). Only use if you know what you are doing!
-	@../scripts/cli-download-all.sh --reset
-	@../scripts/cli-download-all.sh --reset --extra || true
+	@$(SCRIPTS)/cli-download-all.sh --reset
+	@$(SCRIPTS)/cli-download-all.sh --reset --extra || true
 	@rm -f *.tar.gz .init butane* virtctl-* roxctl-* .*.tmp .*.tmp.sha256
 	@rm -rf .tmp.*
 	@rm -f scripts

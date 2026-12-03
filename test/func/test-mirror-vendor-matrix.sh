@@ -159,6 +159,33 @@ _is_local() {
 	[[ "$h" == "localhost" || "$h" == "127.0.0.1" || "$h" == "$my_fqdn" || "$h" == "$my_short" ]]
 }
 
+# OMR 3 runs on RHEL 9 and RHEL 10 only. A refusal with that message is a pass.
+_omr_target_supported() {
+	local host="$1" line id ver major
+	if _is_local "$host"; then
+		line=$(. /etc/os-release; printf '%s %s' "$ID" "$VERSION_ID")
+	else
+		line=$(ssh -F "$SSH_CONF" -o BatchMode=yes "steve@$host" '. /etc/os-release; printf "%s %s" "$ID" "$VERSION_ID"') || return 1
+	fi
+	id=${line%% *}
+	ver=${line#* }
+	[ "$id" = rhel ] || return 1
+	major=${ver%%.*}
+	[ "$major" = 9 ] || [ "$major" = 10 ]
+}
+
+_assert_omr_refused() {
+	local cmd="$1" out rc _errexit=0
+	case $- in *e*) _errexit=1 ;; esac
+	set +e
+	out=$(eval "$cmd" 2>&1)
+	rc=$?
+	[ "$_errexit" -eq 1 ] && set -e
+	printf '%s\n' "$out"
+	[ "$rc" -ne 0 ] || return 1
+	printf '%s\n' "$out" | grep -F -q 'OMR 3 runs only on RHEL 9 or RHEL 10'
+}
+
 # ---- Helpers (same logic as E2E suite) -------------------------------------
 
 _vm_dir() {
@@ -221,12 +248,12 @@ _vm_url() {
 
 _vm_push() {
 	local dn="$1" dest="$2"
-	echo "cd $dn && source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo copy --dest-tls-verify=false --dest-authfile \$HOME/.aba/mirror/$dn/pull-secret-mirror.json docker://$_IMG_SRC docker://\${reg_host}:\${reg_port}\${reg_path}/$dest"
+	echo "cd $dn && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo copy --dest-tls-verify=false --dest-authfile \$HOME/.aba/mirror/$dn/pull-secret-mirror.json docker://$_IMG_SRC docker://\${reg_host}:\${reg_port}\${reg_path}/$dest"
 }
 
 _vm_check() {
 	local dn="$1" img="$2"
-	echo "cd $dn && source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --tls-verify=false --authfile \$HOME/.aba/mirror/$dn/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/$img | grep -q Digest"
+	echo "cd $dn && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --tls-verify=false --authfile \$HOME/.aba/mirror/$dn/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/$img | grep -q Digest"
 }
 
 # Assert a value in state.sh for a given mirror dir
@@ -294,6 +321,17 @@ _vm_test() {
 
 	# Phase 1: install → verify → push img1 → check img1
 	run "Create mirror dir" "aba mirror --name $dn"
+
+	if [ "$v" = omr ] && ! _omr_target_supported "$_host"; then
+		if _assert_omr_refused "aba -d $dn install $flags"; then
+			_log "PASS  OMR 3 refuses this host"
+		else
+			_log "FAIL  OMR 3 did not refuse this host"
+			_test_failed=1
+		fi
+		rm -rf "$dn" "$HOME/.aba/mirror/$dn"
+		return 0
+	fi
 
 	run "Install registry (pw=$_pw)" "aba -d $dn install $flags"
 	run "Verify registry" "aba -d $dn verify"
@@ -561,11 +599,20 @@ run "Verify Quay" "aba -d $_VS_DN verify"
 run "Push image (quay)" "$(_vm_push "$_VS_DN" "sa-vswitch/img:quay")"
 run "Uninstall Quay (keep data)" "aba -d $_VS_DN uninstall"
 
-run "Install omr (vendor switch)" \
-	"aba -d $_VS_DN install --vendor omr -H $DIS_HOST -k ~/.ssh/id_rsa --reg-ssh-user steve --reg-port 6501 --reg-password '$_VS_PW' --data-dir '~/sa-vm-data/${_VS_DN}'"
-run "Verify omr" "aba -d $_VS_DN verify"
-run "Push image (omr)" "$(_vm_push "$_VS_DN" "sa-vswitch/img:omr")"
-run "Uninstall omr (delete data)" "aba -d $_VS_DN uninstall --delete-data"
+if _omr_target_supported "$DIS_HOST"; then
+	run "Install omr (vendor switch)" \
+		"aba -d $_VS_DN install --vendor omr -H $DIS_HOST -k ~/.ssh/id_rsa --reg-ssh-user steve --reg-port 6501 --reg-password '$_VS_PW' --data-dir '~/sa-vm-data/${_VS_DN}'"
+	run "Verify omr" "aba -d $_VS_DN verify"
+	run "Push image (omr)" "$(_vm_push "$_VS_DN" "sa-vswitch/img:omr")"
+	run "Uninstall omr (delete data)" "aba -d $_VS_DN uninstall --delete-data"
+else
+	if _assert_omr_refused "aba -d $_VS_DN install --vendor omr -H $DIS_HOST -k ~/.ssh/id_rsa --reg-ssh-user steve --reg-port 6501 --reg-password '$_VS_PW' --data-dir '~/sa-vm-data/${_VS_DN}'"; then
+		_log "PASS  OMR 3 refuses this host"
+	else
+		_log "FAIL  OMR 3 did not refuse this host"
+		_test_failed=1
+	fi
+fi
 run "Assert port free" "! curl -sk --connect-timeout 3 https://${DIS_HOST}:6501/v2/"
 run "Assert dir removable" "rm -rf $_VS_DN $HOME/.aba/mirror/$_VS_DN"
 
@@ -583,6 +630,16 @@ for _pr_vendor in docker quay omr; do
 	_PR_DN="sa-vm-portreuse-${_pr_vendor}"
 
 	run "Create mirror dir (${_pr_vendor})" "aba mirror --name $_PR_DN"
+	if [ "$_pr_vendor" = omr ] && ! _omr_target_supported "$DIS_HOST"; then
+		if _assert_omr_refused "aba -d $_PR_DN install --vendor omr -H $DIS_HOST -k ~/.ssh/id_rsa --reg-ssh-user steve --reg-port $_PR_PORT --reg-password '$_PR_PW' --data-dir '~/sa-vm-data/${_PR_DN}'"; then
+			_log "PASS  OMR 3 refuses this host"
+		else
+			_log "FAIL  OMR 3 did not refuse this host"
+			_test_failed=1
+		fi
+		rm -rf "$_PR_DN" "$HOME/.aba/mirror/$_PR_DN"
+		continue
+	fi
 	run "Install ${_pr_vendor} on :${_PR_PORT}" \
 		"aba -d $_PR_DN install --vendor ${_pr_vendor} -H $DIS_HOST -k ~/.ssh/id_rsa --reg-ssh-user steve --reg-port $_PR_PORT --reg-password '$_PR_PW' --data-dir '~/sa-vm-data/${_PR_DN}'"
 	run "Verify ${_pr_vendor} on :${_PR_PORT}" "aba -d $_PR_DN verify"

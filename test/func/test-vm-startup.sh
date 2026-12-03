@@ -19,6 +19,8 @@ REPO=$WORK/repo
 CL=$REPO/vm1
 mkdir -p "$WORK/bin" "$CL/iso-agent-based/auth"
 cp -a "$ROOT/scripts" "$REPO/scripts"
+# The copy finds this directory as the root, so it runs the stubs below.
+printf '%s\n' '# Top level Makefile' > "$REPO/Makefile"
 printf '#!/bin/bash\nexit 0\n' > "$REPO/scripts/cli-install-all.sh"
 chmod +x "$REPO/scripts/cli-install-all.sh"
 ln -s "$REPO/scripts" "$CL/scripts"
@@ -59,6 +61,21 @@ if [[ "\$args" == *"get nodes"* && "\$args" == *"Ready"* ]]; then
 	for _n in \$NODES; do echo True; done
 	exit 0
 fi
+# First read is still cordoned. After every node was uncordoned, the re-read is clean.
+if [[ "\$args" == *"node.kubernetes.io/unschedulable"* ]]; then
+	_done=1
+	for _n in \$NODES; do
+		grep -q "adm uncordon \$_n" "$WORK/oc.log" || _done=
+	done
+	for _n in \$NODES; do
+		if [ "\$_done" ]; then
+			printf '%s||\n' "\$_n"
+		else
+			printf '%s|true|yes\n' "\$_n"
+		fi
+	done
+	exit 0
+fi
 if [[ "\$args" == *"get nodes"* && "\$args" == *"metadata.name"* ]]; then
 	echo "\$NODES"
 	exit 0
@@ -92,7 +109,7 @@ printf 'clusters:\n- cluster:\n    server: https://api.vm1.example.com:6443\n' >
 _startup() {
 	rm -f "$WORK/aba.log" "$WORK/oc.log"
 	export NODES="$1" INFO_ABA=1 PATH="$WORK/bin:$PATH"
-	out=$(cd "$CL" && timeout 90 bash scripts/cluster-startup.sh 2>&1) && rc=0 || rc=$?
+	out=$(cd "$CL" && ABA_ROOT="$REPO" timeout 90 bash scripts/cluster-startup.sh 2>&1) && rc=0 || rc=$?
 }
 
 echo

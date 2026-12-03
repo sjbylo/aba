@@ -1,7 +1,8 @@
 #!/bin/bash
 # Start up the cluster.  Need to uncordon to allow pods to run again.
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -16,7 +17,7 @@ else
 	platform=${platform:-bm}
 fi
 
-scripts/progress-plan.sh cluster-startup
+"$ABA_ROOT/scripts/progress-plan.sh" cluster-startup
 aba_progress "START|su_power"
 
 # Resolve kubeconfig (prefer externalized state under ~/.aba/, fall back to local)
@@ -31,7 +32,7 @@ fi
 export KUBECONFIG="$_kc"
 
 #aba_info "Ensuring CLI binaries are installed"
-scripts/cli-install-all.sh --wait oc
+"$ABA_ROOT/scripts/cli-install-all.sh" --wait oc
 
 server_url=$(grep " server: " "$KUBECONFIG" | awk '{print $NF}' | head -1)
 cluster_name=$(echo $server_url| grep -o -E '(([a-zA-Z](-?[a-zA-Z0-9])*)\.)+[a-zA-Z]{2,}:[0-9]{2,}' | sed "s/^api\.//g")
@@ -92,7 +93,7 @@ if [ "$platform" = "bm" ]; then
 			# ask -y: Enter and ask=false power the nodes on.
 			# aba -y sets ASK_OVERRIDE, so ask() answers yes and powers them on too.
 			ask -y "Power on bare-metal nodes via BMC" || _bm_startup_stop
-			scripts/bm-power.sh On || _bm_startup_stop
+			"$ABA_ROOT/scripts/bm-power.sh" On || _bm_startup_stop
 		# No BMC hosts: still prompt when ask=false. aba -y answers yes and waits.
 		elif ! ask -y --always "$(_bm_startup_ask)"; then
 			_bm_startup_stop
@@ -204,21 +205,21 @@ fi
 aba_progress "DONE|su_api"
 aba_progress "START|su_nodes"
 
-uncordon_all_nodes() { for node in $($OC get nodes -o jsonpath='{.items[*].metadata.name}'); do $OC adm uncordon ${node}; done; }
-
+# Re-read after each uncordon. oc adm uncordon can exit 0 and leave the cordon.
 sleep 5 	# Sometimes need to wait to avoid uncordon errors!
 
 aba_info "Making all nodes schedulable (uncordon):"
-if ! aba_wait_show "Uncordon all nodes" 5 600 uncordon_all_nodes; then
-	aba_warn "Uncordon did not fully complete after 10 minutes, continuing ..."
+if ! aba_wait_show "Uncordon all nodes" 5 600 cluster_uncordon_unschedulable; then
+	aba_progress "FAIL|su_nodes"
+	aba_progress "ERROR|Nodes still unschedulable after 10 min"
+	aba_progress "NEXT|Check 'oc get nodes', then run aba rescue"
+	aba_abort "Nodes are still unschedulable after 10 minutes."
 fi
 
 # Wait for this command to work!
 if ! aba_wait_show "Waiting for cluster API after uncordon" 10 300 _cluster_startup_oc_get_nodes; then
 	aba_warn "Could not reach cluster API after 5 minutes, continuing ..."
 fi
-
-all_nodes_ready() { aba_debug "Running: $OC get nodes (all_nodes_ready check)"; [ -z "$($OC get nodes -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' | grep -v ^True$)" ]; }
 
 check_and_approve_csrs() {
 	# Keep on watching for and approving those CSRs ...
@@ -246,14 +247,20 @@ trap '_rc=$?; trap - ERR; kill $pid &>/dev/null; wait $pid 2>/dev/null; exit $_r
 aba_progress "DONE|su_nodes"
 
 aba_progress "START|su_nodes_ready"
-# Wait for all nodes in Ready state
-if ! all_nodes_ready; then
-	if ! aba_wait_show "Waiting for all nodes Ready (Ctrl-C to skip)" 10 600 all_nodes_ready; then
+# Wait for all nodes in Ready state. SchedulingDisabled must not pass this.
+if ! cluster_all_nodes_ready; then
+	if ! aba_wait_show "Waiting for all nodes Ready (Ctrl-C to skip)" 10 600 cluster_all_nodes_ready; then
+		if ! cluster_nodes_schedulable; then
+			aba_progress "FAIL|su_nodes_ready"
+			aba_progress "ERROR|Nodes are Ready but still unschedulable"
+			aba_progress "NEXT|Check 'oc get nodes', then run aba rescue"
+			aba_abort "Nodes are still unschedulable."
+		fi
 		aba_warn "Not all nodes are 'Ready' yet, but continuing ..."
 	fi
 fi
 
-if all_nodes_ready; then
+if cluster_all_nodes_ready; then
 	aba_success "All nodes are ready!"
 fi
 

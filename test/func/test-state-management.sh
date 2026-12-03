@@ -4,6 +4,7 @@
 
 cd "$(dirname "$0")/../.."
 REPO_ROOT="$PWD"
+export ABA_ROOT="$REPO_ROOT"
 
 GREEN='\033[0;32m'
 RED='\033[0;31m'

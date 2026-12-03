@@ -10,7 +10,7 @@
 # Prerequisites: catalog indexes in mirror/.index/
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-ABA_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
+export ABA_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
 MIRROR_DIR="$ABA_ROOT/mirror"
 
 VERBOSE=0
@@ -156,7 +156,7 @@ generate_isc() {
 	# Run in mirror/ with force to always regenerate
 	local rc=0
 	_isc_stderr="$tmpdir/stderr.log"
-	(cd "$MIRROR_DIR" && INFO_ABA= scripts/reg-create-imageset-config.sh -f force) \
+	(cd "$MIRROR_DIR" && INFO_ABA= "$ABA_ROOT/scripts/reg-create-imageset-config.sh" -f force) \
 		2>"$_isc_stderr" || rc=$?
 
 	# Restore original configs immediately
@@ -197,6 +197,11 @@ for _ver in 4.21 4.22; do
 		if [ ! -s "$MIRROR_DIR/.index/${_cat}-index-v${_ver}" ] && [ -s "$ABA_ROOT/catalogs/${_cat}-index-v${_ver}" ]; then
 			mkdir -p "$MIRROR_DIR/.index"
 			cp "$ABA_ROOT/catalogs/${_cat}-index-v${_ver}" "$MIRROR_DIR/.index/"
+		fi
+		# reg-create-imageset-config.sh reads $ABA_ROOT/.index, not mirror/.index.
+		if [ ! -s "$ABA_ROOT/.index/${_cat}-index-v${_ver}" ] && [ -s "$ABA_ROOT/catalogs/${_cat}-index-v${_ver}" ]; then
+			mkdir -p "$ABA_ROOT/.index"
+			cp "$ABA_ROOT/catalogs/${_cat}-index-v${_ver}" "$ABA_ROOT/.index/"
 		fi
 	done
 done

@@ -1,12 +1,9 @@
 #!/bin/bash -e
 # Create a install bundle which can be used to install OpenShift in an air-gapped env.
 
-# Derive aba root from script location (this script is in scripts/)
-# Use pwd -P to resolve symlinks (important when called via cluster-dir/scripts/ symlink)
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
-cd "$SCRIPT_DIR/.." || exit 1
-
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
+cd "$ABA_ROOT" || exit 1
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -17,7 +14,7 @@ _wait_for_cli_downloads() {
 	aba_progress "START|bnd_cli_wait"
 	local _max=3
 	for (( _try=1; _try<=_max; _try++ )); do
-		if scripts/cli-download-all.sh --wait >&2; then
+		if "$ABA_ROOT/scripts/cli-download-all.sh" --wait >&2; then
 			# Optional convenience CLIs (warn-and-continue — not required by ABA)
 			cli_download_extra_clis --wait >&2
 			aba_progress "DONE|bnd_cli_wait"
@@ -25,7 +22,7 @@ _wait_for_cli_downloads() {
 		fi
 		[ $_try -lt $_max ] || { aba_progress "FAIL|bnd_cli_wait"; aba_info "CLI download failed after $_max attempts." >&2; return 1; }
 		aba_info "CLI download failed (attempt $_try/$_max), resetting and retrying in 30s ..." >&2
-		scripts/cli-download-all.sh --reset >&2
+		"$ABA_ROOT/scripts/cli-download-all.sh" --reset >&2
 		sleep 30
 	done
 }
@@ -73,7 +70,7 @@ aba_debug "Config: aba.conf ask=$ask ASK_OVERRIDE=$ASK_OVERRIDE"
 
 # This will have been completed beforehand, but just in case!
 aba_debug "Installing required RPMs from templates/rpms-external.txt"
-install_rpms $(cat templates/rpms-external.txt) || exit 1
+install_rpms $(cat "$ABA_ROOT/templates/rpms-external.txt") || exit 1
 
 
 aba_debug "Normalizing and verifying aba.conf"
@@ -81,7 +78,7 @@ source <(normalize-aba-conf)
 verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
 aba_debug "Configuration verified: ocp_version=$ocp_version ocp_channel=$ocp_channel"
 
-scripts/progress-plan.sh bundle
+"$ABA_ROOT/scripts/progress-plan.sh" bundle
 aba_progress "START|bnd_preflight"
 
 # Warn if release images are excluded — bundle can't install a cluster
@@ -93,7 +90,7 @@ fi
 
 # Kick off CLI downloads early (non-blocking) so they run in parallel with oc-mirror
 aba_debug "Starting CLI downloads in background (will be waited on later)"
-scripts/cli-download-all.sh
+"$ABA_ROOT/scripts/cli-download-all.sh"
 cli_download_extra_clis
 
 if [ "$bundle_dest_file" = "-" ]; then
@@ -147,7 +144,14 @@ if [ "$force" ]; then
 	if [ -d mirror/data ]; then
 		aba_debug "Cleaning ABA-owned files in mirror/data (preserving oc-mirror working-dir/)"
 		aba_warn "Deleting ABA-owned files under aba/mirror/data/ (--force set)" >&2
-		rm -f mirror/data/imageset*.yaml mirror/data/mirror_*.tar mirror/data/aba-transfer*.* mirror/data/.created mirror/data/.isc-pinned
+		# A caller-owned ImageSet file stays. The archives are still removed
+		# so the next save writes them again from that file.
+		if aba_isc_is_user_managed; then
+			aba_warn "Keeping user-managed imageset-config.yaml (--force set)" >&2
+			rm -f mirror/data/mirror_*.tar mirror/data/aba-transfer*.* mirror/data/.isc-pinned
+		else
+			rm -f mirror/data/imageset*.yaml mirror/data/mirror_*.tar mirror/data/aba-transfer*.* mirror/data/.created mirror/data/.isc-pinned
+		fi
 		aba_debug "ABA-owned files removed (working-dir/ preserved)"
 	else
 		aba_debug "mirror/data directory doesn't exist"
@@ -185,7 +189,7 @@ fi
 aba_debug "Checking if repository is already in use"
 if [ -d mirror/data ]; then
 	aba_debug "mirror/data directory exists, checking for existing files"
-	if [ mirror/data/imageset-config.yaml -nt mirror/data/.created ]; then
+	if aba_isc_is_user_managed mirror/data/imageset-config.yaml; then
 		aba_debug "imageset-config.yaml has been modified since creation"
 		# Detect if any image-set archive files exist
 		ls mirror/data/mirror_*\.tar >/dev/null 2>&1 && image_set_files_exist=1

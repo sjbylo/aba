@@ -9,11 +9,12 @@
 
 [ -z "${INFO_ABA+x}" ] && export INFO_ABA=1
 
-source scripts/reg-common.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/reg-common.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
-reg_pre_uninstall "Quay"
+reg_load_state "Quay"
 
 if ask -n --auto-yes "Uninstall Quay mirror registry on localhost, installed at $reg_host:$reg_port (root: $reg_root)"; then
 

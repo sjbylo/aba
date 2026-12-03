@@ -26,6 +26,7 @@ set -e
 # ============================================================================
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 
 GREEN='\033[0;32m'
 RED='\033[0;31m'
@@ -66,11 +67,11 @@ else
 	test_pass "Uses tabs for indentation"
 fi
 
-# 6. No $ABA_ROOT usage (only scripts/aba.sh uses $ABA_ROOT per CLAUDE.md)
-if grep -q '\$ABA_ROOT' "$SCRIPT"; then
-	test_fail "Uses \$ABA_ROOT (only scripts/aba.sh should)"
+# 6. Repo scripts come from ABA_ROOT, not the current directory.
+if grep -q 'source scripts/' "$SCRIPT"; then
+	test_fail "Still sources scripts/ from the current directory"
 else
-	test_pass "No \$ABA_ROOT usage"
+	test_pass "Repo scripts are not loaded from the current directory"
 fi
 
 # 7. No broken $(<file 2>/dev/null) pattern
@@ -349,6 +350,8 @@ _preflight_errors=0
 _preflight_warnings=0
 
 # Source the file under test (in THIS process; set -e is active).
+# Production sources this after include_all.sh, which has set ABA_ROOT.
+export ABA_ROOT="$PWD"
 source "$SCRIPT"
 
 # Temporary file for output capture (avoids subshell counter loss).
@@ -834,7 +837,7 @@ _vsphere_probe_privileges >"$_smoke_out" 2>&1 || true
 miss=$(grep -c "missing privilege 'VirtualMachine.Provisioning.Clone'" "$_smoke_out" || true)
 total_miss=$(grep -c "missing privilege '" "$_smoke_out" || true)
 summary=$(grep -c 'vSphere: 1 privilege gap(s) across 1 scope(s)' "$_smoke_out" || true)
-next_step=$(grep -c 'Next: review the curated list at scripts/vmware-required-privileges.sh' "$_smoke_out" || true)
+next_step=$(grep -c "Next: review the curated list at $ABA_ROOT/scripts/vmware-required-privileges.sh" "$_smoke_out" || true)
 grant=$(grep -c 'Grant the missing privileges to the vCenter user or role and re-run aba install' "$_smoke_out" || true)
 if [ "$miss" -eq 1 ] && [ "$total_miss" -eq 1 ] && [ "$summary" -eq 1 ] && [ "$next_step" -eq 1 ] && [ "$grant" -eq 1 ] && [ "$_preflight_errors" -eq 1 ]; then
 	test_pass "Path X: one gap -> 1 per-gap warning + D-17 summary + errors=1 (D-18 no double-count)"

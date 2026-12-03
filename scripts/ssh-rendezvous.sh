@@ -13,11 +13,12 @@ while [ "${1:-}" = "--all" ] || [ "${1:-}" = "--masters" ] || [ "${1:-}" = "--wo
 	shift
 done
 
-[ ! -f scripts/include_all.sh ] && echo "Error: Cluster directory $PWD not yet initialized!  See: aba cluster --help" >&2 && exit 1
-source scripts/include_all.sh 
+[ ! -f .init ] && echo "Error: Cluster directory $PWD not yet initialized!  See: aba cluster --help" >&2 && exit 1
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 trap - ERR
 
-[ -f aba.conf ] && [ ! -L aba.conf ] && aba_abort "Only run this command in a 'cluster directory'.  See: aba cluster --help"
+[ ! -f cluster.conf ] && aba_abort "Only run this command in a 'cluster directory'.  See: aba cluster --help"
 [ ! -f cluster.conf ] && aba_abort "This directory ($PWD) is not yet initialized as a cluster directory!  See: aba cluster --help"
 
 aba_debug "Starting: $0 $* in $PWD"
@@ -37,7 +38,7 @@ fi
 if [ -n "$ALL_NODES" ]; then
 	[ -z "$*" ] && aba_abort "--all requires --cmd <command>"
 
-	eval "$(scripts/cluster-config.sh)" || exit 1
+	eval "$($ABA_ROOT/scripts/cluster-config.sh)" || exit 1
 
 	_all_ips=
 	if [ -n "$ONLY_MASTERS" ] && [ -z "$ONLY_WORKERS" ]; then

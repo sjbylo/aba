@@ -15,7 +15,8 @@
 #
 # Exit 0 always (D-13 best-effort contract). Per-node failures emit aba_warn and continue.
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -28,8 +29,8 @@ bmc_has_hosts || exit 0
 # Load bmc.conf and source adapter stack. Mode-0600 enforcement via normalize-bmc-conf.
 # -----------------------------------------------------------------------------
 normalize-bmc-conf >/dev/null
-source scripts/bmc-redfish.sh
-source scripts/bmc-adapter-generic.sh
+source "$ABA_ROOT/scripts/bmc-redfish.sh"
+source "$ABA_ROOT/scripts/bmc-adapter-generic.sh"
 
 # -----------------------------------------------------------------------------
 # Helper: list node names from bmc.conf (shared bmc_host_list in include_all.sh).
@@ -61,10 +62,10 @@ for node in $node_list; do
 
 	# Per-node sourced-overlay dispatch (D-01). Re-source generic to revert any prior
 	# iRMC overlay before applying the current node's overlay.
-	source scripts/bmc-adapter-generic.sh
+	source "$ABA_ROOT/scripts/bmc-adapter-generic.sh"
 	_bm_patch_if_match_required=false
 	if [ "$adapter" = "irmc" ]; then
-		source scripts/bmc-adapter-irmc.sh
+		source "$ABA_ROOT/scripts/bmc-adapter-irmc.sh"
 	fi
 
 	# Session login.

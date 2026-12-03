@@ -145,7 +145,8 @@ ABA integrates several [Red Hat preferred methods and tools](https://docs.redhat
 **Mirror Registry**
 
 - Three vendor choices: **OMR** (v3, Tech Preview), **Quay** (v1, stable), or **Docker** registry — locally or remotely, or connect to an existing registry
-- **OMR** (*OpenShift Mirror Registry* v3) is the next-generation mirror registry, currently in Tech Preview and available from [quay.io](https://quay.io)
+- **OMR** (*OpenShift Mirror Registry* v3) is the next-generation mirror registry, currently in Tech Preview. ABA pulls `registry.redhat.io/openshift/mirror-registry-rhel9:v3.0` ([catalog](https://catalog.redhat.com/en/software/containers/openshift/mirror-registry-rhel9/6a6a281d9b745f0cf84bfeac))
+- **OMR v3 does not run on RHEL 8.** Use **Docker** or **Quay** on that host. OMR v3 runs on RHEL 9 and RHEL 10.
 - Handles pull secret merging and registry certificate trust automatically
 - Works with oc-mirror v2; incremental image and Operator loading (day-1/day-2)
 - [Named mirror directories](#named-mirror-directories-enclaves) for multiple enclaves
@@ -274,9 +275,9 @@ aba          # Interactive mode — ABA guides you through the workflow
 
 <!-- note that the below versions (vX.Y.Z) are updated at release time -->
 ```bash
-wget https://github.com/sjbylo/aba/archive/refs/tags/v1.4.10.tar.gz
-tar xzf v1.4.10.tar.gz
-cd aba-1.4.10
+wget https://github.com/sjbylo/aba/archive/refs/tags/v1.4.11.tar.gz
+tar xzf v1.4.11.tar.gz
+cd aba-1.4.11
 ./install
 aba
 ```
@@ -284,7 +285,7 @@ aba
 Or clone a specific release tag:
 
 ```bash
-git clone --branch v1.4.10 https://github.com/sjbylo/aba.git
+git clone --branch v1.4.11 https://github.com/sjbylo/aba.git
 cd aba
 ./install
 aba
@@ -418,7 +419,7 @@ aba -d mirror load -H registry.example.com --retry 3
   - install *Mirror Registry for Red Hat OpenShift* (OMR, Quay, or Docker) onto the local bastion and load the images.
   - verify the FQDN `registry.example.com` is resolvable *and* reachable via SSH.
 
-> Tip: If you experience issues pushing images into Quay, consider using OMR (v3, Tech Preview) or Docker Registry instead — set `reg_vendor=omr` or `reg_vendor=docker` in `mirror.conf`, or select the vendor in the TUI. See the [FAQ](#q-pushing-images-to-the-quay-mirror-eg-aba-loadsync-often-fails-even-after-re-trying-several-times-what-can-i-do) for details.
+> Tip: If you experience issues pushing images into Quay, consider using OMR (v3, Tech Preview) or Docker Registry instead — set `reg_vendor=omr` or `reg_vendor=docker` in `mirror.conf`, or select the vendor in the TUI. OMR v3 runs on RHEL 9 or RHEL 10. On RHEL 8, use Docker or Quay. See the [FAQ](#q-pushing-images-to-the-quay-mirror-eg-aba-loadsync-often-fails-even-after-re-trying-several-times-what-can-i-do) for details.
 
 ### Load images to a remote host
 
@@ -555,6 +556,28 @@ For VMware/KVM, this creates VMs and completes the installation automatically.
 For bare metal, set MACs (`macs.conf` or `agent-config.yaml`) before install; optionally set `disk_hint` in `cluster.conf` if the default install disk is wrong. One continuous `aba install` prompts you to review config and confirm servers are booted.
 Run `aba cluster --help` or see the [Installing a Cluster](#installing-a-cluster) section for more details.
 
+### Bring your own imageset-config.yaml
+
+To create an install bundle from an ImageSetConfiguration file you already have, pass it with `--imageset`:
+
+```
+aba bundle \
+    --pull-secret "~/.pull-secret.json" \
+    --channel stable \
+    --version 4.18.12 \
+    --imageset ~/imageset.yaml \
+    --platform bm \
+    --out ~/ocp-bundle
+```
+
+`aba save` and `aba sync` can use your imageset-config.yaml in the same way.
+
+You can also copy the file into place:
+
+```
+cp ~/imageset.yaml mirror/data/imageset-config.yaml
+```
+
 ## Light Bundles (When Disk Space or Portable Media Is Limited)
 
 Use light bundles when the standard `aba bundle` is impractical — typically because:
@@ -648,6 +671,7 @@ aba -d mirror start                 # Resume connected registry
 # ABA already installed (via an earlier 'aba bundle' install)
 # Copy data dir from portable media to the disconnected host
 
+# OMR v3 runs on RHEL 9 or RHEL 10. On RHEL 8 use --vendor quay or --vendor docker.
 aba -d mirror install --reg-host registry.disco.com --vendor omr --data-dir /path/to/data
 
 # Copy cluster-resources into the ABA tree:
@@ -708,7 +732,7 @@ aba bundle-primed --out /media/usb/ocp-bundle
 # Transfer the install bundle + images to the disconnected side
 
 # Disconnected side: one-command deployment
-tar xf ocp-bundle.tar -C ~ && cd ~/aba && ./install
+rm -rf aba && tar xf ocp-bundle.tar && cd aba && ./install
 cp /media/usb/mirror_*.tar mirror/data/
 aba -d factory deploy-primed
 ```
@@ -1653,10 +1677,11 @@ The registry (mirror) host is the server that runs your container image registry
 - **Minimum**: 4 vCPUs, 8 GB RAM — sufficient for platform release images and most operators.
 - **Recommended for large operator workloads** (e.g. RHOAI, GPU, AI/ML): 16 GB RAM minimum, ideally 24+ GB. These operators include very large image layers that cause Quay's gunicorn workers to buffer significant data in memory during upload. Insufficient RAM can trigger OOM kills mid-upload, leading to mirroring failures and corrupted image data in the registry that persists across retries — see the [troubleshooting FAQ](#q-aba-load-or-aba-sync-fails-with-context-deadline-exceeded-when-pushing-large-images-eg-rhoai).
 - **Docker Registry** has a much lower memory footprint than Quay and is a good alternative when resources are constrained.
+- **OMR v3** runs only on RHEL 9 or RHEL 10. On RHEL 8, use Docker or Quay.
 
 #### Registry Password
 
-The registry password (`reg_pw` in `mirror.conf`) is auto-generated if left empty. If you set a custom password, avoid these characters: single quote, double quote, backslash, backtick, dollar sign, and exclamation mark. These are known to cause failures during registry installation and are blocked by ABA for all registry vendors.
+The registry password (`reg_pw` in `mirror.conf`) is auto-generated if left empty. A password you set must be at least 8 characters, contain no whitespace, and must not include a single quote (`'`), a double quote (`"`), a backtick, or a dollar sign (`$`). `aba --reg-password` rejects those for every vendor. When the password is already in `mirror.conf`, Quay rejects the same four characters at install time. Docker and OMR do not.
 
 #### Registry Storage
 
@@ -1698,7 +1723,7 @@ See [Bare-metal Network Planning Example](docs/bare-metal-example.md) for a comp
   For a new bare-metal cluster without `macs.conf`, ABA writes placeholder MACs (`xx:xx:xx:xx:xx:xx`) into `agent-config.yaml`. In a cluster directory without a `.primed` marker, `aba install` then pauses at the config review (unless `-y`) and stops if placeholders remain, before preflight (including BMC checks) runs and before the ISO is built.
   Provide the MACs in `macs.conf`, or replace the placeholders in `agent-config.yaml`, then re-run `aba install`. Without `macs.conf`, ABA keeps an existing `agent-config.yaml` unless `cluster.conf` is newer.
   The `mac_prefix` template in `cluster.conf` generates MACs only for VMware and KVM VMs.
-- **VMware**: Ensure sufficient [vCenter privileges](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/installing_on_vmware_vsphere/installer-provisioned-infrastructure#installation-vsphere-installer-infra-requirements_ipi-vsphere-installation-reqs). ABA uses [govc](https://github.com/vmware/govmomi/tree/main/govc) to create and manage VMs. Run `aba vmw` for interactive vCenter/ESXi configuration, or edit `vmware.conf` directly. See the [OpenShift documentation](https://docs.openshift.com/container-platform/latest).
+- **VMware**: Ensure sufficient [vCenter privileges](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/installing_on_vmware_vsphere/installer-provisioned-infrastructure#installation-vsphere-installer-infra-requirements_ipi-vsphere-installation-reqs). ABA uses [govc](https://github.com/vmware/govmomi/tree/main/govc) to create and manage VMs. Run `aba vmw` for interactive vCenter/ESXi configuration, or edit `vmware.conf` directly. See the [OpenShift documentation](https://docs.redhat.com/en/documentation/openshift_container_platform/latest).
 - **KVM/libvirt**: Passwordless SSH from the bastion to the KVM host is required. Run `aba kvm` for interactive configuration, or edit `kvm.conf` directly to set the connection URI, storage pool, and bridge network.
 
 <!-- perma-link: Red Hat Developers blog, Oct 2025 -->
@@ -1765,6 +1790,7 @@ To install OpenShift in a fully disconnected environment, you need one connected
 #### Internal Bastion
 
 - RHEL 8, 9, or 10 within the disconnected environment.
+- OMR v3 on this host requires RHEL 9 or RHEL 10. On RHEL 8, use Docker or Quay.
 - Sudo or root access; passwordless sudo recommended (see [Common Requirements](#common-requirements)).
 - Install RPMs listed in `aba/templates/rpms-internal.txt`. See [Installing RPMs](#installing-rpms).
 - For OMR, Quay, or Docker on the Internal Bastion: passwordless SSH from the bastion to itself.
@@ -1781,6 +1807,7 @@ In a *partially disconnected environment*, the *connected bastion* has limited (
 #### Connected Bastion
 
 - RHEL 8, 9, or 10 with access to both the Internet and the disconnected environment.
+- OMR v3 on this host requires RHEL 9 or RHEL 10. On RHEL 8, use Docker or Quay.
 - Sudo or root access; passwordless sudo recommended (see [Common Requirements](#common-requirements)).
 - [Install ABA](#install-aba).
 - Red Hat pull secret saved to `~/.pull-secret.json` ([download here](https://console.redhat.com/openshift/install/pull-secret)).
@@ -1811,6 +1838,7 @@ After configuring these prerequisites, run `aba` (or `abatui`) to start the work
 | `aba -d mirror uninstall --delete-data` | Uninstall the registry and remove all data          |
 | `aba -d mirror stop`      | Stop the mirror registry (data preserved; safe to copy data dir) |
 | `aba -d mirror start`     | Start a previously stopped mirror registry                    |
+| `aba -d mirror upgrade`   | Upgrade the installed Quay registry and renew its server cert (CA unchanged) |
 
 
 ### Cluster Commands
@@ -2004,7 +2032,7 @@ ABA installs a per-user [registries.d](https://github.com/containers/image/blob/
 
 > **Note:** Starting with OpenShift 4.21, image signatures are verified for Red Hat images via `ClusterImagePolicy`.
 > ABA ensures Red Hat signatures are mirrored alongside images so verification works in disconnected environments.
-> See [RFE-336](https://redhat.atlassian.net/browse/RFE-336) for background.
+> See [Manage secure signatures with sigstore](https://docs.redhat.com/en/documentation/openshift_container_platform/4.21/html/nodes/nodes-sigstore-using) for background.
 > To disable signature verification, see [How to disable container image signature verification](https://access.redhat.com/solutions/7047477).
 
 To customise, edit the files in `~/.config/containers/registries.d/`.
@@ -2334,13 +2362,13 @@ Or try OMR (v3, Tech Preview) — the next-generation mirror registry:
 
 ```
 aba -d mirror uninstall                        # Uninstall Quay
-aba -d mirror install --vendor omr             # Install OMR (Tech Preview)
+aba -d mirror install --vendor omr             # Install OMR (Tech Preview, RHEL 9 or RHEL 10)
 aba -d mirror verify                           # Verify, then use as usual
 ```
 
 To uninstall: `aba -d mirror uninstall`
 
-Note: The Quay mirror registry is supported by Red Hat. OMR (v3) is in Tech Preview. Docker Registry is not officially supported by Red Hat.
+Note: The Quay mirror registry is supported by Red Hat. OMR (v3) is in Tech Preview and runs on RHEL 9 or RHEL 10. On RHEL 8, use Docker or Quay. Docker Registry is not officially supported by Red Hat.
 
 ---
 
@@ -2359,9 +2387,11 @@ Images from `nvcr.io` (e.g. `dra-driver-nvidia-gpu`, `dcgm-exporter`, `kubevirt-
 
 ```
 aba -d mirror uninstall                        # Uninstall Quay
-aba -d mirror install --vendor omr             # Install OMR v3 (recommended)
+aba -d mirror install --vendor omr             # Install OMR v3 (RHEL 9 or RHEL 10)
 aba -d mirror load                             # Reload — all images succeed
 ```
+
+On RHEL 8, OMR v3 will not start. Use the Docker commands below.
 
 Or use Docker Registry:
 
@@ -2565,7 +2595,7 @@ Have an idea for a feature or found something that could work better? Create a [
 
 Code that landed from a pull request.
 
-- **Mateusz Slugocki** ([@mateuszslugocki](https://github.com/mateuszslugocki)) — DNS, NTP, and IP preflight ([#22](https://github.com/sjbylo/aba/pull/22)), vSphere preflight ([#25](https://github.com/sjbylo/aba/pull/25)), custom manifests ([#18](https://github.com/sjbylo/aba/pull/18), [#19](https://github.com/sjbylo/aba/pull/19), [#20](https://github.com/sjbylo/aba/pull/20)), bundle directory names ([#13](https://github.com/sjbylo/aba/pull/13)), an empty registry user and day-2 manifest batches ([#40](https://github.com/sjbylo/aba/pull/40)), the mirror self-link ([#51](https://github.com/sjbylo/aba/pull/51)), a list of node IPs ([#52](https://github.com/sjbylo/aba/pull/52)), bare-metal power-off on `aba stop` and `aba kill` ([#53](https://github.com/sjbylo/aba/pull/53)), a public SSH key ([#57](https://github.com/sjbylo/aba/pull/57)), lowercase `imageDigestSources` ([#55](https://github.com/sjbylo/aba/pull/55)), bare-metal MAC guidance ([#56](https://github.com/sjbylo/aba/pull/56)), and leaving the builder's registry login out of a primed bundle ([#54](https://github.com/sjbylo/aba/pull/54)). Initial work, with later review changes: Redfish BMC automation ([#27](https://github.com/sjbylo/aba/pull/27)), primed bundles ([#31](https://github.com/sjbylo/aba/pull/31)), and CatalogSources per minor ([#44](https://github.com/sjbylo/aba/pull/44)).
+- **Mateusz Slugocki** ([@mateuszslugocki](https://github.com/mateuszslugocki)) — DNS, NTP, and IP preflight ([#22](https://github.com/sjbylo/aba/pull/22)), vSphere preflight ([#25](https://github.com/sjbylo/aba/pull/25)), custom manifests ([#18](https://github.com/sjbylo/aba/pull/18), [#19](https://github.com/sjbylo/aba/pull/19), [#20](https://github.com/sjbylo/aba/pull/20)), bundle directory names ([#13](https://github.com/sjbylo/aba/pull/13)), an empty registry user and day-2 manifest batches ([#40](https://github.com/sjbylo/aba/pull/40)), the mirror self-link ([#51](https://github.com/sjbylo/aba/pull/51)), a list of node IPs ([#52](https://github.com/sjbylo/aba/pull/52)), bare-metal power-off on `aba stop` and `aba kill` ([#53](https://github.com/sjbylo/aba/pull/53)), a public SSH key ([#57](https://github.com/sjbylo/aba/pull/57)), lowercase `imageDigestSources` ([#55](https://github.com/sjbylo/aba/pull/55)), bare-metal MAC guidance ([#56](https://github.com/sjbylo/aba/pull/56)), and leaving the builder's registry login out of a primed bundle ([#54](https://github.com/sjbylo/aba/pull/54)). Initial work, with later review changes: Redfish BMC automation ([#27](https://github.com/sjbylo/aba/pull/27)), primed bundles ([#31](https://github.com/sjbylo/aba/pull/31)), CatalogSources per minor ([#44](https://github.com/sjbylo/aba/pull/44)), and the Quay registry upgrade ([#58](https://github.com/sjbylo/aba/pull/58)).
 - **Thanh Q Nguyen** ([@trendlabs](https://github.com/trendlabs)) — the initial OKD work ([#50](https://github.com/sjbylo/aba/pull/50)), with later review changes.
 - **Peter** ([@zetti12345](https://github.com/zetti12345)) — Fujitsu iRMC Redfish testing and fixes ([#43](https://github.com/sjbylo/aba/pull/43), [#45](https://github.com/sjbylo/aba/pull/45)).
 - **Kamil Błaż** ([@KamilBlaz](https://github.com/KamilBlaz)) — `oc-mirror --v1` ([#11](https://github.com/sjbylo/aba/pull/11)), the workflow diagram ([#29](https://github.com/sjbylo/aba/pull/29)), and the VM provider seam ([#30](https://github.com/sjbylo/aba/pull/30)).

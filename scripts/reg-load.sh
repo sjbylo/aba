@@ -24,7 +24,8 @@
 # (unless explicitly disabled by parent process via --quiet)
 [ -z "${INFO_ABA+x}" ] && export INFO_ABA=1
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -134,12 +135,11 @@ if [ -f "$_transfer_tar" ]; then
 
 	_backup_configs
 
-	# Detect user-edited ISC: if ISC is newer than .created, the user has
-	# customized it on this (disconnected) side. Skip extracting the ISC
-	# from the transfer tar so the user's version is preserved.
+	# The transfer tar carries the connected side's file. Extracting it over a
+	# caller-owned file would throw away the disconnected side's copy: one
+	# edited after generation, or a non-empty file with no .created.
 	_tar_exclude=""
-	if [ -f "data/imageset-config.yaml" ] && [ -f "data/.created" ] \
-	   && [ "data/imageset-config.yaml" -nt "data/.created" ]; then
+	if aba_isc_is_user_managed data/imageset-config.yaml; then
 		aba_warn "Local imageset-config.yaml has been edited — preserving your version."
 		_tar_exclude="--exclude=mirror/data/imageset-config.yaml --exclude=mirror/data/imageset-config-digest.yaml"
 	fi
@@ -220,7 +220,7 @@ else
 fi
 
 aba_debug "Creating containers auth file for load operation"
-scripts/create-containers-auth.sh --load || exit 1   # --load option indicates that the public pull secret is NOT needed.
+"$ABA_ROOT/scripts/create-containers-auth.sh" --load || exit 1   # --load option indicates that the public pull secret is NOT needed.
 
 # Check if the cert needs to be updated
 aba_debug "Checking for root CA certificate"
@@ -249,7 +249,7 @@ ensure_sigstore_mirror_config "$reg_host:$reg_port"
 # Reassure the user: summarize what this load will apply (tag-based ISC).
 # Reuse transfer-info.sh (same parser as TUI / aba transfer-info) — do not
 # invent a second ISC parser. Prefer transfer tar content when present.
-scripts/mirror-status.sh op=load
+"$ABA_ROOT/scripts/mirror-status.sh" op=load
 
 # Abort early if imageset has no active content — oc-mirror would fail with "no images to copy"
 if ! sed -n '/^mirror:/,$ p' data/imageset-config.yaml 2>/dev/null | grep -q '^  [^#]'; then
@@ -352,10 +352,11 @@ else
 	aba_success "Images loaded into $reg_host:$reg_port ($(dist_display) $_loaded_display)"
 fi
 
-# Bundle phase complete: unlock ISC so future config changes trigger regeneration.
-# touch .created makes it newer than ISC → reg-create-imageset-config.sh will regenerate.
-# Skip if .isc-pinned exists — user hand-edited the ISC and wants it preserved permanently.
-# Remove .bundle and .isc-pinned: this repo is now a normal disconnected tree.
+# Bundle phase complete. The images just loaded match this file, so an
+# unpinned file is unlocked: touch .created makes it newer and the next
+# save may regenerate it. A standalone file was kept through the extract
+# above, then unlocked here. .isc-pinned means the caller wants that file
+# to survive the next save. .bundle is removed: this repo is no longer a bundle.
 if [ ! -f data/.isc-pinned ]; then
 	touch data/.created
 fi

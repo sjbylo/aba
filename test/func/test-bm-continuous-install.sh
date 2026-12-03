@@ -23,7 +23,7 @@ done
 
 # Makefile: one chain, new stamps, no legacy
 mf=templates/Makefile.cluster
-if grep -q 'TARGET_DEPENDENCIES = check ../aba.conf iso .vms-stopped .iso-uploaded .vms-ready .bm-bmc-boot-done .agent-wait-done .install-complete' "$mf"; then
+if grep -q 'TARGET_DEPENDENCIES = check $(ABA_ROOT)/aba.conf iso .vms-stopped .iso-uploaded .vms-ready .bm-bmc-boot-done .agent-wait-done .install-complete' "$mf"; then
 	_pass "unified TARGET_DEPENDENCIES"
 else
 	_fail "unified TARGET_DEPENDENCIES"
@@ -238,7 +238,8 @@ chmod +x "$_td/scripts/create-agent-config.sh"
 cp scripts/bm-ask-edit.sh "$_td/scripts/"
 ln -sfn "$PWD/scripts/agent-config-summary.sh" "$_td/scripts/agent-config-summary.sh"
 ln -sfn "$PWD/scripts/bm-ask-boot.sh" "$_td/scripts/bm-ask-boot.sh"
-for _h in normalize-aba-conf.sh normalize-cluster-conf.sh replace-value-conf; do
+for _h in normalize-aba-conf.sh normalize-cluster-conf.sh replace-value-conf \
+	ensure-ssh-conf.sh dist.sh dist-ocp.sh dist-okd.sh; do
 	[ -e "$PWD/scripts/$_h" ] && ln -sf "$PWD/scripts/$_h" "$_td/scripts/$_h"
 done
 ln -sfn ../scripts "$_td/sno-bm-test/scripts"
@@ -263,11 +264,18 @@ num_workers=0
 ports=ens1f0
 mac_prefix=00:50:56:1a:2b:
 platform=bm
+hostPrefix=23
+master_prefix=master
+worker_prefix=worker
+next_hop_address=10.0.1.1
 EOF
 ln -sfn ../aba.conf "$_td/sno-bm-test/aba.conf"
 touch "$_td/sno-bm-test/install-config.yaml" "$_td/sno-bm-test/agent-config.yaml" "$_td/sno-bm-test/mirror.conf"
 
 export PATH="$_td/scripts:$PWD/scripts:$PATH"
+# The copied bm-ask-edit.sh calls $ABA_ROOT/scripts/create-agent-config.sh.
+# Point that at this fixture so the stub runs, not the repo script.
+export ABA_ROOT="$_td"
 export ASK_ALWAYS=1
 unset ASK_OVERRIDE
 
@@ -531,6 +539,8 @@ else
 fi
 
 # aba_cmd: -d only when aba was invoked with -d / --dir.
+# The fixture root was exported above. aba_cmd comes from this checkout.
+export ABA_ROOT=$PWD
 source scripts/include_all.sh
 _cmd_td=$(mktemp -d)
 (

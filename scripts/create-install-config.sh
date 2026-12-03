@@ -36,7 +36,8 @@
 #   5. Everything else (BM, KVM, ESXi-direct) -> platform: baremetal
 #   See devel/01-SPEC.md "install-config.yaml Platform Selection"
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 # Release-image extract and credential checks happen in this script, before
 # any later step. Repeat START so a skipped resolve-vips/DNS still opens the row.
@@ -61,7 +62,7 @@ _ocp_render_image_content_sources() {
 		aba_abort "ocp_version '${ocp_version:-}' has no major number"
 	fi
 	local _src
-	if ! _src=$(scripts/j2 templates/image-content-sources.yaml.j2); then
+	if ! _src=$("$ABA_ROOT/scripts/j2" "$ABA_ROOT/templates/image-content-sources.yaml.j2"); then
 		aba_abort "Could not render image content sources"
 	fi
 	export image_content_sources="$_src"
@@ -274,8 +275,8 @@ fi
 
 # Check that the release image is available in the private registry
 if [ "$additional_trust_bundle" ] && [ "$image_content_sources" ]; then
-	scripts/create-containers-auth.sh --load || exit 1
-	scripts/verify-release-image.sh || exit 1
+	"$ABA_ROOT/scripts/create-containers-auth.sh" --load || exit 1
+	"$ABA_ROOT/scripts/verify-release-image.sh" || exit 1
 fi
 
 # OCP 4.22+ CSI requires vSphere 8.0 U1+. Older vCenter still hosts the VMs;
@@ -304,7 +305,7 @@ aba_info
 aba_debug Creating install-config.yaml ...
 [ -s install-config.yaml ] && cp install-config.yaml install-config.yaml.backup
 dist_install_manifests
-scripts/j2 templates/install-config.yaml.j2 > install-config.yaml
+"$ABA_ROOT/scripts/j2" "$ABA_ROOT/templates/install-config.yaml.j2" > install-config.yaml
 
 aba_success "$PWD/install-config.yaml generated successfully!"
 echo

@@ -3,6 +3,7 @@
 # Uses mock commands to simulate govc/virsh/ssh responses.
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 REPO_ROOT="$PWD"
 
 GREEN='\033[0;32m'

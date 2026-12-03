@@ -25,6 +25,7 @@
 set -u
 
 cd "$(git rev-parse --show-toplevel 2>/dev/null || echo "$HOME/aba")" || exit 1
+export ABA_ROOT=$PWD
 source scripts/include_all.sh 2>/dev/null
 
 pass=0

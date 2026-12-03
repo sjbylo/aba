@@ -612,7 +612,7 @@ _vsphere_probe_privileges() {
 	fi
 
 	# Source the curated privilege arrays. Re-sourcing is idempotent.
-	source scripts/vmware-required-privileges.sh
+	source "$ABA_ROOT/scripts/vmware-required-privileges.sh"
 
 	# D-17 mechanism: diff _preflight_errors pre/post for gap count (N);
 	# increment scopes_with_gaps in each scope block for (M).
@@ -719,7 +719,7 @@ _vsphere_probe_privileges() {
 	local gap_count=$(( _preflight_errors - errors_before ))
 	if [ "$gap_count" -gt 0 ]; then
 		aba_warn -p Error "$_vsphere_label: $gap_count privilege gap(s) across $scopes_with_gaps scope(s)" \
-			"Next: review the curated list at scripts/vmware-required-privileges.sh and the OpenShift docs linked in its header." \
+			"Next: review the curated list at $ABA_ROOT/scripts/vmware-required-privileges.sh and the OpenShift docs linked in its header." \
 			"Grant the missing privileges to the vCenter user or role and re-run aba install."
 	fi
 

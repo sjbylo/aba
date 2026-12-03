@@ -12,6 +12,7 @@
 #   4. run_once -p (peek) correctly reports pending vs complete vs running
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 source scripts/include_all.sh
 
 trap - ERR

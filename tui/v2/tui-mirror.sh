@@ -2725,7 +2725,7 @@ _ensure_offline_prereqs() {
 	dlg --backtitle "$(ui_backtitle)" --title "Preparing" \
 		--infobox "Downloading offline files (CLI tools + registry installers)...\n\nPlease wait." 0 0
 
-	if ! bash -lc "cd '$ABA_ROOT' && scripts/cli-download-all.sh --wait" {ABA_TUI_FLOCK_FD}>&- >>"$_TUI_LOG_FILE" 2>&1; then
+	if ! bash -lc "'$ABA_ROOT/scripts/cli-download-all.sh' --wait" {ABA_TUI_FLOCK_FD}>&- >>"$_TUI_LOG_FILE" 2>&1; then
 		dlg --backtitle "$(ui_backtitle)" --title "Download Failed" \
 			--msgbox "Failed to download CLI tools.\n\nCheck internet connectivity and try again." 0 0
 		return 1

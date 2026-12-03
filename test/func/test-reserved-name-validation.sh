@@ -5,6 +5,7 @@
 # ABA directory names, while allowing legitimate names.
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 source scripts/include_all.sh
 
 GREEN='\033[0;32m'

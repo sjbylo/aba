@@ -10,7 +10,7 @@
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-ABA_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
+export ABA_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
 
 # Source the function under test
 # shellcheck source=../../scripts/include_all.sh

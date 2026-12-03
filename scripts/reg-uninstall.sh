@@ -5,7 +5,8 @@
 
 [ -z "${INFO_ABA+x}" ] && export INFO_ABA=1
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -30,9 +31,9 @@ if [ -s "$regcreds_dir/state.sh" ]; then
 	# PLANs are emitted by _progress_plan-uninstall Makefile target (scripts/progress-plan.sh)
 
 	if [ "$reg_ssh_key" ]; then
-		exec scripts/reg-uninstall-${reg_vendor}-remote.sh "$@"
+		exec "$ABA_ROOT/scripts/reg-uninstall-${reg_vendor}-remote.sh" "$@"
 	else
-		exec scripts/reg-uninstall-${reg_vendor}.sh "$@"
+		exec "$ABA_ROOT/scripts/reg-uninstall-${reg_vendor}.sh" "$@"
 	fi
 fi
 
@@ -53,7 +54,7 @@ if [ -s reg-uninstall.sh ]; then
 fi
 
 # Fallback: no state file found -- try to detect running containers
-source scripts/reg-common.sh
+source "$ABA_ROOT/scripts/reg-common.sh"
 
 aba_warn \
 	"No registry state found in $regcreds_dir/state.sh." \

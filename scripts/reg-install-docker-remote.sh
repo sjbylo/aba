@@ -2,7 +2,8 @@
 # Install Docker registry on a remote host via SSH.
 # Called by reg-install.sh dispatcher; not intended for direct invocation.
 
-source scripts/reg-common.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/reg-common.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -21,16 +22,17 @@ aba_progress "START|reg_download"
 aba_info "Installing Docker registry on remote host $reg_host ..."
 
 # Ensure Docker image tarball exists
-if [ ! -f docker-reg-image.tgz ]; then
+_docker_image="$(aba_installer_dir docker)/docker-reg-image.tgz"
+if [ ! -f "$_docker_image" ]; then
 	aba_info "Downloading Docker registry image ..."
-	make -s docker-reg-image.tgz
+	make -s download-docker-image
 fi
 
 # Ensure openssl and htpasswd on remote
 $_ssh "rpm -q httpd-tools openssl || $SUDO dnf install httpd-tools openssl -y" >> .remote_host_check.out 2>&1
 
 aba_info "Copying Docker registry image to remote host ..."
-$_scp docker-reg-image.tgz "$_target:$remote_dir/"
+$_scp "$_docker_image" "$_target:$remote_dir/docker-reg-image.tgz"
 
 aba_progress "DONE|reg_download"
 aba_progress "START|reg_install"

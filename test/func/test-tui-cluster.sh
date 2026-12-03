@@ -31,9 +31,8 @@ echo ""
 # ============================================================================
 tui_start_to_menu || { tui_summary; exit 1; }
 
-# Pre-test cleanup: ALWAYS delete via TUI first (aba delete fallback).
-# Never rm -rf the cluster dir before delete — that orphans VMs.
-tui_delete_cluster "$_CLUSTER"
+# Known start for this name: directory gone, VM gone. Not a TUI walk.
+tui_reset_named "$_CLUSTER"
 
 # Wait for node0 (starting_ip) to be free after delete.
 echo "  Pre-cleanup: ensuring starting IP $_lab_starting_ip is free..."

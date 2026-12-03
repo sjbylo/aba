@@ -15,6 +15,7 @@
 #     - Per minor, a GA candidate tip may also be 1 or 2 patches ahead of stable
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 source scripts/include_all.sh 2>/dev/null
 trap - ERR
 

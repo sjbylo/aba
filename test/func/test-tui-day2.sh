@@ -3,6 +3,7 @@
 # Prereqs: an installed cluster (defaults to "sno", set TUI_CLUSTER_NAME to override).
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 source test/func/tui-test-lib.sh
 
 _CLUSTER="${TUI_CLUSTER_NAME:-sno}"
@@ -279,7 +280,7 @@ echo "--- 5. OSUS ---"
 # OSUS requires mirrored redhat-operators. Without catalogs, the TUI warns and
 # day2-osus errors — assert that path hard, do not Retry-loop as a soft PASS.
 _has_catalogs=$($_TUI_SSH "
-	cd ~/aba && source scripts/include_all.sh 2>/dev/null
+	cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh 2>/dev/null
 	ls mirror/data/working-dir/cluster-resources/catalogSource*.yaml 2>/dev/null | wc -l
 " 2>/dev/null || echo 0)
 _has_catalogs=${_has_catalogs//[^0-9]/}

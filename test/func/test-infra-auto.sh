@@ -12,6 +12,7 @@
 set -eo pipefail
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 source scripts/include_all.sh
 
 _PASS=0

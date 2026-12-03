@@ -74,6 +74,20 @@ else
 	_fail "quay match removed the tarball (out=${out:-empty})"
 fi
 
+# Pinned archive outside the work directory must stay. sha256sum --check
+# looks up the basename in the directory it is run from.
+mkdir -p "$tmp/repo/mirror/quay" "$tmp/work"
+echo 'reg_vendor=quay' > "$tmp/work/mirror.conf"
+echo 'pinned' > "$tmp/repo/mirror/quay/mirror-registry-amd64.tar.gz"
+hash=$(sha256sum "$tmp/repo/mirror/quay/mirror-registry-amd64.tar.gz" | awk '{print $1}')
+printf '%s  mirror-registry-amd64.tar.gz\n' "$hash" > "$tmp/sums-outside"
+out=$(cd "$tmp/work" && "$ROOT/scripts/quay-tarball-pin.sh" "$tmp/repo/mirror/quay/mirror-registry-amd64.tar.gz" "file://${tmp}/sums-outside" 2>/dev/null || true)
+if [ -f "$tmp/repo/mirror/quay/mirror-registry-amd64.tar.gz" ] && [ -z "$out" ]; then
+	_ok "quay vendor keeps a pinned archive that is not in the work directory"
+else
+	_fail "pinned archive outside the work directory was replaced (out=${out:-empty})"
+fi
+
 # No mirror.conf: do not guess.
 rm -f mirror.conf
 echo 'still-here' > mirror-registry-amd64.tar.gz
@@ -83,6 +97,40 @@ if [ -f mirror-registry-amd64.tar.gz ] && [ -z "$out" ]; then
 	_ok "missing reg_vendor leaves the tarball"
 else
 	_fail "missing reg_vendor removed the tarball"
+fi
+
+# auto without the env var keeps the tarball and the omr image.
+echo 'reg_vendor=auto' > mirror.conf
+echo 'old-auto' > mirror-registry-amd64.tar.gz
+echo 'omr-bytes' > omr-image.tgz
+_sums_for 0000000000000000000000000000000000000000000000000000000000000000
+_run
+if [ -f mirror-registry-amd64.tar.gz ] && [ -f omr-image.tgz ] && [ -z "$out" ]; then
+	_ok "auto vendor keeps the cached tarball"
+else
+	_fail "auto vendor changed a file (out=${out:-empty})"
+fi
+
+# Upgrade asks the pin to run even when mirror.conf does not say quay.
+echo 'reg_vendor=auto' > mirror.conf
+echo 'old-auto' > mirror-registry-amd64.tar.gz
+echo 'omr-bytes' > omr-image.tgz
+_sums_for 0000000000000000000000000000000000000000000000000000000000000000
+out=$(QUAY_PIN_ANY_VENDOR=1 "$ROOT/scripts/quay-tarball-pin.sh" mirror-registry-amd64.tar.gz "file://${tmp}/sums" 2>/dev/null || true)
+if [ ! -f mirror-registry-amd64.tar.gz ] && [ -f omr-image.tgz ] && [ "$out" = replaced ]; then
+	_ok "QUAY_PIN_ANY_VENDOR replaces a non-quay vendor tarball and keeps omr-image.tgz"
+else
+	_fail "QUAY_PIN_ANY_VENDOR did not replace only the quay tarball (out=${out:-empty})"
+fi
+
+# A checksum download failure leaves the tarball.
+echo 'reg_vendor=quay' > mirror.conf
+echo 'keep-me' > mirror-registry-amd64.tar.gz
+out=$("$ROOT/scripts/quay-tarball-pin.sh" mirror-registry-amd64.tar.gz "file://${tmp}/no-such-sums" 2>/dev/null || true)
+if [ -f mirror-registry-amd64.tar.gz ] && [ -z "$out" ]; then
+	_ok "a checksum download failure leaves the tarball"
+else
+	_fail "checksum failure removed the tarball (out=${out:-empty})"
 fi
 
 echo "Results: $pass passed, $fail failed"

@@ -121,7 +121,10 @@ unit_tests=(
 	test/func/test-shipped-file-hygiene.sh
 	test/func/test-no-aba-root-in-registry-scripts.sh
 	test/func/test-aba-root-only-in-aba-sh.sh
+	test/func/test-aba-root-walk.sh
 	test/func/test-symlinks-exist.sh
+	test/func/test-hv-conf-resolve.sh
+	test/func/test-hv-conf-make.sh
 	test/func/test-preflight-check.sh
 	test/func/test-externalized-targets.sh
 
@@ -145,6 +148,7 @@ unit_tests=(
 	test/func/test-run-once-waiting-message.sh
 	test/func/test-run-once-wait-start-race.sh
 	test/func/test-run-once-concurrency-history.sh
+	test/func/test-run-once-output-path.sh
 	test/func/test-install-runner-wipe-orphan-race.sh
 	test/func/test-e2e-code-coverage.sh
 	test/func/test-self-heal-validation.sh
@@ -198,6 +202,7 @@ unit_tests=(
 	test/func/test-vm-power-helpers.sh
 	test/func/test-vm-provider.sh
 	test/func/test-cluster-shutdown.sh
+	test/func/test-uncordon-schedulable.sh
 	test/func/test-vmw-kvm-verify.sh
 	test/func/test-preflight-check-vsphere.sh
 	test/func/test-vmware-required-privileges.sh
@@ -206,19 +211,24 @@ unit_tests=(
 	test/func/test-mirror-payload-warnings.sh
 	test/func/test-mirror-status-shell-keys.sh
 	test/func/test-mirror-status-derived-flags.sh
+	test/func/test-byo-imageset.sh
 	test/func/test-mirror-self-link-removed.sh
 	test/func/test-quay-tarball-pin.sh
 	test/func/test-sigstore-registries.sh
 	test/func/test-omr-image.sh
+	test/func/test-omr-rhel.sh
 	test/func/test-reg-stale-report.sh
 	test/func/test-reg-generate-password.sh
 	test/func/test-reg-check-v2-auth.sh
 	test/func/test-reg-idempotent-install.sh
+	test/func/test-reg-upgrade.sh
 	test/func/test-state-management.sh
 
 	# Bundle / backup
 	test/func/test-primed-bundle-scenarios.sh
 	test/func/test-backup-repo-dir-name.sh
+	test/func/test-backup-isc-mtime.sh
+	test/func/test-installer-bundle.sh
 	test/func/test-bundle-sort-order.sh
 	test/func/test-transfer-primed.sh
 	test/func/test-deploy-primed.sh
@@ -228,6 +238,7 @@ unit_tests=(
 	test/func/test-day2-connected-cluster.sh
 	test/func/test-day2-waves.sh
 	test/func/test-day2-wait-gate-abort.sh
+	test/func/test-upgrade-cv-reread.sh
 	test/func/test-operator-sets.sh
 	test/func/test-catalog-index-format.sh
 	test/func/test-index-symlink.sh

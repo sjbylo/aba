@@ -56,7 +56,7 @@ test_begin "Setup: install and configure"
 e2e_install_aba
 
 e2e_run "Remove oc-mirror caches" \
-	"sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror | xargs sudo rm -rf"
+	"sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror -prune -exec rm -rf {} +; sudo find /root /home -path '*/aba/*' -type d -name .oc-mirror -prune -exec rm -rf {} +"
 
 e2e_run "Verify / available space > ${E2E_MIN_DISK_GB}GB after reset" \
 	"avail_gb=\$(df / --output=avail -BG | tail -1 | tr -d ' G'); echo \"[setup] / available: \${avail_gb}GB\"; [ \$avail_gb -gt ${E2E_MIN_DISK_GB} ]"
@@ -78,7 +78,7 @@ test_end 0
 # ============================================================================
 test_begin "aba.conf validation"
 
-_ABA_VERIFY="cd mirror && bash -c 'source scripts/include_all.sh && source <(normalize-aba-conf) && verify-aba-conf'"
+_ABA_VERIFY="cd mirror && bash -c 'source ~/aba/scripts/include_all.sh && source <(normalize-aba-conf) && verify-aba-conf'"
 
 e2e_run "Set bad ocp_version" "sed -i 's/^ocp_version=.*/ocp_version=NOTAVERSION/' aba.conf"
 e2e_run_must_fail "Bad ocp_version rejected" "$_ABA_VERIFY"
@@ -237,7 +237,7 @@ e2e_run "Set reg_host to match stale state" \
 e2e_run "Remove .available to trigger install path" \
 	"rm -f mirror/.available"
 e2e_run_must_fail "Stale state must be detected (abort with unreachable message)" \
-	"cd mirror && bash -c 'source scripts/reg-common.sh && reg_load_config && reg_detect_existing'"
+	"cd mirror && bash -c 'source ~/aba/scripts/reg-common.sh && reg_load_config && reg_detect_existing'"
 e2e_run "Verify state.sh preserved for investigation" \
 	"test -f ~/.aba/mirror/mirror/state.sh"
 e2e_run "Cleanup stale state test" \

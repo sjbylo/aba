@@ -349,10 +349,15 @@ cmd_start() {
 	_e2e_power_pool_vms on "$pool_list"
 	if _e2e_pid_alive "$E2E_DAEMON_PID" || [ -f "$E2E_ACTIVE_POOLS" ]; then
 		if _back=$(_e2e_return_pools "$pool_list"); then
-			echo "  New suites may use pool(s): ${_back}"
+			echo "  Pool(s) ${pool_list} are in service: ${_back}"
+			if _e2e_pid_alive "$E2E_DAEMON_PID"; then
+				echo "  The running dispatcher will send them the next queued suite."
+			else
+				echo "  No dispatcher is running. Start one with: ./run.sh run --all -p ${_back// /,}"
+			fi
 		fi
 	fi
-	echo "  Done. Wait ~30s for SSH, then: run.sh deploy -p ${pool_list// /,}"
+	echo "  Done."
 }
 
 # --- status ------------------------------------------------------------------
@@ -901,6 +906,7 @@ _ensure_govc() {
 	fi
 	local _aba_root="${_ABA_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"
 	if [ -f "$_aba_root/scripts/include_all.sh" ]; then
+		export ABA_ROOT="$_aba_root"
 		source "$_aba_root/scripts/include_all.sh"
 		if ensure_govc; then
 			return 0

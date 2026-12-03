@@ -10,7 +10,12 @@ set -eo pipefail
 # (unless explicitly disabled by parent process via --quiet)
 [ -z "${INFO_ABA+x}" ] && export INFO_ABA=1
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
+# Indexes exist only so ABA can write the ImageSet file.
+# This wait does not call wait_for_all_catalogs. A task that was never
+# started makes run_once -w fail, so return before that wait.
+aba_isc_is_user_managed "$(_aba_isc_file)" && exit 0
 aba_debug "Starting: $0 $* in $PWD"
 
 # Get OCP version from aba.conf
@@ -32,7 +37,7 @@ _populate_shipped_indexes
 _have_all=true
 for _ver in "${_versions_to_wait[@]}"; do
 	for catalog in $(dist_catalogs); do
-		[[ -s ".index/${catalog}-index-v${_ver}" ]] || { _have_all=false; break 2; }
+		[[ -s "$ABA_ROOT/.index/${catalog}-index-v${_ver}" ]] || { _have_all=false; break 2; }
 	done
 done
 

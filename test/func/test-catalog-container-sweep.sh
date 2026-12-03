@@ -3,6 +3,7 @@
 # Regression: the startup sweep deleted a container another download was copying.
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 
 pass=0
 fail=0

@@ -116,7 +116,7 @@ trap 'exit 0' HUP TERM INT
 # =============================================================================
 
 # shellcheck disable=SC1091
-source scripts/include_all.sh
+source "$ABA_ROOT/scripts/include_all.sh"
 
 # OKD has no TUI. A missing distribution stays OpenShift.
 if ! dist_tui_allowed; then
@@ -319,7 +319,7 @@ _ps_path="${pull_secret_file:-$HOME/.pull-secret.json}"
 _ps_path="${_ps_path/#\~/$HOME}"                         # ~/foo → /home/user/foo
 if [[ -f "$_ps_path" ]]; then
 	tui_log "Starting background catalog pre-fetch"
-	setsid bash -c "source scripts/include_all.sh 2>/dev/null; aba_prefetch_catalogs" >>"$_TUI_LOG_FILE" 2>&1 &
+	setsid bash -c "source '$ABA_ROOT/scripts/include_all.sh' 2>/dev/null; aba_prefetch_catalogs" >>"$_TUI_LOG_FILE" 2>&1 &
 	_PREFETCH_PID=$!
 fi
 
@@ -390,11 +390,12 @@ _validate_payload() {
 	[[ "$cli_ok" == "false" ]] && return 1
 
 	# 3. Registry install files: Quay (mirror-registry*.tar.gz) and/or Docker (docker-reg-image.tgz)
-	local has_quay has_docker
-	has_quay=$(find "$ABA_ROOT/mirror/" -maxdepth 1 -name "mirror-registry*.tar.gz" -size +${min_size}c 2>/dev/null | head -1)
-	has_docker=$(find "$ABA_ROOT/mirror/" -maxdepth 1 -name "docker-reg-image.tgz" -size +${min_size}c 2>/dev/null | head -1)
-	if [[ -z "$has_quay" && -z "$has_docker" ]]; then
-		tui_log "FAIL: No registry install files (mirror-registry*.tar.gz or docker-reg-image.tgz)"
+	local has_quay has_docker has_omr
+	has_quay=$(find "$ABA_ROOT/mirror/quay" -maxdepth 1 -name "mirror-registry*.tar.gz" -size +${min_size}c 2>/dev/null | head -1)
+	has_docker=$(find "$ABA_ROOT/mirror/docker" -maxdepth 1 -name "docker-reg-image.tgz" -size +${min_size}c 2>/dev/null | head -1)
+	has_omr=$(find "$ABA_ROOT/mirror/omr" -maxdepth 1 -name "omr-image.tgz" -size +${min_size}c 2>/dev/null | head -1)
+	if [[ -z "$has_quay" && -z "$has_docker" && -z "$has_omr" ]]; then
+		tui_log "FAIL: No registry install files (mirror/quay, mirror/docker, or mirror/omr)"
 		return 1
 	fi
 

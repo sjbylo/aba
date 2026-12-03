@@ -3,7 +3,8 @@
 # Sets KUBECONFIG, runs oc login, enables bash completion for oc,
 # and drops into an interactive shell with a cluster-aware PS1.
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -34,7 +35,7 @@ echo
 # Attempt oc login with retries (cluster may still be starting up)
 _login_ok=false
 for _try in 1 2; do
-	if scripts/show-cluster-login.sh 2>/dev/null | bash >/dev/null 2>&1; then
+	if "$ABA_ROOT/scripts/show-cluster-login.sh" 2>/dev/null | bash >/dev/null 2>&1; then
 		_login_ok=true
 		break
 	fi

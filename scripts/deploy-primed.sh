@@ -12,7 +12,8 @@
 #   - Applies day-2 config (CatalogSources, IDMS, custom manifests)
 # IDEMPOTENT:  Yes (each step uses Make markers; safe to re-run after interruption)
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -40,6 +41,6 @@ make install
 
 # Step 4: Day-2 configuration
 aba_info "Step 4/4: Applying day-2 configuration ..."
-../scripts/day2.sh
+"$ABA_ROOT/scripts/day2.sh"
 
 aba_success "Primed deployment complete for cluster: $(basename "$PWD")"

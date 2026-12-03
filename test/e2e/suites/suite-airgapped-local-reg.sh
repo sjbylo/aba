@@ -78,9 +78,9 @@ test_begin "Setup: install aba and configure"
 e2e_install_aba
 
 e2e_run "Remove oc-mirror caches (conN)" \
-    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror | xargs sudo rm -rf"
+    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror -prune -exec rm -rf {} +; sudo find /root /home -path '*/aba/*' -type d -name .oc-mirror -prune -exec rm -rf {} +"
 e2e_run_remote -q "Remove oc-mirror caches (disN)" \
-    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror | xargs sudo rm -rf"
+    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror -prune -exec rm -rf {} +; sudo find /root /home -path '*/aba/*' -type d -name .oc-mirror -prune -exec rm -rf {} +"
 
 # Use fast channel for cross-minor upgrade testing.
 # We configure with --version p (N-1), then compute N-2 in the next step
@@ -120,7 +120,7 @@ test_begin "Setup: calculate older version for upgrade"
 # Compute N-2 (the install version) using fetch_older_version, then
 # reconfigure aba.conf with the N-2 version.
 e2e_run "Compute cross-minor versions (N-2 install, N-1 upgrade target)" "
-    source scripts/include_all.sh
+    ABA_ROOT=\$HOME/aba source scripts/include_all.sh
     desired=\$(grep '^ocp_version=' aba.conf | cut -d= -f2 | awk '{print \$1}')
     older=\$(fetch_older_version fast) || true
     [ -n \"\$desired\" ] || { echo 'FAIL: N-1 version not set in aba.conf'; exit 1; }
@@ -190,7 +190,7 @@ test_end
 test_begin "Bundle: create with older version"
 
 e2e_run -r 3 2 "Create bundle and pipe to internal bastion" \
-    "aba -f bundle --pull-secret '~/.pull-secret.json' --op-sets abatest --ops web-terminal -o - -y | ssh ${INTERNAL_BASTION} 'tar xf - -C ~'"
+    "aba -f bundle --pull-secret '~/.pull-secret.json' --op-sets abatest --ops web-terminal -o - -y | ssh ${INTERNAL_BASTION} 'if [ -L ~/aba ]; then rm -rf ~/aba/* ~/aba/.??*; else rm -rf ~/aba; fi && tar xf - -C ~'"
 
 test_end
 
@@ -373,9 +373,9 @@ e2e_run_remote -q "Remove loaded archives" "cd ~/aba && rm -f mirror/data/mirror
 
 # Verify additional images from images.conf are in the registry
 e2e_run_remote "Verify UBI image in registry (from images.conf)" \
-    "cd ~/aba/mirror && source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --tls-verify=false --authfile ~/.aba/mirror/mirror/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/ubi9/ubi:latest | grep -q latest"
+    "cd ~/aba/mirror && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --tls-verify=false --authfile ~/.aba/mirror/mirror/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/ubi9/ubi:latest | grep -q latest"
 e2e_run_remote "Verify support-tools in registry (from mirror/images.conf)" \
-    "cd ~/aba/mirror && source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --tls-verify=false --authfile ~/.aba/mirror/mirror/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/rhel9/support-tools:latest | grep -q latest"
+    "cd ~/aba/mirror && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --tls-verify=false --authfile ~/.aba/mirror/mirror/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/rhel9/support-tools:latest | grep -q latest"
 
 test_end
 

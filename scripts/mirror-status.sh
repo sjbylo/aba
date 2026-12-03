@@ -17,7 +17,8 @@
 
 set -eo pipefail
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 [ -z "${INFO_ABA+x}" ] && export INFO_ABA=1
@@ -213,8 +214,8 @@ _isc_exists=false
 _isc_user_managed=false
 if [ -f "$_isc" ] && [ -s "$_isc" ]; then
 	_isc_exists=true
-	# User-managed: ISC is strictly newer than data/.created
-	if [ -f data/.created ] && [ "$_isc" -nt data/.created ]; then
+	# Caller-owned: no .created beside the file, or the file is newer than .created.
+	if [ ! -f data/.created ] || [ "$_isc" -nt data/.created ]; then
 		_isc_user_managed=true
 	fi
 fi
@@ -485,7 +486,7 @@ _measure_local() {
 _prepare_disk_summaries() {
 	[ -s "$_isc" ] || return 0
 	local est=""
-	est=$(scripts/estimate-isc-size.sh --shell --isc "$_isc" 2>/dev/null) || est=""
+	est=$("$ABA_ROOT/scripts/estimate-isc-size.sh" --shell --isc "$_isc" 2>/dev/null) || est=""
 	[ -n "$est" ] || return 0
 	# shellcheck disable=SC2163
 	eval "$est"
@@ -617,7 +618,7 @@ op)
 	# Compact operation-specific summary (called by reg-save.sh / reg-sync.sh / reg-load.sh)
 	if [ "$_op" = "load" ]; then
 		# Load reads from transfer archive metadata, not config
-		if _ti_out=$(scripts/transfer-info.sh --shell 2>/dev/null); then
+		if _ti_out=$("$ABA_ROOT/scripts/transfer-info.sh" --shell 2>/dev/null); then
 			eval "$_ti_out"
 			_ver_display="${transfer_ocp_version:-unknown}"
 			if [ -n "${transfer_upgrade_to:-}" ] && [ "${transfer_upgrade_to}" != "${transfer_ocp_version:-}" ]; then

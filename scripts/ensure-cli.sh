@@ -2,10 +2,8 @@
 # Wrapper to call ensure_* functions from Makefiles
 # Usage: ensure-cli.sh {oc-mirror|oc|openshift-install|govc|butane|quay-registry}
 
-# Use pwd -P to resolve symlinks (important when called via cluster-dir/scripts/ symlink)
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
-cd "$SCRIPT_DIR/.." || exit 1
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 tool="$1"

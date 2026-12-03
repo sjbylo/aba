@@ -6,6 +6,7 @@
 # auto is resolved to quay or docker before this function runs.
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 
 unset _REG_COMMON_LOADED
 source scripts/reg-common.sh

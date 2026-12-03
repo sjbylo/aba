@@ -5,7 +5,8 @@
 
 [ -z "${INFO_ABA+x}" ] && export INFO_ABA=1
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -13,7 +14,7 @@ source <(normalize-aba-conf)
 source <(normalize-mirror-conf)
 export regcreds_dir=$HOME/.aba/mirror/$(basename "$PWD")
 
-source scripts/reg-common.sh
+source "$ABA_ROOT/scripts/reg-common.sh"
 
 if [ ! -s "$regcreds_dir/state.sh" ]; then
 	aba_abort "No registry state found in $regcreds_dir/state.sh — is a registry installed?"

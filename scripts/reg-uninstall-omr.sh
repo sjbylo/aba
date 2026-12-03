@@ -7,11 +7,12 @@
 
 [ -z "${INFO_ABA+x}" ] && export INFO_ABA=1
 
-source scripts/reg-common.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/reg-common.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
-reg_pre_uninstall "$_OMR_VENDOR"
+reg_load_state "$_OMR_VENDOR"
 
 if ask -n --auto-yes "Uninstall $_OMR_VENDOR registry on localhost at $reg_host:$reg_port (data: $reg_root)"; then
 

@@ -12,6 +12,7 @@
 
 # Note: NOT using set -e because some tests deliberately trigger failures
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 source scripts/include_all.sh
 
 # Disable ERR trap for test
@@ -223,7 +224,7 @@ echo "Test 4: cli-install-all.sh script has the download wait guard"
 echo "  Static check that the fix is present in the actual script"
 echo "=================================================================="
 
-if grep -q 'cli-download-all.sh --wait' scripts/cli-install-all.sh; then
+if grep -q 'cli-download-all.sh" --wait' scripts/cli-install-all.sh; then
 	test_pass "cli-install-all.sh calls cli-download-all.sh --wait"
 else
 	test_fail "cli-install-all.sh MISSING cli-download-all.sh --wait call"

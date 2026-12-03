@@ -4,6 +4,7 @@
 # Verifies: repo-status.sh --shell produces all documented keys
 
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 source scripts/include_all.sh 2>/dev/null
 
 echo "Test: aba status --shell output keys"
@@ -36,6 +37,7 @@ expected_keys=(
 	cli_openshift_install
 	reg_installer_quay
 	reg_installer_docker
+	reg_installer_omr
 	saved_archives
 	mirror_installed
 	mirror_has_release

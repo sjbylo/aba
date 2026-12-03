@@ -3,6 +3,8 @@
 # Regression for: the fixed "5 to 20 minutes" line during save, sync, and load.
 
 cd "$(dirname "$0")/../.." || exit 1
+# Absolute root. The estimator is $ABA_ROOT/scripts, and this test changes directory.
+export ABA_ROOT="$(pwd)"
 # shellcheck disable=SC1091
 source scripts/include_all.sh 2>/dev/null
 export INFO_ABA=1

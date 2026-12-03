@@ -26,7 +26,8 @@
 # RE-RUN:      No stops this run only; fix macs/YAML, then re-run the same
 #              `aba … install` (Make resumes; safe to repeat).
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -71,7 +72,7 @@ fi
 if [ ! -f .primed ]; then
 	if [ ! -f agent-config.yaml ] || macs_should_apply || cluster_conf_outranks_agent; then
 		aba_info "Generating agent-config.yaml for review (cluster.conf + MACs from macs.conf, or placeholders) ..."
-		scripts/create-agent-config.sh || {
+		"$ABA_ROOT/scripts/create-agent-config.sh" || {
 			aba_progress "FAIL|ci_config"
 			aba_abort "Failed to generate agent-config.yaml for review"
 		}
@@ -288,7 +289,7 @@ fi
 
 if [ "$_do_regen" -eq 1 ] && [ ! -f .primed ]; then
 	aba_info "Regenerating agent-config.yaml from cluster.conf / macs.conf ..."
-	scripts/create-agent-config.sh || {
+	"$ABA_ROOT/scripts/create-agent-config.sh" || {
 		aba_progress "FAIL|ci_config"
 		aba_abort "Failed to regenerate agent-config.yaml"
 	}

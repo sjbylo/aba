@@ -4,12 +4,9 @@
 #   No tool args = all tools.  Tool args = only those tools.
 #   e.g.  cli-install-all.sh --wait oc openshift-install
 
-# Ensure we're in aba root (script is in scripts/ subdirectory)
-# Use pwd -P to resolve symlinks (important when called via cluster-dir/scripts/ symlink)
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
-cd "$SCRIPT_DIR/.." || exit 1
-
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
+cd "$ABA_ROOT" || exit 1
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -28,7 +25,7 @@ export PLAIN_OUTPUT=1
 # In bundle mode, tarballs are already in the archive -- no downloads to wait for.
 if [ "$ro_opt" != "-r" ] && ! is_bundle_mode; then
 	aba_debug "Waiting for CLI downloads to complete before extracting"
-	scripts/cli-download-all.sh --wait "${tool_filter[@]}"
+	"$ABA_ROOT/scripts/cli-download-all.sh" --wait "${tool_filter[@]}"
 	aba_debug "CLI downloads complete"
 fi
 

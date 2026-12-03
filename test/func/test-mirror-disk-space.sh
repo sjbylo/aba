@@ -7,6 +7,7 @@
 
 set -u
 cd "$(dirname "$0")/../.."
+export ABA_ROOT=$PWD
 
 fail=0
 check() {

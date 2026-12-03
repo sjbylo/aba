@@ -44,7 +44,15 @@ reg_install_begin() {
 	reg_verify_localhost
 }
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
+
+# Installer archives live in <repo>/mirror/<vendor>/, including when make
+# runs in a named mirror directory. ABA_ROOT is that repo.
+aba_installer_dir() {
+	local _vendor="${1:?}"
+	printf '%s\n' "$ABA_ROOT/mirror/$_vendor"
+}
 
 # Hidden backup path for regcreds — uses a dot-prefix so the glob
 # ~/.aba/mirror/*/state.sh won't match it and won't interfere with
@@ -73,7 +81,7 @@ reg_load_config() {
 	verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
 	verify-mirror-conf || aba_abort "Invalid or incomplete mirror.conf. Check the errors above and fix mirror/mirror.conf."
 
-	scripts/install-rpms.sh internal
+	"$ABA_ROOT/scripts/install-rpms.sh" internal
 
 	export reg_hostport="$reg_host:$reg_port"
 	export reg_url="https://$reg_hostport"
@@ -188,7 +196,8 @@ reg_mark_installing() {
 # it did not create.
 #
 # Also aborts if ABA already manages a registry at this host (state.sh with
-# matching reg_host).  There is no "reinstall" -- user must uninstall first.
+# matching reg_host).  There is no "reinstall". A registered registry
+# (reg_vendor=existing) is dropped with unregister; uninstall refuses it.
 #
 # If state.sh has reg_status=installing (previous install failed midway),
 # check if the service actually came up.  If healthy, return 0 and let the
@@ -196,7 +205,7 @@ reg_mark_installing() {
 # partial state and retry from scratch.
 reg_detect_existing() {
 	if [ -s "$regcreds_dir/state.sh" ]; then
-		local _reg_status=""
+		local _reg_status="" _cleanup
 		_reg_status=$(grep "^[[:space:]]*reg_status=" "$regcreds_dir/state.sh" 2>/dev/null | tail -1 | cut -d= -f2) || true
 
 		if [ "$_reg_status" = "installing" ]; then
@@ -217,8 +226,13 @@ reg_detect_existing() {
 			aba_debug "Registry already installed and healthy at $reg_host -- skipping install"
 			exit 0
 		else
+			if grep -qx 'reg_vendor=existing' "$regcreds_dir/state.sh"; then
+				_cleanup="If the registry was removed externally, run '$(aba_cmd unregister)' to drop this registration."
+			else
+				_cleanup="If the registry was removed externally, run '$(aba_cmd uninstall)' to clean up, then re-install."
+			fi
 			aba_abort "Registry at $reg_host is unreachable but state.sh still exists." \
-				"If the registry was removed externally, run '$(aba_cmd uninstall)' to clean up, then re-install." \
+				"$_cleanup" \
 				"If the host is temporarily down, wait and retry."
 		fi
 	fi
@@ -484,9 +498,10 @@ reg_generate_password() {
 #   reg_open_firewall           Open $reg_port on this host (local install)
 #   reg_open_firewall --ssh     Open $reg_port via SSH on $reg_host (remote install)
 #
-# Tries firewalld first, then iptables as fallback. If neither works, warns
-# with manual instructions. Handles platforms where firewalld is installed
-# but not running (offline mode).
+# Tries firewalld first, then iptables. firewall-offline-cmd only writes the
+# zone file: a dead firewalld can leave its nft table loaded, and that table
+# still rejects the port. If a live firewall still rejects the port, abort.
+# If nothing is filtering, warn when no rule could be added.
 reg_open_firewall() {
 	local via_ssh=""
 	if [ "${1:-}" = "--ssh" ]; then via_ssh=1; fi
@@ -497,39 +512,127 @@ reg_open_firewall() {
 	# Track whether ABA opened the port (written to state.sh by reg_post_install)
 	_reg_fw_opened=""
 
+	local opened=0 offline=0 warn_manual=0
+	local _ssh=""
+	if [ "$via_ssh" ]; then
+		_ssh="ssh -i $reg_ssh_key -F $ssh_conf_file $reg_ssh_user@$reg_host --"
+	fi
+
 	if [ "$via_ssh" ]; then
 		# Remote: run firewall commands over SSH
-		local _ssh="ssh -i $reg_ssh_key -F $ssh_conf_file $reg_ssh_user@$reg_host --"
-
 		if $_ssh "rpm -q firewalld &>/dev/null && systemctl is-active firewalld &>/dev/null"; then
-			$_ssh "$SUDO firewall-cmd --add-port=$reg_port/tcp --permanent >/dev/null && \
-				$SUDO firewall-cmd --reload >/dev/null"
-			_reg_fw_opened=1
+			if $_ssh "$SUDO firewall-cmd --add-port=$reg_port/tcp --permanent >/dev/null && \
+				$SUDO firewall-cmd --reload >/dev/null"; then
+				opened=1
+			fi
 		elif $_ssh "rpm -q firewalld &>/dev/null"; then
-			$_ssh "$SUDO firewall-offline-cmd --add-port=$reg_port/tcp >/dev/null"
-			_reg_fw_opened=1
+			# Zone file only. The live table is unchanged while firewalld is down.
+			if $_ssh "$SUDO firewall-offline-cmd --add-port=$reg_port/tcp >/dev/null"; then
+				offline=1
+			fi
 		elif $_ssh "command -v iptables &>/dev/null && \
 			$SUDO iptables -I INPUT 1 -p tcp --dport $reg_port -j ACCEPT 2>/dev/null"; then
 			aba_info "firewalld not active on $reg_host, opened port $reg_port via iptables."
-			_reg_fw_opened=1
+			opened=1
 		else
-			aba_warn "Could not auto-open firewall port $reg_port on $reg_host." \
-				"If the registry is unreachable, open the port manually on $reg_host, e.g.:" \
-				"  sudo nft insert rule ip filter INPUT tcp dport $reg_port accept" \
-				"  or: sudo iptables -I INPUT 1 -p tcp --dport $reg_port -j ACCEPT"
+			warn_manual=1
 		fi
 	else
 		# Local: run firewall commands directly
 		if rpm -q firewalld &>/dev/null && systemctl is-active firewalld &>/dev/null; then
-			$SUDO bash -c "firewall-cmd --add-port=$reg_port/tcp --permanent && firewall-cmd --reload"
-			_reg_fw_opened=1
+			if $SUDO bash -c "firewall-cmd --add-port=$reg_port/tcp --permanent && firewall-cmd --reload"; then
+				opened=1
+			fi
 		elif rpm -q firewalld &>/dev/null; then
-			$SUDO firewall-offline-cmd --add-port=$reg_port/tcp >/dev/null
-			_reg_fw_opened=1
+			# Zone file only. The live table is unchanged while firewalld is down.
+			if $SUDO firewall-offline-cmd --add-port=$reg_port/tcp >/dev/null; then
+				offline=1
+			fi
 		elif command -v iptables &>/dev/null && \
 			$SUDO iptables -I INPUT 1 -p tcp --dport $reg_port -j ACCEPT 2>/dev/null; then
 			aba_info "firewalld not active, opened port $reg_port via iptables."
-			_reg_fw_opened=1
+			opened=1
+		else
+			warn_manual=1
+		fi
+	fi
+
+	# Prints firewalld, nft, or iptables when that live filter rejects the port.
+	# Prints nothing and returns 1 when the port is allowed, or nothing is filtering.
+	local reason=""
+	local _fw_script
+	_fw_script=$(cat <<'EOF'
+port=$1
+sudo_cmd=$2
+if systemctl is-active firewalld >/dev/null 2>&1; then
+	if $sudo_cmd firewall-cmd --query-port="${port}/tcp" >/dev/null 2>&1; then
+		exit 1
+	fi
+	printf '%s\n' firewalld
+	exit 0
+fi
+if $sudo_cmd nft list table inet firewalld >/dev/null 2>&1; then
+	if $sudo_cmd nft list table inet firewalld | grep -Eq "tcp dport ${port}([^0-9].*)?accept"; then
+		exit 1
+	fi
+	if $sudo_cmd nft list table inet firewalld | grep -q "reject with icmp"; then
+		printf '%s\n' nft
+		exit 0
+	fi
+	exit 1
+fi
+if command -v iptables >/dev/null 2>&1; then
+	if $sudo_cmd iptables -C INPUT -p tcp --dport "$port" -j ACCEPT >/dev/null 2>&1; then
+		exit 1
+	fi
+	policy=$($sudo_cmd iptables -S INPUT 2>/dev/null | awk 'NR==1 { print $3 }')
+	case "$policy" in
+	DROP|REJECT)
+		printf '%s\n' iptables
+		exit 0
+		;;
+	esac
+fi
+exit 1
+EOF
+)
+	if [ "$via_ssh" ]; then
+		reason=$($_ssh "bash -s -- $reg_port $SUDO" <<<"$_fw_script") || true
+	else
+		reason=$(bash -s -- "$reg_port" "$SUDO" <<<"$_fw_script") || true
+	fi
+
+	if [ -n "$reason" ]; then
+		case "$reason" in
+		firewalld)
+			aba_abort \
+				"Firewall port $reg_port is closed${where}." \
+				"firewalld is running and does not allow tcp/$reg_port." \
+				"Open that port and retry."
+			;;
+		nft)
+			aba_abort \
+				"Firewall port $reg_port is closed${where}." \
+				"firewalld is not running, and the rules still loaded from it reject tcp/$reg_port." \
+				"Start firewalld so the saved port is applied, or allow tcp/$reg_port in the live rules, then retry."
+			;;
+		iptables)
+			aba_abort \
+				"Firewall port $reg_port is closed${where}." \
+				"The iptables INPUT policy rejects tcp/$reg_port." \
+				"Allow that port and retry."
+			;;
+		esac
+	fi
+
+	if [ "$opened" = 1 ] || [ "$offline" = 1 ]; then
+		_reg_fw_opened=1
+	elif [ "$warn_manual" = 1 ]; then
+		if [ "$via_ssh" ]; then
+			aba_warn "Could not auto-open firewall port $reg_port on $reg_host." \
+				"If the registry is unreachable, open the port manually on $reg_host, e.g.:" \
+				"  sudo nft insert rule ip filter INPUT tcp dport $reg_port accept" \
+				"  or: sudo iptables -I INPUT 1 -p tcp --dport $reg_port -j ACCEPT"
 		else
 			aba_warn "Could not auto-open firewall port $reg_port." \
 				"If the registry is unreachable, open the port manually, e.g.:" \
@@ -608,6 +711,37 @@ reg_ensure_remote_pkgs() {
 	fi
 }
 
+# --- _reg_fetch_ca ------------------------------------------------------------
+# Copy the registry root CA into $regcreds_dir/rootCA.pem.
+# A failed fetch keeps the current file.
+# Usage: _reg_fetch_ca <local_path>
+#        _reg_fetch_ca <user@host:path> --ssh
+_reg_fetch_ca() {
+	local ca_source="$1"
+
+	if [ "${2:-}" = "--ssh" ]; then
+		aba_info "Fetching root CA from remote host: $ca_source"
+		# Use ssh+cat instead of scp: podman :Z relabels volume files to
+		# container_file_t, which SELinux blocks sshd/sftp from reading.
+		# ssh+cat runs as the user shell (not sshd subsystem) so it works.
+		local _remote_host="${ca_source%%:*}"
+		local _remote_path="${ca_source#*:}"
+		# Write a temp file first, so a failed fetch keeps the current rootCA.pem.
+		if ! ssh -i "$reg_ssh_key" -F "$ssh_conf_file" "$_remote_host" "cat '$_remote_path'" > "$regcreds_dir/rootCA.pem.tmp"; then
+			rm -f "$regcreds_dir/rootCA.pem.tmp"
+			aba_abort "Failed to fetch root CA from remote host: $ca_source" \
+				"The registry install or upgrade may have failed — check the output above."
+		fi
+		if [ ! -s "$regcreds_dir/rootCA.pem.tmp" ]; then
+			rm -f "$regcreds_dir/rootCA.pem.tmp"
+			aba_abort "Root CA from $ca_source is empty — the registry may not have generated certificates."
+		fi
+		mv -f "$regcreds_dir/rootCA.pem.tmp" "$regcreds_dir/rootCA.pem"
+	else
+		cp "$ca_source" "$regcreds_dir/rootCA.pem"
+	fi
+}
+
 # --- reg_post_install ---------------------------------------------------------
 # Post-install steps common to all registry vendors:
 #   1. Back up old regcreds directory (if any)
@@ -640,24 +774,7 @@ reg_post_install() {
 	fi
 	mkdir -p "$regcreds_dir"
 
-	# Copy CA certificate to regcreds
-	if [ "$via_ssh" ]; then
-		aba_info "Fetching root CA from remote host: $ca_source"
-		# Use ssh+cat instead of scp: podman :Z relabels volume files to
-		# container_file_t, which SELinux blocks sshd/sftp from reading.
-		# ssh+cat runs as the user shell (not sshd subsystem) so it works.
-		local _remote_host="${ca_source%%:*}"
-		local _remote_path="${ca_source#*:}"
-		if ! ssh -i "$reg_ssh_key" -F "$ssh_conf_file" "$_remote_host" "cat '$_remote_path'" > "$regcreds_dir/rootCA.pem"; then
-			aba_abort "Failed to fetch root CA from remote host: $ca_source" \
-				"The registry install may have failed — check the output above."
-		fi
-		if [ ! -s "$regcreds_dir/rootCA.pem" ]; then
-			aba_abort "Root CA from $ca_source is empty — the registry may not have generated certificates."
-		fi
-	else
-		cp "$ca_source" "$regcreds_dir/rootCA.pem"
-	fi
+	_reg_fetch_ca "$ca_source" ${via_ssh:+--ssh}
 
 	# Trust the CA system-wide (updates /etc/pki/ca-trust/)
 	trust_root_ca "$regcreds_dir/rootCA.pem"
@@ -669,7 +786,7 @@ reg_post_install() {
 	aba_info "Generating $regcreds_display/pull-secret-mirror.json"
 	export enc_password
 	enc_password=$(echo -n "$reg_user:$reg_pw" | base64 -w0)
-	scripts/j2 ./templates/pull-secret-mirror.json.j2 > "$regcreds_dir/pull-secret-mirror.json"
+	"$ABA_ROOT/scripts/j2" "$ABA_ROOT/templates/pull-secret-mirror.json.j2" > "$regcreds_dir/pull-secret-mirror.json"
 
 	# Write persistent state for uninstall (survives aba clean/reset)
 	cat > "$regcreds_dir/state.sh" <<-EOF
@@ -967,12 +1084,12 @@ To uninstall: cd $PWD && aba uninstall"
 	fi
 }
 
-# --- reg_pre_uninstall ---------------------------------------------------------
-# Shared config setup for all uninstall scripts (local and remote).
+# --- reg_load_state -----------------------------------------------------------
+# Shared config setup for the uninstall and upgrade scripts (local and remote).
 # Loads config, sources state.sh, makes regcreds_dir available.
 # Sets: regcreds_dir, regcreds_display, plus all state.sh variables.
-# Usage: reg_pre_uninstall <vendor_label>
-reg_pre_uninstall() {
+# Usage: reg_load_state <vendor_label>
+reg_load_state() {
 	local vendor_label="${1:-registry}"
 
 	source <(normalize-aba-conf)
@@ -987,15 +1104,15 @@ reg_pre_uninstall() {
 	source "$regcreds_dir/state.sh"
 }
 
-# --- reg_remote_pre_uninstall -------------------------------------------------
-# Shared setup for remote uninstall scripts: config + SSH verification.
-# Extends reg_pre_uninstall with SSH connectivity check.
-# Sets: $_ssh, ssh_conf_file (in addition to everything from reg_pre_uninstall)
-# Usage: reg_remote_pre_uninstall <vendor_label>
-reg_remote_pre_uninstall() {
+# --- reg_remote_load_state ----------------------------------------------------
+# Shared setup for the remote uninstall and upgrade scripts: config + SSH verification.
+# Extends reg_load_state with SSH connectivity check.
+# Sets: $_ssh, ssh_conf_file (in addition to everything from reg_load_state)
+# Usage: reg_remote_load_state <vendor_label>
+reg_remote_load_state() {
 	local vendor_label="${1:-registry}"
 
-	reg_pre_uninstall "$vendor_label"
+	reg_load_state "$vendor_label"
 
 	ssh_conf_file=~/.aba/ssh.conf
 	_ssh="ssh -i $reg_ssh_key -F $ssh_conf_file $reg_ssh_user@$reg_host"
@@ -1048,6 +1165,21 @@ reg_docker_remove() {
 	fi
 }
 
+# OMR keeps ssl.cert on reinstall. A copied data dir still names the previous
+# host, and verify rejects the new one. No CA key is stored, so ABA cannot
+# mint a replacement. Remove the TLS files and let install write a chain for
+# this host. Same name: leave them. quay.db and the admin password stay.
+_reg_omr_drop_mismatched_certs() {
+	local _ssh="$1"
+	_reg_host_run "$_ssh" "
+		_cert='$reg_root/ssl.cert'
+		if [ -s \"\$_cert\" ] && ! openssl x509 -noout -ext subjectAltName -in \"\$_cert\" 2>/dev/null | grep -q 'DNS:${reg_host}\$'; then
+			echo '[ABA] Existing certificate does not match hostname ${reg_host} — removing it so install can write a new one ...'
+			rm -f \"\$_cert\" '$reg_root/ssl.key' '$reg_root/rootCA.pem'
+		fi
+	"
+}
+
 # --- reg_omr_install_or_recover -----------------------------------------------
 # Run mirror-registry install (fresh or reinstall-with-data), with a temporary
 # WORKAROUND for OMR's hardcoded 30s health-check timeout.
@@ -1081,6 +1213,7 @@ reg_omr_install_or_recover() {
 
 	# --- inner: one install attempt (fresh vs reinstall by admin-password) ---
 	_reg_omr_do_install() {
+		_reg_omr_drop_mismatched_certs "$ssh_cmd"
 		if [ -n "$ssh_cmd" ]; then
 			local _rbin="$remote_dir/mirror-registry"
 			local _rimg="$remote_dir/$(basename "$image_archive")"
@@ -1207,23 +1340,86 @@ reg_omr_install_or_recover() {
 	return 1
 }
 
+# OMR 3 ships one binary, built for RHEL 9. It runs on RHEL 9 and RHEL 10.
+# Download, save, and aba bundle must not call these: the host that builds
+# the bundle is not the host that will run the installer.
+reg_omr_os_supported() {
+	local id="${1:-}" ver="${2:-}" major
+	[ "$id" = "rhel" ] || return 1
+	major="${ver%%.*}"
+	[ "$major" = "9" ] || [ "$major" = "10" ]
+}
+
+reg_omr_local_supported() {
+	local line id ver
+	[ -r /etc/os-release ] || return 1
+	line=$(. /etc/os-release; printf '%s %s' "$ID" "$VERSION_ID")
+	id=${line%% *}
+	ver=${line#* }
+	reg_omr_os_supported "$id" "$ver"
+}
+
+reg_omr_require_os() {
+	local where="$1" id="${2:-}" ver="${3:-}" shown
+	reg_omr_os_supported "$id" "$ver" && return 0
+	if [ "$id" = "rhel" ] && [ -n "$ver" ]; then
+		shown="RHEL $ver"
+	elif [ -n "$id" ]; then
+		shown="$id ${ver:-unknown}"
+	else
+		shown="an unknown OS"
+	fi
+	aba_abort "OMR 3 runs only on RHEL 9 or RHEL 10." \
+		"$where is $shown." \
+		"On RHEL 8, install the Quay mirror registry: aba install --vendor quay"
+}
+
+reg_omr_require_local() {
+	local line id ver
+	if [ ! -r /etc/os-release ]; then
+		reg_omr_require_os "$(hostname -s)" "" ""
+	fi
+	line=$(. /etc/os-release; printf '%s %s' "$ID" "$VERSION_ID")
+	id=${line%% *}
+	ver=${line#* }
+	reg_omr_require_os "$(hostname -s)" "$id" "$ver"
+}
+
+# $_ssh is the remote shell set up by reg_remote_pre_install.
+reg_omr_require_remote() {
+	local line id ver
+	line=$( $_ssh '. /etc/os-release; printf "%s %s\n" "$ID" "$VERSION_ID"' ) || \
+		aba_abort "Could not read /etc/os-release on $reg_host."
+	line=${line%%$'\n'*}
+	id=${line%% *}
+	ver=${line#* }
+	reg_omr_require_os "$reg_host" "$id" "$ver"
+}
+
 # --- _omr_ensure_binary ----------------------------------------------------
 # Ensure the omr mirror-registry binary exists and is healthy.  Extracts from
 # the podman image (loaded from omr-image.tgz if needed).  Detects and
 # replaces a corrupt binary.
 # Used by: reg-install-omr.sh, reg-install-omr-remote.sh, reg_omr_remove().
 _omr_ensure_binary() {
-	local _bin_dir="omr"
+	local _bin_dir
+	_bin_dir=$(aba_installer_dir omr)
 	local _bin="$_bin_dir/mirror-registry"
-	local _image_file="omr-image.tgz"
+	local _image_file="$_bin_dir/omr-image.tgz"
+	mkdir -p "$_bin_dir"
 
 	# Already exists and healthy?
 	if [ -x "$_bin" ]; then
-		if ./"$_bin" version >/dev/null 2>&1; then
+		if ! reg_omr_local_supported; then
+			# This host cannot execute the RHEL 9 binary. Keep a non-empty
+			# file so a bundle or a copy to a RHEL 9/10 host still has it.
+			[ -s "$_bin" ] && return 0
+		elif "$_bin" version >/dev/null 2>&1; then
 			return 0
+		else
+			aba_warn "Binary $_bin exists but appears corrupt — re-extracting"
+			rm -f "$_bin"
 		fi
-		aba_warn "Binary $_bin exists but appears corrupt — re-extracting"
-		rm -f "$_bin"
 	fi
 
 	aba_info "$_OMR_VENDOR binary not found — extracting ..."
@@ -1266,7 +1462,8 @@ reg_omr_remove() {
 	if [ -n "$ssh_cmd" ]; then
 		# Remote: ensure mirror-registry binary is on remote host
 		local _bin_dir="omr"
-		local _bin="$_bin_dir/mirror-registry"
+		local _bin
+		_bin="$(aba_installer_dir omr)/mirror-registry"
 
 		if ! $ssh_cmd "test -x '$reg_root/../$_bin_dir/mirror-registry' 2>/dev/null"; then
 			aba_info "mirror-registry binary not found on remote host, uploading ..."
@@ -1274,7 +1471,7 @@ reg_omr_remove() {
 			local _scp="scp -i $reg_ssh_key -F $ssh_conf_file"
 			local _target="$reg_ssh_user@$reg_host"
 			$ssh_cmd "mkdir -p '$reg_root/../$_bin_dir'" || true
-			$_scp "$_bin" "$_target:$reg_root/../$_bin_dir/" || \
+			$_scp "$_bin" "$_target:$reg_root/../$_bin_dir/mirror-registry" || \
 				aba_abort "Failed to copy mirror-registry binary to $reg_host"
 		fi
 
@@ -1287,14 +1484,15 @@ reg_omr_remove() {
 		fi
 	else
 		# Local
-		local _bin="omr/mirror-registry"
+		local _bin
+		_bin="$(aba_installer_dir omr)/mirror-registry"
 		_omr_ensure_binary
 
 		aba_info "Running: mirror-registry uninstall -data-dir $reg_root ..."
 		if [ "${REG_DELETE_DATA:-}" ]; then
-			./"$_bin" uninstall $_OMR_LOG_FLAG -data-dir "$reg_root" -auto-approve -purge || _uninst_rc=$?
+			"$_bin" uninstall $_OMR_LOG_FLAG -data-dir "$reg_root" -auto-approve -purge || _uninst_rc=$?
 		else
-			./"$_bin" uninstall $_OMR_LOG_FLAG -data-dir "$reg_root" -auto-approve || _uninst_rc=$?
+			"$_bin" uninstall $_OMR_LOG_FLAG -data-dir "$reg_root" -auto-approve || _uninst_rc=$?
 		fi
 	fi
 
@@ -1339,11 +1537,13 @@ reg_quay_remove() {
 		if ! $ssh_cmd "test -f '$_mirror_dir/mirror-registry' && test -f '$_mirror_dir/execution-environment.tar'"; then
 			aba_info "mirror-registry or supporting files not found on remote host, uploading ..."
 			local tarball=""
-			for f in mirror-registry-*.tar.gz; do
+			local _quay_dir
+			_quay_dir=$(aba_installer_dir quay)
+			for f in "$_quay_dir"/mirror-registry-*.tar.gz; do
 				[ -f "$f" ] && tarball="$f" && break
 			done
 			if [ -z "$tarball" ]; then
-				aba_abort "mirror-registry tarball not found in $(pwd). Run 'aba -d mirror uninstall' so the Makefile provides it."
+				aba_abort "mirror-registry tarball not found in $_quay_dir. Run 'aba -d mirror uninstall' so the Makefile provides it."
 			fi
 
 			local remote_tmp="/tmp/.aba-${reg_ssh_user}/reg-uninstall-$$"
@@ -1353,7 +1553,8 @@ reg_quay_remove() {
 			local _scp="scp -i $reg_ssh_key -F $ssh_conf_file"
 			$_scp "$tarball" "$reg_ssh_user@$reg_host:$remote_tmp/" || \
 				aba_abort "Failed to copy mirror-registry tarball to $reg_host"
-			$ssh_cmd "mkdir -p '$_mirror_dir' && tar -C '$_mirror_dir' --no-same-owner -xmzf '$remote_tmp/$tarball'" || \
+			# scp stores the basename. $tarball is absolute (mirror/quay/...).
+			$ssh_cmd "mkdir -p '$_mirror_dir' && tar -C '$_mirror_dir' --no-same-owner -xmzf '$remote_tmp/$(basename "$tarball")'" || \
 				aba_abort "Failed to extract mirror-registry on $reg_host"
 			$ssh_cmd "rm -rf '$remote_tmp'"
 		fi
@@ -1543,6 +1744,11 @@ reg_remote_pre_install() {
 	$_ssh rm -f "$flag_file"
 	aba_info "SSH access to $reg_ssh_user@$reg_host is working."
 
+	# Refuse before packages, the firewall, and the image copy.
+	if [ "$vendor" = "$_OMR_VENDOR" ]; then
+		reg_omr_require_remote
+	fi
+
 	aba_info "Checking prerequisites on remote host $reg_host (see .remote_host_check.out) ..."
 
 	> .remote_host_check.out
@@ -1551,8 +1757,8 @@ reg_remote_pre_install() {
 	# Not rpms-internal.txt. A remote mirror host does not run make, python,
 	# or nmstate. acl is on this list because mirror-registry's Ansible
 	# runs setfacl on the SSH target. htpasswd stays in the Docker script.
-	# mirror/.init links templates/ here, same as the other RPM lists.
-	reg_ensure_remote_pkgs "$_ssh" $(cat templates/rpms-remote.txt)
+	# The list lives in the repo. A mirror directory does not link templates/.
+	reg_ensure_remote_pkgs "$_ssh" $(cat "$ABA_ROOT/templates/rpms-remote.txt")
 
 	$_ssh "podman images" >> .remote_host_check.out 2>&1 || \
 		aba_abort "podman is not working on remote host '$reg_host'." \
@@ -1571,9 +1777,17 @@ reg_remote_pre_install() {
 
 	reg_open_firewall --ssh
 
-	# Create remote working directory
+	reg_remote_work_dir reg-install
+}
+
+# --- reg_remote_work_dir ------------------------------------------------------
+# Create a working directory on the remote host, removed when the script exits.
+# Requires: $_ssh, reg_ssh_user, reg_ssh_key, reg_host, ssh_conf_file
+# Sets globals: remote_tmp, remote_dir, _scp, _target
+# Usage: reg_remote_work_dir <name_prefix>
+reg_remote_work_dir() {
 	remote_tmp="/tmp/.aba-${reg_ssh_user}"
-	remote_dir="$remote_tmp/reg-install-$$"
+	remote_dir="$remote_tmp/$1-$$"
 	$_ssh "mkdir -p $remote_dir"
 	trap '$_ssh "rm -rf $remote_dir" 2>/dev/null' EXIT
 
@@ -1590,7 +1804,13 @@ reg_remote_post_install() {
 	local remote_ca="$2"
 
 	reg_post_install "$_target:$remote_ca" "$vendor" --ssh
+	reg_wait_and_check_auth
+}
 
+# --- reg_wait_and_check_auth --------------------------------------------------
+# Wait until the registry answers on /v2/, then check the login once.
+# Requires: reg_host, reg_port, reg_user, reg_pw
+reg_wait_and_check_auth() {
 	# Phase 1: Wait for the registry HTTP endpoint to respond (no auth = no
 	# lockout risk).  Safe to retry freely — just checks connectivity + TLS.
 	if ! try_cmd -n 12 -d 5 -m "Wait for registry on ${reg_host}:${reg_port}" -- \
@@ -1610,6 +1830,229 @@ reg_remote_post_install() {
 			"Check registry credentials (reg_user=$reg_user in mirror.conf)." \
 			"Credentials saved. After fixing: $(aba_cmd verify)"
 	fi
+}
+
+# =============================================================================
+# Quay helpers shared by install and upgrade
+# =============================================================================
+
+# --- reg_quay_ensure_local_ssh ------------------------------------------------
+# The Quay mirror-registry installer uses Ansible, which requires SSH to localhost.
+# Try SSH first. Only attempt remediation if it fails.
+reg_quay_ensure_local_ssh() {
+	local flag_file="$ABA_TMP/flag.$RANDOM"
+	local _quay_ssh_ok=""
+	local temp_aba_key temp_aba_pub_key
+	rm -f "$flag_file"
+
+	if ssh -F "$ssh_conf_file" "$reg_host" "mkdir -p $ABA_TMP && touch $flag_file" >/dev/null 2>&1 && [ -f "$flag_file" ]; then
+		_quay_ssh_ok=1
+	fi
+	rm -f "$flag_file"
+
+	[ -n "$_quay_ssh_ok" ] && return 0
+
+	aba_info "SSH to '$reg_host' failed — attempting to fix ..."
+
+	# Is sshd running?
+	if ! systemctl is-active --quiet sshd; then
+		aba_info "sshd is not running — starting and enabling ..."
+		if ! $SUDO systemctl enable --now sshd; then
+			aba_abort \
+				"Failed to start sshd." \
+				"The Quay mirror-registry installer requires SSH access to localhost." \
+				"Start sshd manually ('sudo systemctl start sshd') and try again."
+		fi
+	fi
+
+	# Ensure ~/.ssh exists with correct permissions (sshd StrictModes requires 700).
+	if [ ! -d ~/.ssh ]; then
+		mkdir -p ~/.ssh
+		chmod 700 ~/.ssh
+	elif [ "$(stat -c '%a' ~/.ssh)" != "700" ]; then
+		aba_info "Fixing ~/.ssh permissions ($(stat -c '%a' ~/.ssh) → 700) ..."
+		chmod 700 ~/.ssh
+	fi
+
+	# Ensure a test key pair exists so we can SSH to localhost.
+	temp_aba_key=~/.ssh/aba_check_ssh
+	temp_aba_pub_key=~/.ssh/aba_check_ssh.pub
+
+	if [ ! -s "$temp_aba_key" ]; then
+		if [ ! -w ~/.ssh ]; then
+			aba_abort \
+				"Cannot write to ~/.ssh to create SSH test key." \
+				"The Quay mirror-registry installer requires SSH access to localhost." \
+				"Fix permissions on ~/.ssh and try again."
+		fi
+		aba_debug "Creating test ssh key: $temp_aba_key"
+		ssh-keygen -t rsa -f "$temp_aba_key" -N '' >/dev/null
+		chmod 600 "$temp_aba_key" "$temp_aba_pub_key"
+		cat "$temp_aba_pub_key" >> ~/.ssh/authorized_keys
+		chmod 600 ~/.ssh/authorized_keys
+	fi
+
+	# Retry SSH after remediation
+	rm -f "$flag_file"
+	if ! ssh -F "$ssh_conf_file" -i "$temp_aba_key" "$reg_host" "mkdir -p $ABA_TMP && touch $flag_file" >/dev/null 2>&1 || [ ! -f "$flag_file" ]; then
+		rm -f "$flag_file"
+		aba_warn "SSH to '$reg_host' failed — trying localhost instead ..."
+		if ! ssh -F "$ssh_conf_file" -i "$temp_aba_key" localhost "mkdir -p $ABA_TMP && touch $flag_file" >/dev/null 2>&1 || [ ! -f "$flag_file" ]; then
+			aba_abort \
+				"For local Quay installation, SSH must work to localhost. The Quay installer requires this." \
+				"Tried: ssh -F $ssh_conf_file -i $temp_aba_key $reg_host" \
+				"Tried: ssh -F $ssh_conf_file -i $temp_aba_key localhost" \
+				"Check: sshd running? ~/.ssh permissions? firewall?"
+		fi
+	fi
+	rm -f "$flag_file"
+}
+
+# --- reg_quay_installer_key ---------------------------------------------------
+# mirror-registry's internal Ansible SSHes back to the same host with
+# ~/.ssh/quay_installer. Create that key once on the registry host.
+# Usage: reg_quay_installer_key [ssh_cmd]
+reg_quay_installer_key() {
+	_reg_host_run "${1:-}" "if [ ! -s ~/.ssh/quay_installer ]; then mkdir -p ~/.ssh && chmod 700 ~/.ssh && ssh-keygen -t ed25519 -f ~/.ssh/quay_installer -N '' >/dev/null && cat ~/.ssh/quay_installer.pub >> ~/.ssh/authorized_keys; fi"
+}
+
+# --- reg_quay_prepare_tarball -------------------------------------------------
+# Make sure mirror/quay/ has the pinned 2.x Quay installer tarball. On a
+# connected host make fetches it. On a disconnected host the download fails
+# and the copy in mirror/quay/ is used. The caller extracts it where it runs:
+# ensure_quay_registry and run_once stop after the first extract, so a newer
+# tarball would be ignored.
+# Sets: quay_tarball (absolute path)
+reg_quay_prepare_tarball() {
+	local _quay_dir
+	_quay_dir=$(aba_installer_dir quay)
+	quay_tarball="$_quay_dir/mirror-registry-$ARCH.tar.gz"
+
+	# aba may have started this download in the background. Wait for it, so
+	# make does not write the same file at the same time.
+	run_once -q -w -i "$TASK_DL_QUAY_REG" >/dev/null 2>&1 || true
+	# The pin check normally runs only for reg_vendor=quay, and the default is
+	# auto. Upgrade always uses Quay, so an old 2.0.x tarball must go too.
+	if ! QUAY_PIN_ANY_VENDOR=1 make --no-print-directory download-quay-tarball; then
+		aba_warn "Could not download $(basename "$quay_tarball"). Using the copy in $_quay_dir, if there is one."
+	fi
+
+	if [ ! -s "$quay_tarball" ]; then
+		if [ "$ARCH" = "arm64" ]; then
+			aba_abort "There is no Quay mirror-registry for aarch64."
+		fi
+		aba_abort "$quay_tarball not found." \
+			"Copy $(basename "$quay_tarball") from the connected host into $_quay_dir/, then run the command again."
+	fi
+
+	# Only the Ansible 2.x installer has the upgrade subcommand and these flags.
+	# 3.x is the omr binary. Check the file, not reg_vendor in mirror.conf.
+	if ! tar tzf "$quay_tarball" 2>/dev/null | grep -qE '^(\./)?execution-environment\.tar$'; then
+		aba_abort "$quay_tarball is not the pinned 2.x Quay installer." \
+			"Remove it, then run '$(aba_cmd upgrade)' again on the connected host."
+	fi
+}
+
+# --- reg_leaf_days ------------------------------------------------------------
+# Leaf cert lifetime in days: one year, and never past the CA end date.
+# Returns 1 when the CA has 30 days or fewer left.
+# Usage: reg_leaf_days <ca_end_epoch> <now_epoch>
+reg_leaf_days() {
+	local _left=$(( ($1 - $2) / 86400 ))
+	local _days
+
+	if [ "$_left" -le 30 ]; then
+		return 1
+	fi
+	_days=$(( _left - 1 ))
+	if [ "$_days" -gt 365 ]; then
+		_days=365
+	fi
+	echo "$_days"
+}
+
+# --- reg_quay_check_ca --------------------------------------------------------
+# Read the Quay CA end date on the registry host and pick the leaf lifetime.
+# A new CA would break trust on every cluster that uses this registry, so a
+# CA near expiry stops here instead.
+# Usage: reg_quay_check_ca [ssh_cmd]
+# Sets: leaf_days
+reg_quay_check_ca() {
+	local ssh_cmd="${1:-}"
+	local _ca="$reg_root/quay-rootCA/rootCA.pem"
+	local _end=""
+
+	_end=$(_reg_host_run "$ssh_cmd" "cat '$_ca'" | openssl x509 -noout -enddate 2>/dev/null) || true
+	_end="${_end#notAfter=}"
+	if [ -z "$_end" ]; then
+		aba_abort "Cannot read the Quay CA certificate $_ca${ssh_cmd:+ on $reg_host}."
+	fi
+
+	# leaf_days is read by the caller.
+	# shellcheck disable=SC2034
+	if ! leaf_days=$(reg_leaf_days "$(date -d "$_end" +%s)" "$(date +%s)"); then
+		aba_abort "Quay CA expires on $_end. A new CA breaks trust on clusters that use this registry."
+	fi
+}
+
+# --- reg_quay_issue_leaf ------------------------------------------------------
+# Sign a new server cert with the existing Quay CA, on the registry host: the
+# CA key is there, not on the bastion. The CA is not replaced, so clusters that
+# trust rootCA.pem keep working. A random serial means no rootCA.srl is written.
+# Writes only ssl.cert and ssl.key into <out_dir>.
+# Usage: reg_quay_issue_leaf <ssh_cmd|""> <days> <out_dir>
+reg_quay_issue_leaf() {
+	local ssh_cmd="$1"
+	local days="$2"
+	local out_dir="$3"
+	local _ca="$reg_root/quay-rootCA"
+
+	aba_info "Issuing a new server certificate for $reg_host ($days days) from the Quay CA ..."
+
+	if ! _reg_host_run "$ssh_cmd" "set -e
+umask 077
+mkdir -p '$out_dir'
+cd '$out_dir'
+openssl req -new -newkey rsa:2048 -nodes -sha256 -subj '/CN=$reg_host' -keyout ssl.key -out ssl.csr 2>/dev/null
+printf '%s\n' 'subjectAltName=DNS:$reg_host' 'extendedKeyUsage=serverAuth' 'basicConstraints=CA:FALSE' > ssl.ext
+openssl x509 -req -in ssl.csr -CA '$_ca/rootCA.pem' -CAkey '$_ca/rootCA.key' -set_serial 0x\$(openssl rand -hex 16) -days $days -sha256 -extfile ssl.ext > ssl.cert
+rm -f ssl.csr ssl.ext"; then
+		aba_abort "Failed to issue a new certificate from the Quay CA in $_ca${ssh_cmd:+ on $reg_host}."
+	fi
+}
+
+# --- reg_quay_snapshot_leaf ---------------------------------------------------
+# Save the certificate the registry is serving now. The upgrade replaces it.
+# A failed read warns and continues. This is a record, not a restore.
+# Usage: reg_quay_snapshot_leaf [ssh_cmd]
+reg_quay_snapshot_leaf() {
+	local ssh_cmd="${1:-}"
+	local dest="$regcreds_dir/leaf.pem.prev"
+	local pem=""
+
+	pem=$(_reg_host_run "$ssh_cmd" "echo | openssl s_client -connect 127.0.0.1:${reg_port} -servername '${reg_host}' -showcerts 2>/dev/null | openssl x509 2>/dev/null") || true
+	if ! printf '%s\n' "$pem" | grep -q 'BEGIN CERTIFICATE'; then
+		aba_warn "Could not read the current server certificate. Continuing without a snapshot."
+		return 0
+	fi
+	mkdir -p "$regcreds_dir"
+	printf '%s\n' "$pem" > "$dest"
+	chmod 600 "$dest"
+	aba_info "Saved the current server certificate to $dest"
+}
+
+# --- reg_post_upgrade ---------------------------------------------------------
+# Store and trust the CA the same way install does, then mark the registry as
+# running. The CA and the login do not change, so the pull secret stays.
+# last_action is left alone: mirror-status.sh reads it (sync, load) to tell
+# whether the mirror holds images.
+# Usage: reg_post_upgrade <local_ca_path>
+#        reg_post_upgrade <user@host:ca_path> --ssh
+reg_post_upgrade() {
+	_reg_fetch_ca "$1" "${2:-}"
+	trust_root_ca "$regcreds_dir/rootCA.pem"
+
+	replace-value-conf -q -n reg_running -v true -f "$regcreds_dir/state.sh"
 }
 
 # --- reg_stop_vendor ----------------------------------------------------------

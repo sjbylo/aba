@@ -4,6 +4,7 @@
 # Verifies: all documented keys are present and output is sourceable
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 source scripts/include_all.sh 2>/dev/null
 
 pass=0
@@ -44,7 +45,7 @@ mirror:
 EOF
 
 # Run mirror-status.sh --shell
-output=$(cd "$_tmp/mirror" && bash scripts/mirror-status.sh --shell 2>/dev/null)
+output=$(cd "$_tmp/mirror" && ABA_ROOT="$_tmp" bash scripts/mirror-status.sh --shell 2>/dev/null)
 rc=$?
 
 if [ $rc -ne 0 ]; then

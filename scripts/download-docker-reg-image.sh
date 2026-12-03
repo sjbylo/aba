@@ -10,9 +10,8 @@
 # SIDE EFFECTS: Pulls a container image into the local podman store
 # IDEMPOTENT: Yes (overwrites output file)
 
-# Resolve include path: works from repo root (scripts/) or from mirror/ (../scripts/ symlink)
-_script_dir="$(cd "$(dirname "$0")" && pwd)"
-source "$_script_dir/include_all.sh"
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 image="${1:?Usage: $0 <image> <output-file>}"
 output="${2:?Usage: $0 <image> <output-file>}"

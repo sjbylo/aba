@@ -157,6 +157,24 @@ e2e_run "Set mac_prefix for $COMPACT (VMware range, randomized)" \
 e2e_run "Verify mac_prefix set" "grep '^mac_prefix=00:50:56:1x:xx:' $COMPACT/cluster.conf"
 e2e_diag "Show compact cluster.conf" "grep -E '^\w' $COMPACT/cluster.conf"
 
+# The repo vmware.conf is the default. A file in the cluster directory overrides it.
+e2e_run "Copy vmware.conf into $COMPACT so it overrides the repo file" \
+	"cp -a vmware.conf $COMPACT/vmware.conf && printf '\nABA_E2E_HV_MARKER=compact\n' >> $COMPACT/vmware.conf"
+e2e_run "Cluster vmware.conf is the file that is read" \
+	"cd $COMPACT && source ~/aba/scripts/include_all.sh && f=\$(aba_hv_conf vmware.conf) && test \"\$f\" = vmware.conf && _normalize_export < \"\$f\" | grep -qx 'export ABA_E2E_HV_MARKER=compact'"
+e2e_run "Drop the marker and keep the cluster vmware.conf" \
+	"sed -i '/^ABA_E2E_HV_MARKER=/d' $COMPACT/vmware.conf"
+
+# kvm.conf uses the same lookup. These files are removed before the VMware install.
+e2e_run "Save repo kvm.conf" \
+	"if [ -f kvm.conf ]; then cp -a kvm.conf kvm.conf.e2e-hv-bak; else rm -f kvm.conf.e2e-hv-bak; fi"
+e2e_run "Cluster kvm.conf overrides the repo file" \
+	"printf 'LIBVIRT_URI=qemu+ssh://repo-marker/system\n' > kvm.conf && printf 'LIBVIRT_URI=qemu+ssh://cluster-marker/system\n' > $COMPACT/kvm.conf && cd $COMPACT && source ~/aba/scripts/include_all.sh && eval \"\$(normalize-kvm-conf)\" && test \"\$KVM_HOST\" = cluster-marker"
+e2e_run "Missing cluster kvm.conf uses the repo file" \
+	"rm -f $COMPACT/kvm.conf && cd $COMPACT && source ~/aba/scripts/include_all.sh && eval \"\$(normalize-kvm-conf)\" && test \"\$KVM_HOST\" = repo-marker"
+e2e_run "Restore repo kvm.conf" \
+	"if [ -f kvm.conf.e2e-hv-bak ]; then mv -f kvm.conf.e2e-hv-bak kvm.conf; else rm -f kvm.conf; fi && rm -f kvm.conf.e2e-hv-bak"
+
 e2e_run "Generate ISO for compact cluster" "aba --dir $COMPACT iso"
 e2e_run "Upload ISO to VMware datastore" "aba --dir $COMPACT upload"
 e2e_run "Create and start compact VMs" "aba --dir $COMPACT create --start"
@@ -170,10 +188,10 @@ e2e_poll 300 15 "Wait for agent API on compact rendezvous node" \
 
 # Extract all node IPs from agent-config.yaml and SSH into each one
 e2e_run "Extract compact node IPs" \
-    "cd $COMPACT && eval \$(scripts/cluster-config.sh) && echo \"CP_IPS=\$CP_IP_ADDRESSES\""
+    "cd $COMPACT && eval \$(~/aba/scripts/cluster-config.sh) && echo \"CP_IPS=\$CP_IP_ADDRESSES\""
 for _node_idx in 0 1 2; do
     e2e_poll 300 15 "SSH into compact master $_node_idx (verify expected IP)" \
-        "cd $COMPACT && source cluster.conf && eval \$(scripts/cluster-config.sh) && _ips=(\$CP_IP_ADDRESSES) && ssh -F ~/.aba/ssh.conf -i \$ssh_key_file -o ConnectTimeout=10 core@\${_ips[$_node_idx]} 'hostname && ip -4 addr show' | grep \"\${_ips[$_node_idx]}\""
+        "cd $COMPACT && source cluster.conf && eval \$(~/aba/scripts/cluster-config.sh) && _ips=(\$CP_IP_ADDRESSES) && ssh -F ~/.aba/ssh.conf -i \$ssh_key_file -o ConnectTimeout=10 core@\${_ips[$_node_idx]} 'hostname && ip -4 addr show' | grep \"\${_ips[$_node_idx]}\""
 done
 
 e2e_poll 1800 30 "Wait for compact bootstrap-complete" \
@@ -200,6 +218,8 @@ e2e_add_to_cluster_cleanup "$PWD/$STANDARD"
 e2e_run "Create standard cluster.conf (2 workers, named mirror)" \
 	"aba cluster -n $STANDARD -t standard --starting-ip $(pool_starting_ip standard) \
 	 --num-workers 2 --mirror-name $NAMED_MIRROR --step cluster.conf"
+e2e_run "Standard has no vmware.conf so the repo file is used" \
+	"cd $STANDARD && source ~/aba/scripts/include_all.sh && test \"\$(aba_hv_conf vmware.conf)\" = \"\$ABA_ROOT/vmware.conf\""
 e2e_run "Set mac_prefix for $STANDARD (VMware range, randomized)" \
 	"sed -i 's#mac_prefix=.*#mac_prefix=00:50:56:2x:xx:#g' $STANDARD/cluster.conf"
 e2e_run "Generate ISO for standard cluster" "aba --dir $STANDARD iso"

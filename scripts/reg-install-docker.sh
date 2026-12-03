@@ -2,7 +2,8 @@
 # Install Docker/OCI registry on localhost.
 # Called by reg-install.sh dispatcher; not intended for direct invocation.
 
-source scripts/reg-common.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/reg-common.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -21,9 +22,10 @@ aba_progress "START|reg_download"
 aba_info "Installing Docker registry on localhost ..."
 
 # Pre-load Docker registry image from tarball (for air-gapped environments)
-if [ -f docker-reg-image.tgz ]; then
-	aba_info "Loading Docker registry image from docker-reg-image.tgz ..."
-	podman load -i docker-reg-image.tgz
+_docker_image="$(aba_installer_dir docker)/docker-reg-image.tgz"
+if [ -f "$_docker_image" ]; then
+	aba_info "Loading Docker registry image from $_docker_image ..."
+	podman load -i "$_docker_image"
 fi
 
 aba_progress "DONE|reg_download"

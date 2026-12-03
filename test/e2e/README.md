@@ -21,7 +21,7 @@ INT_BASTION_RHEL_VER=rhel8
 # Or per-pool in pools.conf:
 pool1  con1  dis1  aba-e2e-template-rhel9  INT_BASTION_RHEL_VER=rhel9  POOL_NUM=1  ...
 
-# Or via CLI (overrides everything):
+# Or via CLI. This writes the pools in -p and overrides them for this run:
 ./run.sh run -a -p 1-4 -o rhel9
 ```
 
@@ -182,7 +182,7 @@ Options:
   -R, --recreate-vms     Force reclone conN/disN from golden (scoped to -p)
   -y, --yes              Auto-accept prompts
   -q, --quiet            CI mode (implies -y)
-  -o, --os RHEL          RHEL version for pool VMs (rhel8|rhel9|rhel10)
+  -o, --os RHEL          RHEL version for the pools in -p (rhel8|rhel9|rhel10). Written into pools.conf.
   -v, --vmware-conf F    Path to vmware.conf (e.g. ~/.vmware-esxi.conf)
   -u, --user USER        SSH user for both conN and disN
   --con-user USER        SSH user for conN only

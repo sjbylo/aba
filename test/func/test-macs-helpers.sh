@@ -3,6 +3,7 @@
 # Regression for: DRY macs status — TUI/core must agree on expected count
 
 cd "$(dirname "$0")/../.." || exit 1
+export ABA_ROOT=$PWD
 export PATH="$PWD/scripts:$PATH"
 # shellcheck disable=SC1091
 source scripts/include_all.sh dummy_arg 2>/dev/null

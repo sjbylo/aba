@@ -1282,6 +1282,23 @@ tui_mirror_restore_service() {
 	return 1
 }
 
+# Remove the test registry and its data. The mirror workflow then installs
+# and syncs from an empty host. Quick tests do not call this: they need the
+# registry listening.
+# Sets _TUI_MIRROR_SERVICE_DOWN so tui_mirror_restore_service can install a
+# registry again if this test exits before its own install finishes.
+# Usage: tui_reset_mirror
+tui_reset_mirror() {
+	echo "  Reset: aba -d mirror uninstall --delete-data on $_TUI_HOST"
+	if ! $_TUI_SSH "test -d ~/aba/mirror" 2>/dev/null; then
+		echo "  Reset: ~/aba/mirror already absent"
+		return 0
+	fi
+	_TUI_MIRROR_SERVICE_DOWN=yes
+	$_TUI_SSH "cd ~/aba && aba -y -d mirror uninstall --delete-data" 2>&1 | tail -40
+	return 0
+}
+
 # After a host wipe (or first run), cluster/mirror UI tests need a local registry.
 # Install via CLI so page-nav tests are not blocked on "Mirror Required".
 # .available alone is not enough — Start can leave a dead registry.
@@ -1527,7 +1544,7 @@ tui_dismiss_exec_mode() {
 # This lets the TUI re-attempt ISC generation (and other tasks) cleanly
 # instead of showing stale error dialogs from previous failures.
 tui_clear_failed_tasks() {
-	$_TUI_SSH "cd ~/aba && source scripts/include_all.sh && run_once -F 2>/dev/null; true"
+	$_TUI_SSH "cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh && run_once -F 2>/dev/null; true"
 }
 
 # Start the TUI in a fresh tmux session on the test host.
@@ -1768,29 +1785,63 @@ tui_delete_cluster() {
 	return 0
 }
 
+# Put named throwaway clusters back to absent without opening the TUI.
+# aba delete removes the VMs. --force removes the directory so the next
+# test starts at New Cluster.
+# sno4 is refused: okd-vmw holds 10.0.1.204.
+# Usage: tui_reset_named sno compact
+tui_reset_named() {
+	local _name _ip _rc _out
+	for _name in "$@"; do
+		if [[ "$_name" == "sno4" ]]; then
+			echo "  Reset: leaving sno4 (okd-vmw holds 10.0.1.204)"
+			continue
+		fi
+		if ! tui_lab_cluster_ips "$_name"; then
+			echo "  Reset: '$_name' is not a throwaway cluster name"
+			continue
+		fi
+		_ip="$_lab_starting_ip"
+		if ! $_TUI_SSH "test -d ~/aba/$_name" 2>/dev/null; then
+			echo "  Reset: ~/aba/$_name already absent"
+		else
+			echo "  Reset: aba -d $_name delete --force"
+			_rc=0
+			_out=$($_TUI_SSH "cd ~/aba && aba -y -d $_name delete --force" 2>&1) || _rc=$?
+			echo "$_out" | tail -40
+			if [[ $_rc -ne 0 ]]; then
+				echo "  Reset: '$_name' was not fully removed (rc=$_rc)"
+			fi
+		fi
+		if $_TUI_SSH "arping -c 1 -w 2 $_ip 2>&1" | grep -qi "reply"; then
+			tui_ensure_ip_free "$_ip" || echo "  Reset: $_ip still in use"
+		else
+			echo "  Reset: $_ip is free"
+		fi
+	done
+	return 0
+}
+
 # Delete every throwaway lab cluster (see tui_lab_cluster_ips) except keepers.
-# Use after a test (or suite stage) no longer needs those VMs/dirs — do not wait
-# for Lifecycle if BM/race left compact|standard|sno4 sitting around.
+# aba delete --force only. The TUI is not asked to delete leftovers.
+# sno4 is 10.0.1.204, which okd-vmw holds. Do not sweep that name.
 # Usage: tui_sweep_throwaway_clusters [keep_name ...]
 #   tui_sweep_throwaway_clusters sno          # free BM leftovers, keep sno
 #   tui_sweep_throwaway_clusters              # delete all throwaways
 tui_sweep_throwaway_clusters() {
-	local _keep=" $* " _name _has
+	local _keep=" $* " _name
+	local -a _list=()
 	echo "  Sweeping throwaway clusters (keep:${_keep:- none})..."
-	# sno4 is 10.0.1.204, which okd-vmw holds. Do not sweep that name.
 	for _name in sno sno2 sno3 compact compact2 standard ocp; do
 		case "$_keep" in
 			*" $_name "*) continue ;;
 		esac
-		_has=$($_TUI_SSH "test -d ~/aba/$_name -o -f ~/aba/$_name/.install-complete && echo yes || echo no" 2>/dev/null || echo no)
-		# Also clear orphan VMs when the dir is already gone
-		if [[ "$_has" != "yes" ]]; then
-			tui_destroy_orphan_vms "$_name" 2>/dev/null || true
-			continue
-		fi
-		echo "  Sweep: deleting '$_name' (no longer needed)"
-		tui_delete_cluster "$_name" || true
+		_list+=("$_name")
 	done
+	if [[ ${#_list[@]} -eq 0 ]]; then
+		return 0
+	fi
+	tui_reset_named "${_list[@]}"
 	return 0
 }
 
@@ -1818,7 +1869,7 @@ tui_wait_isc_file() {
 
 	# Force synchronous ISC regeneration: touch .created to be newer than
 	# the ISC file so make considers it stale, then regenerate
-	$_TUI_SSH "cd ~/aba && source scripts/include_all.sh 2>/dev/null && \
+	$_TUI_SSH "cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh 2>/dev/null && \
 		run_once -r -i 'aba:isconf:generate' 2>/dev/null; \
 		touch mirror/data/.created; \
 		make -sC mirror isconf 2>/dev/null" >/dev/null 2>&1 || true

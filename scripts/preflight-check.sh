@@ -3,7 +3,8 @@
 # Runs from cluster directory before ISO generation.
 # Designed for extensibility: platform-specific vSphere and BMC checks can source and extend.
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
 aba_progress "START|ci_preflight"
@@ -266,14 +267,14 @@ else
 	preflight_check_ip_conflicts
 
 	# Hook for platform-specific extensions (vSphere preflight checks)
-	if [ "$platform" = "vmw" ] && [ -f scripts/preflight-check-vsphere.sh ]; then
-		source scripts/preflight-check-vsphere.sh
+	if [ "$platform" = "vmw" ] && [ -f "$ABA_ROOT/scripts/preflight-check-vsphere.sh" ]; then
+		source "$ABA_ROOT/scripts/preflight-check-vsphere.sh"
 		preflight_check_vsphere
 	fi
 
 	# Hook for platform-specific bare-metal preflight extensions
-	if [ "$platform" = "bm" ] && [ -f scripts/preflight-check-bm.sh ]; then
-		source scripts/preflight-check-bm.sh
+	if [ "$platform" = "bm" ] && [ -f "$ABA_ROOT/scripts/preflight-check-bm.sh" ]; then
+		source "$ABA_ROOT/scripts/preflight-check-bm.sh"
 		preflight_check_bm
 	fi
 fi

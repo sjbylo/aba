@@ -26,7 +26,7 @@
 #   ./test/func/test-omr-reinstall.sh
 #
 # Prerequisites:
-#   - ABA installed, omr image available (mirror/omr-image.tgz)
+#   - ABA installed, omr image available (mirror/omr/omr-image.tgz)
 #   - Port 5298 free on localhost
 # =============================================================================
 
@@ -51,7 +51,7 @@ HOST=$(hostname -f)
 USER=testuser
 PW=TestReinstall2026
 BIN=./mirror/omr/mirror-registry
-IMAGE=./mirror/omr-image.tgz
+IMAGE=./mirror/omr/omr-image.tgz
 
 # ---- Helpers ----------------------------------------------------------------
 

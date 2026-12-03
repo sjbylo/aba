@@ -18,6 +18,7 @@ Main commands:
   aba [-d <cluster>] deploy-primed      # Primed deployment pipeline (beta). See 'aba deploy --help'
   aba transfer-primed                   # Config-only transfer tar (beta). See 'aba transfer --help'
   aba [-d <cluster>] upgrade --to <ver> # Upgrade a cluster to a target OCP version. See 'aba cluster --help'
+  aba -d mirror upgrade                 # Upgrade the installed Quay mirror registry. See 'aba mirror --help'
   aba [-d <cluster>] upgrade-mon         # Monitor an in-progress upgrade (Ctrl-C to detach)
   aba import                            # Import an existing OpenShift cluster. See 'aba import --help'
   aba [-d <cluster>] terminal|term      # Interactive shell logged into the cluster (oc ready, bash completion)
@@ -56,6 +57,7 @@ Options:
       --distribution <ocp|okd>          # Install OpenShift (default) or OKD. OKD uses stable and candidate.
   -c, --channel <fast|stable|candidate> # Set the OpenShift installation channel, e.g. fast|f, stable|s, eus or candidate|c
   -v, --version <version>               # Set (x.y.z) or (x.y) OpenShift version, e.g. 4.19.20 or 4.19 or 'latest' or 'l' or 'previous' or 'p'
+      --imageset <path/to/file>         # Use this ImageSet file. ABA does not regenerate it.
       --upgrade-to <version>            # Set upgrade version in mirror.conf (use from mirror or cluster dir)
   -p, --platform <vmw|bm|kvm>           # Set target platform: vmw (vCenter/ESXi), bm (bare metal) or kvm (KVM/libvirt)
   -b, --base-domain, --domain <domain>  # Set the OpenShift base domain, e.g. company.com

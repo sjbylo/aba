@@ -18,6 +18,8 @@ REPO=$WORK/repo
 CL=$REPO/bm1
 mkdir -p "$WORK/bin" "$WORK/home" "$CL/iso-agent-based/auth"
 cp -a "$ROOT/scripts" "$REPO/scripts"
+# The copy finds this directory as the root, so it runs the stubs below.
+printf '%s\n' '# Top level Makefile' > "$REPO/Makefile"
 
 # The recorder logs its args and brings the fake API up.
 printf '#!/bin/bash\necho "$*" >> %s\ntouch %s\n' "$WORK/power.log" "$WORK/api-up" > "$REPO/scripts/bm-power.sh"
@@ -52,7 +54,7 @@ MANUAL_Q="Power on the bare-metal servers for cluster"
 # _startup <answer>: run cluster-startup.sh; sets out, rc, called.
 _startup() {
 	rm -f "$WORK/power.log" "$WORK/api-up" "$WORK/curl.count"
-	out=$(cd "$CL" && printf '%s\n' "$1" | HOME=$WORK/home timeout 60 bash scripts/cluster-startup.sh 2>&1) && rc=0 || rc=$?
+	out=$(cd "$CL" && printf '%s\n' "$1" | HOME=$WORK/home ABA_ROOT="$REPO" timeout 60 bash scripts/cluster-startup.sh 2>&1) && rc=0 || rc=$?
 	called=$(cat "$WORK/power.log" 2>/dev/null)
 }
 

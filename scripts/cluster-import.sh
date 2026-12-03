@@ -4,7 +4,8 @@
 # live cluster API, then scaffolds a cluster directory so day2, upgrade,
 # shutdown/startup, and other lifecycle commands work.
 
-source scripts/include_all.sh
+[ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
+source "$ABA_ROOT/scripts/include_all.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
@@ -30,7 +31,7 @@ while [ $# -gt 0 ]; do
 		--force|-f)
 			_force=true; shift ;;
 		--help|-h)
-			cat others/help-import.txt >&2
+			cat "$ABA_ROOT/others/help-import.txt" >&2
 			exit 0 ;;
 		*)
 			aba_abort "Unknown option: $1. Use --help for usage." ;;
@@ -276,7 +277,7 @@ worker_mem=
 data_disk=
 EOF
 
-# Run make init to create symlinks (scripts/, templates/, cli/, aba.conf, mirror, regcreds, mirror.conf)
+# Run make init. It links the image-source mirror, regcreds, and mirror.conf.
 make -s init
 
 # --- Externalize state ---

@@ -46,7 +46,6 @@ dxoperator-v2 DxOperator alpha
 dynatrace-operator Dynatrace Operator alpha
 eda-k8s-operator eda-openshift-operator 6.0
 edb-hcp-operator EDB Postgres AI stable
-edb-plugin-for-cnpg EDB Postgres® AI Plugin for CloudNativePG™ preview
 eginnovations-operator eG Innovations Universal Agent Operator beta
 elasticsearch-eck-operator-certified Elasticsearch (ECK) Operator stable
 eqube-operator eQube® Operator stable
@@ -133,7 +132,7 @@ odigos-operator Odigos Operator alpha
 open-liberty-certified Open Liberty v1.6
 openshiftartifactoryha-operator JFrog Artifactory Enterprise Operator alpha
 openshift-fusion-access-operator Fusion Access for SAN stable-v1
-operator-aims-mobile AIMS Mobile Operator alpha
+operator-aims-mobile AIMS Mobile Operator stable
 operator-certification-operator Operator Certification Operator alpha
 percona-postgresql-operator-certified Percona Operator for PostgreSQL stable
 percona-server-mongodb-operator-certified Percona Distribution for MongoDB Operator stable
