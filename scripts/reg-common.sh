@@ -1340,6 +1340,62 @@ reg_omr_install_or_recover() {
 	return 1
 }
 
+# OMR 3 ships one binary, built for RHEL 9. It runs on RHEL 9 and RHEL 10.
+# Download, save, and aba bundle must not call these: the host that builds
+# the bundle is not the host that will run the installer.
+reg_omr_os_supported() {
+	local id="${1:-}" ver="${2:-}" major
+	[ "$id" = "rhel" ] || return 1
+	major="${ver%%.*}"
+	[ "$major" = "9" ] || [ "$major" = "10" ]
+}
+
+reg_omr_local_supported() {
+	local line id ver
+	[ -r /etc/os-release ] || return 1
+	line=$(. /etc/os-release; printf '%s %s' "$ID" "$VERSION_ID")
+	id=${line%% *}
+	ver=${line#* }
+	reg_omr_os_supported "$id" "$ver"
+}
+
+reg_omr_require_os() {
+	local where="$1" id="${2:-}" ver="${3:-}" shown
+	reg_omr_os_supported "$id" "$ver" && return 0
+	if [ "$id" = "rhel" ] && [ -n "$ver" ]; then
+		shown="RHEL $ver"
+	elif [ -n "$id" ]; then
+		shown="$id ${ver:-unknown}"
+	else
+		shown="an unknown OS"
+	fi
+	aba_abort "OMR 3 runs only on RHEL 9 or RHEL 10." \
+		"$where is $shown." \
+		"On RHEL 8, install the Quay mirror registry: aba install --vendor quay"
+}
+
+reg_omr_require_local() {
+	local line id ver
+	if [ ! -r /etc/os-release ]; then
+		reg_omr_require_os "$(hostname -s)" "" ""
+	fi
+	line=$(. /etc/os-release; printf '%s %s' "$ID" "$VERSION_ID")
+	id=${line%% *}
+	ver=${line#* }
+	reg_omr_require_os "$(hostname -s)" "$id" "$ver"
+}
+
+# $_ssh is the remote shell set up by reg_remote_pre_install.
+reg_omr_require_remote() {
+	local line id ver
+	line=$( $_ssh '. /etc/os-release; printf "%s %s\n" "$ID" "$VERSION_ID"' ) || \
+		aba_abort "Could not read /etc/os-release on $reg_host."
+	line=${line%%$'\n'*}
+	id=${line%% *}
+	ver=${line#* }
+	reg_omr_require_os "$reg_host" "$id" "$ver"
+}
+
 # --- _omr_ensure_binary ----------------------------------------------------
 # Ensure the omr mirror-registry binary exists and is healthy.  Extracts from
 # the podman image (loaded from omr-image.tgz if needed).  Detects and
@@ -1353,12 +1409,17 @@ _omr_ensure_binary() {
 	mkdir -p "$_bin_dir"
 
 	# Already exists and healthy?
-		if [ -x "$_bin" ]; then
-		if "$_bin" version >/dev/null 2>&1; then
+	if [ -x "$_bin" ]; then
+		if ! reg_omr_local_supported; then
+			# This host cannot execute the RHEL 9 binary. Keep a non-empty
+			# file so a bundle or a copy to a RHEL 9/10 host still has it.
+			[ -s "$_bin" ] && return 0
+		elif "$_bin" version >/dev/null 2>&1; then
 			return 0
+		else
+			aba_warn "Binary $_bin exists but appears corrupt — re-extracting"
+			rm -f "$_bin"
 		fi
-		aba_warn "Binary $_bin exists but appears corrupt — re-extracting"
-		rm -f "$_bin"
 	fi
 
 	aba_info "$_OMR_VENDOR binary not found — extracting ..."
@@ -1682,6 +1743,11 @@ reg_remote_pre_install() {
 
 	$_ssh rm -f "$flag_file"
 	aba_info "SSH access to $reg_ssh_user@$reg_host is working."
+
+	# Refuse before packages, the firewall, and the image copy.
+	if [ "$vendor" = "$_OMR_VENDOR" ]; then
+		reg_omr_require_remote
+	fi
 
 	aba_info "Checking prerequisites on remote host $reg_host (see .remote_host_check.out) ..."
 

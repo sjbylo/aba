@@ -73,6 +73,7 @@ ack-ssm-controller AWS Controllers for Kubernetes - Amazon SSM alpha
 ack-wafv2-controller AWS Controllers for Kubernetes - Amazon WAFV2 alpha
 aerospike-kubernetes-operator Aerospike Kubernetes Operator stable
 ahv-to-ove-operator AHV to OVE Migration Operator alpha
+aibom-operator Project AIBOM alpha
 airflow-helm-operator Airflow Helm Operator alpha
 alibaba-cloud-csi-operator Alibaba Cloud CSI Operator stable
 alloydb-omni-operator AlloyDB Omni Operator stable
@@ -121,6 +122,7 @@ community-windows-machine-config-operator Community Windows Machine Config Opera
 commvault-operator Commvault for OpenShift alpha
 customized-user-remediation Customized User Remediation Operator - Community Edition alpha
 dapr-kubernetes-operator Dapr Control Plane Operator alpha
+dash0-operator Dash0 Operator stable-v0
 datadog-operator Datadog Operator stable
 datatrucker-operator DataTrucker.IO alpha
 dbaas-operator OpenShift Database Access Operator stable
@@ -130,7 +132,9 @@ deployment-validation-operator Deployment Validation Operator alpha
 devopsinabox Devops-in-a-box alpha
 dns-operator DNS Operator stable
 dotvirt-operator dotvirt operator stable-v0
+dx-delivery-operator DX Delivery Operator alpha
 dynatrace-operator Dynatrace Operator alpha
+ea-hub EA-Hub stable
 eclipse-amlen-operator eclipse-amlen-operator alpha
 eclipse-che Eclipse Che stable
 ecr-secret-operator ECR Secret Operator alpha
@@ -286,7 +290,7 @@ sap-hana-express-operator SAP Hana Express Operator stable
 seldon-operator Seldon Operator stable
 self-node-remediation Self Node Remediation Operator - Community Edition stable
 service-binding-operator Service Binding Operator stable
-shellwarden-operator Denegra Shellwarden for NVIDIA OpenShell alpha
+shellwarden-operator Denegra Shellwarden for OpenShell alpha
 shiftwise-operator ShiftWise Operator stable
 sigstore-helm-operator sigstore alpha
 silicom-sts-operator Silicom STS Operator alpha

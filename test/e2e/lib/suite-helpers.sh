@@ -320,3 +320,37 @@ e2e_cluster_vm_lifecycle() {
 		"aba --dir $dir run --cmd 'oc get nodes --no-headers' | grep -qw Ready && ! aba --dir $dir run --cmd 'oc get nodes --no-headers' | grep -qw NotReady"
 	waitready 3300
 }
+
+# --- OMR 3 host check -------------------------------------------------------
+# OMR 3 runs on RHEL 9 and RHEL 10 only. A test that installs it on any other
+# host must see the refusal, and that refusal is a pass.
+# No argument: this host. Otherwise an ssh target (steve@dis1.example.com).
+
+e2e_omr_supported() {
+	local target="${1:-}" line id ver major
+	if [ -n "$target" ]; then
+		line=$(ssh -F ~/.aba/ssh.conf -o BatchMode=yes "$target" '. /etc/os-release; printf "%s %s" "$ID" "$VERSION_ID"') || return 1
+	else
+		line=$(. /etc/os-release; printf '%s %s' "$ID" "$VERSION_ID")
+	fi
+	id=${line%% *}
+	ver=${line#* }
+	[ "$id" = rhel ] || return 1
+	major=${ver%%.*}
+	[ "$major" = 9 ] || [ "$major" = 10 ]
+}
+
+# -r 1: the assertion is the result. Do not retry a refused install.
+e2e_assert_omr_refused() {
+	local desc="$1"
+	shift
+	local cmd="$*"
+	e2e_run -r 1 1 "$desc" "set +e; out=\$(${cmd} 2>&1); rc=\$?; printf '%s\n' \"\$out\"; test \"\$rc\" -ne 0 && printf '%s\n' \"\$out\" | grep -F -q 'OMR 3 runs only on RHEL 9 or RHEL 10'"
+}
+
+e2e_assert_omr_refused_remote() {
+	local desc="$1"
+	shift
+	local cmd="$*"
+	e2e_run_remote -r 1 1 "$desc" "set +e; out=\$(${cmd} 2>&1); rc=\$?; printf '%s\n' \"\$out\"; test \"\$rc\" -ne 0 && printf '%s\n' \"\$out\" | grep -F -q 'OMR 3 runs only on RHEL 9 or RHEL 10'"
+}

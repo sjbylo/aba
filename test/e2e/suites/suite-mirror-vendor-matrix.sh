@@ -283,11 +283,22 @@ _vm_test() {
 
 	# Phase 1: install → verify → push img1 → check img1
 	e2e_run "Create mirror dir" "aba mirror --name $dn"
-	e2e_add_to_mirror_cleanup "$PWD/$dn"
 
-	local _host _port
+	local _host _port _omr_target
 	[ "$m" = "remote" ] && _host="$DIS_HOST" || _host="$CON_HOST"
 	[ "$c" = "custom" ] && _port="${_CPORT[$v]}" || _port=8443
+	_omr_target=""
+	[ "$m" = "remote" ] && _omr_target="steve@$DIS_HOST"
+
+	# OMR 3 does not run here. The refusal is the result. There is no registry
+	# to verify, and no state for uninstall to read.
+	if [ "$v" = omr ] && ! e2e_omr_supported $_omr_target; then
+		e2e_assert_omr_refused "OMR 3 refuses this host" "aba -d $dn install $flags"
+		e2e_run "Remove refused mirror dir" "rm -rf $dn \$HOME/.aba/mirror/$dn"
+		return 0
+	fi
+
+	e2e_add_to_mirror_cleanup "$PWD/$dn"
 
 	e2e_run "Install registry (pw=$_pw)" "aba -d $dn install $flags"
 	e2e_run "Verify registry" "aba -d $dn verify"
@@ -536,12 +547,17 @@ e2e_run "Verify Quay" "aba -d $_VS_DN verify"
 e2e_run "Push image (quay)" "$(_vm_push "$_VS_DN" "e2e-vswitch/img:quay")"
 e2e_run "Uninstall Quay (keep data)" "aba -d $_VS_DN uninstall"
 
-# Switch to omr
-e2e_run "Install omr (vendor switch)" \
-	"aba -d $_VS_DN install --vendor omr -H $DIS_HOST -k ~/.ssh/id_rsa --reg-ssh-user steve --reg-password '$_VS_PW'"
-e2e_run "Verify omr" "aba -d $_VS_DN verify"
-e2e_run "Push image (omr)" "$(_vm_push "$_VS_DN" "e2e-vswitch/img:omr")"
-e2e_run "Uninstall omr (keep data)" "aba -d $_VS_DN uninstall"
+# Switch to omr. On RHEL 8 the install is refused and there is nothing to verify.
+if e2e_omr_supported "steve@$DIS_HOST"; then
+	e2e_run "Install omr (vendor switch)" \
+		"aba -d $_VS_DN install --vendor omr -H $DIS_HOST -k ~/.ssh/id_rsa --reg-ssh-user steve --reg-password '$_VS_PW'"
+	e2e_run "Verify omr" "aba -d $_VS_DN verify"
+	e2e_run "Push image (omr)" "$(_vm_push "$_VS_DN" "e2e-vswitch/img:omr")"
+	e2e_run "Uninstall omr (keep data)" "aba -d $_VS_DN uninstall"
+else
+	e2e_assert_omr_refused "OMR 3 refuses this host" \
+		"aba -d $_VS_DN install --vendor omr -H $DIS_HOST -k ~/.ssh/id_rsa --reg-ssh-user steve --reg-password '$_VS_PW'"
+fi
 
 # Clean up data dirs left by earlier vendors (docker, quay) so subsequent
 # tests that use the same host + default paths start clean.
@@ -567,6 +583,14 @@ for _pr_vendor in docker quay omr; do
 	_PR_DN="e2e-vm-portreuse-${_pr_vendor}"
 
 	e2e_run "Create mirror dir (${_pr_vendor})" "aba mirror --name $_PR_DN"
+
+	if [ "$_pr_vendor" = omr ] && ! e2e_omr_supported "steve@$DIS_HOST"; then
+		e2e_assert_omr_refused "OMR 3 refuses this host" \
+			"aba -d $_PR_DN install --vendor omr -H $DIS_HOST -k ~/.ssh/id_rsa --reg-ssh-user steve --reg-port $_PR_PORT --reg-password '$_PR_PW'"
+		e2e_run "Remove refused mirror dir" "rm -rf $_PR_DN \$HOME/.aba/mirror/$_PR_DN"
+		continue
+	fi
+
 	e2e_add_to_mirror_cleanup "$PWD/$_PR_DN"
 
 	e2e_run "Install ${_pr_vendor} on :${_PR_PORT}" \

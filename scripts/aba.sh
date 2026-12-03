@@ -161,15 +161,27 @@ while [ $i -le $# ]; do
 			# Extract channel early so --version latest/previous resolves against
 			# the correct channel regardless of flag order (#1225).
 			# -v is parsed before -c, so this value must already be fast/stable/
-			# candidate. The letter the prompt accepts (f, s, c, e) is expanded
-			# here. The later -c handler expands it again for the file write.
+			# candidate. A letter that is not one of those is rejected here.
+			# The later -c handler would say the same thing, but only after
+			# -v had already looked up a version on the bad name.
+			# aba_abort is not loaded yet.
 			i=$((i + 1))
 			chan="${!i}"
+			if [ -z "${chan:-}" ] || [[ "$chan" == -* ]]; then
+				echo >&2
+				echo "[ABA] Error: missing argument after option $arg" >&2
+				exit 1
+			fi
 			case "$chan" in
 				stable|s) chan=stable ;;
 				fast|f) chan=fast ;;
 				eus|e) chan=eus ;;
 				candidate|c) chan=candidate ;;
+				*)
+					echo >&2
+					echo "[ABA] Error: wrong value [$chan] after option $arg" >&2
+					exit 1
+					;;
 			esac
 			new_args+=("$arg" "$chan")
 			;;

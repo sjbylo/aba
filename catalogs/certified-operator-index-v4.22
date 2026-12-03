@@ -83,6 +83,7 @@ infoscale-sds-operator InfoScale™ SDS Operator fast
 instana-agent-operator Instana Agent Operator stable
 intel-device-plugins-operator Intel Device Plugins Operator stable
 intel-tdx-dcap-operator Intel TDX DCAP Operator stable
+ipm-controller Intel® Infrastructure Power Manager stable
 k10-kasten-operator-rhmp Veeam Kasten stable
 k8s-triliovault Trilio for Kubernetes 5.4.x
 kalybr-ent-operator Kalybr Enterprise operator stable
@@ -119,7 +120,7 @@ nvidia-network-operator NVIDIA Network Operator stable
 nxiq-operator-certified Nexus IQ Operator stable
 odigos-operator Odigos Operator alpha
 open-liberty-certified Open Liberty v1.6
-operator-aims-mobile AIMS Mobile Operator alpha
+operator-aims-mobile AIMS Mobile Operator stable
 operator-certification-operator Operator Certification Operator alpha
 percona-postgresql-operator-certified Percona Operator for PostgreSQL stable
 percona-server-mongodb-operator-certified Percona Distribution for MongoDB Operator stable
@@ -134,6 +135,7 @@ runtime-component-operator-certified Runtime Component v1.6
 runtime-fabric-operator Runtime Fabric Operator stable
 seawise-backup-operator Seawise Backup Dashboard alpha
 simplyblock-operator Simplyblock Operator alpha
+sn-operator StreamNative Operator alpha
 splunk-operator Splunk Operator stable
 spyre-operator IBM Spyre Operator stable-v1.4
 sriov-fec SRIOV-FEC Operator for Intel vRAN Boost Accelerators stable

@@ -4280,3 +4280,43 @@ Then re-download the main operators with that pin and replace the size data `est
 
 **Workaround:** Install firewalld, or keep the iptables compatibility package, so the current commands still run.
 
+---
+
+## #B127: Pass `run_once -O` from callers that write a file
+
+**Severity:** MEDIUM
+**Status:** Planned
+**Added:** 2026-12-03
+
+**Problem:** `run_once` treats a zero exit as done even after the file that task wrote has been deleted. The next caller skips the work, then fails because the file is gone.
+
+**Root cause:** The `-O` check is in the working copy of `scripts/include_all.sh`. A successful task is run again when a recorded output path is missing. A call with no `-O`, and no stored path, still trusts the exit file alone, which is what every caller does today. `test/func/test-run-once-output-path.sh` covers the engine and is not in `test/func/run-all-tests.sh`. Neither the engine change nor that test is committed.
+
+**Proposed fix:** Land the engine change and add the func test to the unit list. Then pass `-O` from each caller that writes a file, on the start and on a later peek or wait for the same id. A path stored once is honored by a later wait that omits `-O`, so the producing call has to pass it while the task is still successful. Start with the download and install tasks: `oc`, `openshift-install`, `oc-mirror`, the catalog indexes, and the Quay tarball. Leave callers that only record success unchanged. Mirror sync, save, and load need their own pass, because a missing archive should re-run only that task.
+
+**Workaround:** Delete that task's directory under `~/.aba/runner`, or run `run_once -r` for its id, so the task runs again.
+
+---
+
+## #B128: Hidden `aba reset` flag that deletes every mirror and cluster first
+
+**Severity:** LOW
+**Status:** Planned
+**Added:** 2026-12-03
+
+**Problem:** `aba reset --force` returns the checkout to an unpacked state and leaves registries running and cluster VMs in place. Wiping a lab checkout means repeating `aba -d <mirror> uninstall --delete-data` and `aba -d <cluster> delete --force` by hand, then resetting. Doing the reset first deletes the files those commands need.
+
+**Root cause:** Top-level `reset` is a file wipe. Its Makefile comment says it does not uninstall the mirror. Mirror `reset`, when `.available` is present, only prints that the registry is still running. `~/.aba/` is kept on purpose. `--force` only skips the confirmation.
+
+**Proposed fix:** Add a hidden flag, `--delete-absolutely-everything`, on `aba reset`. Do not mention it in `aba --help` or the README. `aba reset --force` stays the file wipe it is today unless this flag is also present. When it is present, and only then:
+
+1. Print the directory names, even when `-y` was passed.
+2. For each immediate child whose Makefile is a mirror: `aba -y -d <dir> uninstall --delete-data`.
+3. For each immediate child that has `cluster.conf`: `aba -y -d <dir> delete --force`.
+4. Stop on the first failure. Do not continue into reset.
+5. Run the existing `aba reset --force`.
+
+Scope is this checkout. Do not search the hypervisor for VMs that have no directory here, and do not remove `~/.aba`. If `agent-config.yaml` is missing, `aba delete` reports nothing to delete and `--force` still removes the directory (#B85, #B114). Treat that as a failure and stop, so the VM is not orphaned and the config needed to retry is still there. Test suites keep deleting the names they own. This flag is for a person standing on a host who wants that checkout empty, including any long-lived cluster directory in the same tree.
+
+**Workaround:** Uninstall each mirror with `--delete-data`, delete each cluster with `--force`, and only then run `aba reset --force`.
+

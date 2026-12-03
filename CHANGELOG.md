@@ -2,7 +2,7 @@
 
 ### Added
 
-- **`aba -d mirror upgrade` upgrades an installed Quay registry** — It runs `mirror-registry upgrade` from the pinned installer and signs a new server certificate with the existing Quay CA. Clusters that already trust `rootCA.pem` keep working. The certificate that was being served is saved as `leaf.pem.prev`. Docker, omr, and a registered registry stop. A CA with 30 days or fewer left stops the command.
+- **`aba -d mirror upgrade` upgrades an installed Quay registry** — It runs `mirror-registry upgrade` from the pinned installer and signs a new server certificate with the existing Quay CA. Clusters that already trust `rootCA.pem` keep working. The certificate that was being served is saved as `leaf.pem.prev`. Docker, omr, and a registered registry stop. A CA with 30 days or fewer left stops the command. Started from [pull request #58](https://github.com/sjbylo/aba/pull/58) by [Mateusz Slugocki](https://github.com/mateuszslugocki) (@mateuszslugocki), with later review changes.
 
 ### Changed
 
@@ -12,6 +12,7 @@
 - **Installer archives live in mirror/<vendor>** — Quay, Docker, and OMR downloads go to `mirror/quay`, `mirror/docker`, and `mirror/omr`. A command in a named mirror directory uses those same files. A light bundle of the directory named `mirror` includes them. The Quay download follows the redirect to the tarball. The Quay pin checksum is checked in `mirror/quay`, next to the archive. A file left at the top of `mirror/` is not used.
 - **A caller-owned ImageSet file skips catalog and version fetches** — `--imageset` copies the file into `mirror/data` and stamps `.created` older than it. The same skip applies when that file is already newer than `.created`.
 - **A standalone imageset-config.yaml is caller-owned** — a non-empty `mirror/data/imageset-config.yaml` with no `.created` beside it is kept by save, sync, bundle, and load. A file that is not newer than `.created` is still regenerated. Deleting `.created` no longer causes regeneration.
+- **A CentOS container recipe for that bundle** — `byo-imageset-centos-pod.md` runs `aba bundle` in CentOS Stream 9 with a caller-owned ImageSet file. The bundle tar is written on the host.
 - **`aba upgrade` re-reads ClusterVersion** — Upgradeable=False is checked again for about 3 minutes. A condition that clears is the post-day2 API blip. A condition that remains, including AdminAckRequired, stops the upgrade. `--force` proceeds without that wait.
 - **`aba startup` and `aba rescue` require schedulable nodes** — A fresh read must show `spec.unschedulable` clear and no `node.kubernetes.io/unschedulable` taint. `oc adm uncordon` can exit 0 and leave the cordon, so that exit code is not the result. Startup aborts when nodes are still unschedulable after 10 minutes. Ready=True with SchedulingDisabled does not pass.
 - **`~/.aba/ssh.conf` is rewritten when ABA starts** — The options `./install` used to write are written when the scripts load, so a new option arrives without a reinstall. A hand edit of that file is replaced on the next start.
@@ -20,6 +21,7 @@
 
 ### Fixed
 
+- **A bad `-c` value is rejected before a version lookup** — `l` is a version word, not a channel. `aba -v l -c l` stops with `wrong value [l] after option -c` and does not ask the network for a channel named `l`.
 - **`aba save load` loads the archive that save just wrote** — A failed save deletes `mirror_*.tar` and leaves `data/.images-loaded`. The next `save load` treated that marker as current and skipped the load. A successful save now removes the marker, so the load in that same command runs.
 - **A bundle drops a stale ImageSet pin before tar reads the list** — `find` can name `.isc-pinned` before that file is known to be stale. The name is removed from the list, then the file is deleted, so tar does not exit 2.
 - **A closed registry port stops the install** — `aba install` aborts when the live firewall still rejects the registry port. Saving the port with `firewall-offline-cmd` while firewalld is not running does not open that port.

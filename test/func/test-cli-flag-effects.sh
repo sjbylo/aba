@@ -255,6 +255,21 @@ if [ -n "$VER" ]; then
 		_expect "$REPO/aba.conf" ocp_channel fast
 		_expect "$REPO/aba.conf" ocp_version "$VER"
 	fi
+	# l is a version word, not a channel. -v must not look that name up.
+	_ch_before=$(_val "$REPO/aba.conf" ocp_channel)
+	_ver_before=$(_val "$REPO/aba.conf" ocp_version)
+	_invoke -v l -c l --help
+	if [ "$(_rc)" -ne 0 ] \
+		&& grep -q 'wrong value \[l\] after option -c' "$WORK/err" \
+		&& ! grep -q 'Failed after 3 attempts: curl' "$WORK/err" \
+		&& [ "$(_val "$REPO/aba.conf" ocp_channel)" = "$_ch_before" ] \
+		&& [ "$(_val "$REPO/aba.conf" ocp_version)" = "$_ver_before" ]
+	then
+		_pass "-c l is rejected before a version lookup"
+	else
+		_fail "-c l should be rejected before a version lookup (exit $(_rc))"
+		_show_err
+	fi
 else
 	_fail "aba.conf has no ocp_version to round-trip"
 fi

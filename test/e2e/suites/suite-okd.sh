@@ -240,6 +240,11 @@ e2e_run_remote "Create mirror.conf on disN" \
 	"cd ~/aba && aba -d mirror mirror.conf"
 e2e_run_remote "Point the registry at disN" \
 	"cd ~/aba && aba --dir mirror --vendor omr --reg-host ${DIS_HOST}"
+if ! e2e_omr_supported "steve@$DIS_HOST"; then
+	e2e_assert_omr_refused_remote "OMR 3 refuses this host" \
+		"cd ~/aba && aba -d mirror install"
+	test_end
+else
 e2e_add_to_mirror_cleanup "$PWD/mirror" remote
 e2e_run_remote "Install the registry on disN" "cd ~/aba && aba -d mirror install"
 e2e_run_remote -r 2 10 "Load the archive" \
@@ -250,11 +255,18 @@ e2e_run_remote "Load wrote a community CatalogSource" \
 	"cd ~/aba && ls mirror/data/working-dir/cluster-resources/cs-community-operator-index*.yaml >/dev/null"
 
 test_end
+fi
 
 # ============================================================================
 # 11. Install from the loaded registry
 # ============================================================================
 test_begin "Air gap: install SNO from the mirror"
+
+if ! e2e_omr_supported "steve@$DIS_HOST"; then
+	e2e_assert_omr_refused_remote "OMR 3 refuses this host" \
+		"cd ~/aba && aba -d mirror install"
+	test_end
+else
 
 e2e_add_to_cluster_cleanup "$PWD/$SNO" remote
 e2e_run_remote "Create the mirror-backed cluster config" \
@@ -266,16 +278,22 @@ e2e_run_remote "Mirrored cluster version is an OKD release" \
 	"cd ~/aba && aba --dir $SNO run --cmd 'oc get clusterversion version -o jsonpath={.status.desired.version}' | grep -q okd-scos"
 
 test_end
+fi
 
 # ============================================================================
 # 12. day2 applies the mirrored community catalog
 # ============================================================================
 test_begin "Air gap: day2 community catalog"
 
-e2e_run_remote -r 2 10 "Apply day2 from the mirror" \
-	"cd ~/aba && aba --dir $SNO day2"
-e2e_poll_remote 180 15 "community-kubevirt-hyperconverged is in the catalog" \
-	"cd ~/aba && aba --dir $SNO run --cmd 'oc get packagemanifests' | grep -q community-kubevirt-hyperconverged"
+if e2e_omr_supported "steve@$DIS_HOST"; then
+	e2e_run_remote -r 2 10 "Apply day2 from the mirror" \
+		"cd ~/aba && aba --dir $SNO day2"
+	e2e_poll_remote 180 15 "community-kubevirt-hyperconverged is in the catalog" \
+		"cd ~/aba && aba --dir $SNO run --cmd 'oc get packagemanifests' | grep -q community-kubevirt-hyperconverged"
+else
+	e2e_assert_omr_refused_remote "OMR 3 refuses this host" \
+		"cd ~/aba && aba -d mirror install"
+fi
 
 test_end
 
@@ -284,10 +302,12 @@ test_end
 # ============================================================================
 test_begin "Cleanup: delete cluster and restore OpenShift"
 
-e2e_run_remote "Delete the mirrored cluster" \
-	"cd ~/aba && aba --dir $SNO delete --yes"
-e2e_run_remote "Uninstall the registry" \
-	"cd ~/aba && aba -d mirror uninstall --delete-data || true"
+if e2e_omr_supported "steve@$DIS_HOST"; then
+	e2e_run_remote "Delete the mirrored cluster" \
+		"cd ~/aba && aba --dir $SNO delete --yes"
+	e2e_run_remote "Uninstall the registry" \
+		"cd ~/aba && aba -d mirror uninstall --delete-data || true"
+fi
 
 # The next OpenShift suite on this pool must not inherit distribution=okd.
 e2e_run "Restore OpenShift defaults" \

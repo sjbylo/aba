@@ -11,10 +11,13 @@
 #   TUI_CLUSTER_NAME  - Cluster name for install/day2/upgrade tests (default: sno)
 #   TUI_SKIP_DELETE   - Set to 1 to skip cluster deletion / throwaway sweeps
 #
-# Cluster lifetime (full mode): Cluster Install creates $TUI_CLUSTER_NAME;
-# day2/upgrade/lifecycle reuse it; Lifecycle deletes it. BM uses sno2 /
-# compact / standard and must free them before day2 (suite sweeps after BM).
-# Suite EXIT also sweeps all throwaways unless TUI_SKIP_DELETE=1.
+# Cluster lifetime (full mode): the suite starts with throwaway clusters
+# absent (aba delete --force, not the TUI). Cluster Install creates
+# $TUI_CLUSTER_NAME; day2/upgrade/lifecycle reuse it; Lifecycle deletes it
+# through the TUI. BM uses sno2 / compact / standard and the post-BM sweep
+# frees those names. The mirror stays for the quick tests. The mirror
+# workflow test removes it (uninstall --delete-data) and then installs
+# and syncs. Suite EXIT sweeps throwaways again unless TUI_SKIP_DELETE=1.
 #
 # Pipeline order:
 #   1.  smoke          - splash, menus, buttons, exit
@@ -87,6 +90,13 @@ _tui_all_exit_sweep() {
 	tui_sweep_throwaway_clusters || true
 }
 trap '_tui_all_exit_sweep' EXIT
+
+# Known start: no throwaway directory and no VM for those names. The TUI
+# is not asked to click through whatever delete menu was left on screen.
+if [[ "${TUI_SKIP_DELETE:-0}" != "1" ]]; then
+	echo "Suite start: throwaway clusters on ${_TUI_HOST} go back to absent"
+	tui_sweep_throwaway_clusters || true
+fi
 
 _total_pass=0
 _total_fail=0

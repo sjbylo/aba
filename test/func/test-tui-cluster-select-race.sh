@@ -35,10 +35,11 @@ _csr_cleanup_markers() {
 	for _d in $_csr_created_markers; do
 		$_TUI_SSH "rm -f ~/aba/$_d/.install-complete" >/dev/null 2>&1 || true
 	done
-	# …and delete leftover throwaways from BM/prior runs (keep $_CLUSTER for day2+).
-	for _d in compact standard ocp sno4; do
+	# …and remove leftover throwaways from BM/prior runs (keep $_CLUSTER).
+	# sno4 stays: okd-vmw holds 10.0.1.204.
+	for _d in compact standard ocp; do
 		[[ "$_d" == "$_CLUSTER" ]] && continue
-		tui_delete_cluster "$_d" 2>/dev/null || true
+		tui_reset_named "$_d"
 	done
 }
 trap _csr_cleanup_markers EXIT

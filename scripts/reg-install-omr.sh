@@ -9,6 +9,9 @@ source "$ABA_ROOT/scripts/reg-common.sh"
 
 aba_debug "Starting: $0 $* in $PWD"
 
+# Refuse before the pull. The image is still downloaded by save and by aba bundle.
+reg_omr_require_local
+
 reg_install_begin "$_OMR_VENDOR"
 
 aba_progress "DONE|reg_env"

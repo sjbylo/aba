@@ -193,9 +193,13 @@ _progress_plan-sync:
 
 .PHONY: save
 # Note that for a connected workstation or bastion there is no need to install all the required packages, only 'rpmsext' is needed.
-# For 'save' (mirrorToDisk) we need to download ALL CLI binaries because we don't know which OS will be used (RHEL8 or 9) internally. 
+# For 'save' (mirrorToDisk) we need to download ALL CLI binaries because we don't know which OS will be used (RHEL8 or 9) internally.
 # Note: catalogs-download dependency ensures catalogs start downloading; imageset config will wait for completion
-# Registry binaries: Quay tarball is required (fatal if missing); Docker image is best-effort (warn only).
+# Registry installers are the same. This host may be RHEL 9 or 10 while the
+# disconnected host is RHEL 8, or the other way around. OMR 3 runs only on
+# RHEL 9 and 10. Quay 2.0.13 is what RHEL 8 installs. Download all three.
+# Do not skip one because of this host's OS.
+# Quay tarball is required (fatal if missing); Docker and OMR images are best-effort (warn only).
 save: _progress_plan-save .init .rpmsext                                                 status-preflight data/imageset-config.yaml  ## Save images from the Internet to aba/mirror/data/mirror_000001.tar. Use --retry [count] to retry after failure.
 	@echo "[ABA] Downloading registry vendor binaries (Quay tarball, Docker image, OMR image) ..."
 	@$(MAKE) quay-tarball-pin

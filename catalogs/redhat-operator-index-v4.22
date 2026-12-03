@@ -1,5 +1,5 @@
 3scale-operator Red Hat Integration - 3scale threescale-2.16
-advanced-cluster-management Advanced Cluster Management for Kubernetes stable-5.0
+advanced-cluster-management Advanced Cluster Management for Kubernetes release-5.0
 agent-sandbox-operator Red Hat build of Agent Sandbox preview-0.9
 amq7-interconnect-operator Red Hat Integration - AMQ Interconnect 1.10.x
 amq-broker-rhel8 Red Hat Integration - AMQ Broker for RHEL 8 (Multiarch) 7.12.x
@@ -30,7 +30,7 @@ cluster-observability-operator Cluster Observability Operator stable
 clusterresourceoverride ClusterResourceOverride Operator stable
 compliance-operator Compliance Operator stable
 console-plugin-operator External Secrets Management Console tech-preview-v1
-container-security-operator Red Hat Quay Container Security Operator stable-5.0
+container-security-operator Red Hat Quay Container Security Operator stable-3.18
 costmanagement-metrics-operator Cost Management Metrics Operator stable
 cryostat-operator Red Hat build of Cryostat stable
 datagrid Data Grid stable
@@ -74,8 +74,8 @@ mta-operator Migration Toolkit for Applications Operator stable-v8.3
 mtr-operator Migration Toolkit for Runtimes Operator alpha
 mtv-operator Migration Toolkit for Virtualization Operator release-v2.12
 multiarch-tuning-operator Multiarch Tuning Operator stable
-multicluster-engine multicluster engine for Kubernetes stable-5.0
-multicluster-global-hub-operator-rh Multicluster Global Hub Operator release-5.0
+multicluster-engine MultiCluster Engine stable-5.0
+multicluster-global-hub-operator-rh Multicluster Global Hub Operator release-1.8
 netobserv-operator Network Observability stable
 nfd Node Feature Discovery Operator stable
 node-healthcheck-operator Node Health Check Operator stable
@@ -109,7 +109,7 @@ opentelemetry-product Red Hat build of OpenTelemetry stable
 pf-status-relay-operator pf-status-relay-operator stable
 policy-controller-operator Policy Controller Operator stable
 ptp-operator PTP Operator stable
-quay-bridge-operator Red Hat Quay Bridge Operator stable-5.0
+quay-bridge-operator Red Hat Quay Bridge Operator stable-3.18
 quay-operator Red Hat Quay stable-5.0
 recipe Recipe stable-4.22
 red-hat-hawtio-operator HawtIO Operator v2

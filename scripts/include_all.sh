@@ -5310,13 +5310,14 @@ run_once() {
 	local waiting_message=""
 	local quiet_wait=false
 	local skip_validation=false
+	local -a output_paths=()
 	local OPTIND=1
 
 	# Allow override for tests
 	local WORK_DIR="${RUN_ONCE_DIR:-$HOME/.aba/runner}"
 	mkdir -p "$WORK_DIR"
 
-	while getopts "swi:cprAGFt:eoEW:m:qS" opt; do
+	while getopts "swi:cprAGFt:eoEW:m:qSO:" opt; do
 		case "$opt" in
 			s) mode="start" ;;
 			w) mode="wait" ;;
@@ -5335,6 +5336,7 @@ run_once() {
 			m) waiting_message=$OPTARG ;;
 			q) quiet_wait=true ;;
 			S) skip_validation=true ;;
+			O) output_paths+=("$OPTARG") ;;
 			*) return 1 ;;
 		esac
 	done
@@ -5400,7 +5402,7 @@ run_once() {
 			if [[ "$rc" -ne 0 ]]; then
 				aba_debug "Cleaning failed task: $id (exit code: $rc)"
 				_kill_id "$id"
-				rm -f "$d"/{cmd.sh,cmd,cwd}   # Full clean (like explicit -r)
+				rm -f "$d"/{cmd.sh,cmd,cwd,output}   # Full clean (like explicit -r)
 			fi
 		elif [[ -e "$d" ]]; then
 			# Zombie task: directory exists but no exit file.
@@ -5410,7 +5412,7 @@ run_once() {
 			if ( exec 9>>"$lockf" && flock -n 9 ); then
 				aba_debug "Cleaning zombie task: $id (no exit file, lock free)"
 				_kill_id "$id"
-				rm -f "$d"/{cmd.sh,cmd,cwd}   # Full clean (like explicit -r)
+				rm -f "$d"/{cmd.sh,cmd,cwd,output}   # Full clean (like explicit -r)
 				else
 					aba_debug "Skipping task: $id (no exit file, lock held — still running)"
 				fi
@@ -5503,8 +5505,84 @@ run_once() {
 		_log_history "RESET caller_pid=$$ ppid=$PPID${_pp_cmd:+ pp_cmd=\"$_pp_cmd\"}"
 		aba_debug "run_once: task '$work_id' explicitly reset (killing and clearing state)"
 		_kill_id "$work_id"
-		rm -f "$id_dir"/{cmd.sh,cmd,cwd}
+		rm -f "$id_dir"/{cmd.sh,cmd,cwd,output}
 		return 0
+	fi
+
+	# A successful task (exit 0) whose recorded output is gone must run again.
+	# Paths passed on this call are stored even when the task already succeeded,
+	# so a later peek or wait sees them. No path means the exit file alone
+	# decides, which is what every existing caller depends on. -S skips the
+	# old self-heal re-run; it does not skip this check. get_exit, get_output,
+	# get_error, and active do not consult output paths.
+	_run_once_honor_outputs() {
+		local _base="" _p="" _line="" _rc_now="" _output_file="$id_dir/output"
+		local -a _norm=() _check=()
+		local _saw=0
+
+		_base="$(pwd)"
+		if [[ -f "$id_dir/cwd" ]]; then
+			_base="$(cat "$id_dir/cwd" 2>/dev/null || true)"
+		fi
+
+		for _p in "${output_paths[@]}"; do
+			[[ -z "$_p" ]] && continue
+			_saw=1
+			# The caller passes an expanded path. A literal ~ is not special.
+			if [[ "$_p" != /* ]]; then
+				_p="${_base%/}/$_p"
+			fi
+			_norm+=("$_p")
+		done
+
+		if [[ "$_saw" -eq 1 ]]; then
+			printf '%s\n' "${_norm[@]}" > "${_output_file}.tmp"
+			mv -f "${_output_file}.tmp" "$_output_file"
+			_check=("${_norm[@]}")
+		elif [[ -f "$_output_file" ]]; then
+			while IFS= read -r _line || [[ -n "$_line" ]]; do
+				[[ -z "$_line" ]] && continue
+				_check+=("$_line")
+			done < "$_output_file"
+		fi
+
+		[[ ${#_check[@]} -eq 0 ]] && return 0
+		[[ -f "$exit_file" ]] || return 0
+		_rc_now="$(cat "$exit_file" 2>/dev/null || true)"
+		# A failed task stays failed. Only a recorded success is stale
+		# when an output path is gone.
+		[[ "$_rc_now" == "0" ]] || return 0
+
+		for _p in "${_check[@]}"; do
+			# -e, not -f or -s: an empty file, a directory, and a symlink
+			# to an existing target all count. A dangling symlink does not.
+			if [[ ! -e "$_p" ]]; then
+				# Hold the lock across the delete so a waiter blocked on it
+				# cannot read the old success and return before the file is gone.
+				# A live job already holds the lock; leave its exit file alone.
+				if [[ -f "$lock_file" ]]; then
+					exec 9>>"$lock_file"
+					if flock -n 9; then
+						rm -f "$exit_file"
+						_log_history "OUTPUT_MISSING clearing exit"
+						aba_debug "run_once: task '$work_id' output missing, clearing success"
+						exec 9>&-
+					else
+						exec 9>&-
+						aba_debug "run_once: task '$work_id' output missing but lock held, leaving exit"
+					fi
+				else
+					rm -f "$exit_file"
+					_log_history "OUTPUT_MISSING clearing exit"
+					aba_debug "run_once: task '$work_id' output missing, clearing success"
+				fi
+				return 0
+			fi
+		done
+	}
+
+	if [[ "$mode" == "start" || "$mode" == "peek" || "$mode" == "wait" ]]; then
+		_run_once_honor_outputs
 	fi
 
 	# --- PEEK ---

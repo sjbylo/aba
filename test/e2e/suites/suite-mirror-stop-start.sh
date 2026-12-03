@@ -75,6 +75,14 @@ for _v in "${_VENDORS[@]}"; do
 
 test_begin "$_v: stop/start cycle"
 
+# OMR 3 does not run on this host. Docker and Quay in this loop still do.
+if [ "$_v" = omr ] && ! e2e_omr_supported; then
+	e2e_assert_omr_refused "OMR 3 refuses this host" \
+		"aba -d $_MIRROR_NAME install --vendor omr --reg-port $_PORT -H $CON_HOST -y"
+	test_end
+	continue
+fi
+
 # --- Install ---
 e2e_run "Install $_v registry (port $_PORT)" \
 	"aba -d $_MIRROR_NAME install --vendor $_v --reg-port $_PORT -H $CON_HOST -y"
@@ -131,6 +139,12 @@ done
 # runs mirror-registry uninstall cleanly.
 test_begin "omr: stop → uninstall → reinstall (data preserved)"
 
+if ! e2e_omr_supported; then
+	e2e_assert_omr_refused "OMR 3 refuses this host" \
+		"aba -d $_MIRROR_NAME install --vendor omr --reg-port $_PORT -H $CON_HOST -y"
+	test_end
+else
+
 e2e_run "Install omr registry" \
 	"aba -d $_MIRROR_NAME install --vendor omr --reg-port $_PORT -H $CON_HOST -y"
 
@@ -168,6 +182,7 @@ e2e_run "Uninstall (clean for next test)" \
 	"aba -d $_MIRROR_NAME uninstall --delete-data -y"
 
 test_end
+fi
 
 # ============================================================================
 # --runtime state and CLI status output
@@ -176,6 +191,12 @@ test_end
 # lifecycle phase, and that the human-readable status output shows the right
 # labels (especially "stopped" instead of "MISSING").
 test_begin "omr: --runtime state and status output"
+
+if ! e2e_omr_supported; then
+	e2e_assert_omr_refused "OMR 3 refuses this host" \
+		"aba -d $_MIRROR_NAME install --vendor omr --reg-port $_PORT -H $CON_HOST -y"
+	test_end
+else
 
 e2e_run "Install omr registry" \
 	"aba -d $_MIRROR_NAME install --vendor omr --reg-port $_PORT -H $CON_HOST -y"
@@ -221,6 +242,7 @@ e2e_run "Runtime: reg_state=absent after uninstall" \
 	"cd $_MIRROR_NAME && ABA_ROOT=\$HOME/aba ../scripts/mirror-status.sh --runtime | grep -q 'reg_state=absent'"
 
 test_end
+fi
 
 # ============================================================================
 # Cleanup
@@ -231,7 +253,7 @@ test_begin "Cleanup"
 # from the cleanup list and removed. A failure stops before either, so the
 # exit trap can still uninstall. This removes the suite mirror dir only.
 e2e_run "Uninstall and remove mirror dir" \
-	"if [ -d $_MIRROR_NAME ]; then aba -y -d $_MIRROR_NAME uninstall --delete-data; fi
+	"if [ -s \$HOME/.aba/mirror/$_MIRROR_NAME/state.sh ]; then aba -y -d $_MIRROR_NAME uninstall --delete-data; fi
 	e2e_remove_from_mirror_cleanup \"$PWD/$_MIRROR_NAME\"
 	rm -rf $_MIRROR_NAME"
 

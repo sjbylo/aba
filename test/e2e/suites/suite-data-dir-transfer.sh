@@ -69,6 +69,18 @@ test_end
 # ============================================================================
 test_begin "Connected: install OMR and sync"
 
+if ! e2e_omr_supported; then
+	e2e_assert_omr_refused "OMR 3 refuses this host" \
+		"aba -d $_MIRROR_NAME install --vendor omr --reg-port $_PORT -H $CON_HOST --data-dir ~/e2e-ddt-data -y"
+	# The install did not pull. The bundle still has to carry every installer,
+	# because the disconnected host may be a different RHEL.
+	e2e_run "Download every registry installer" "make -sC mirror download-registries"
+	e2e_run "Quay installer is on disk" "ls mirror/quay/mirror-registry-*.tar.gz >/dev/null"
+	e2e_run "Docker installer is on disk" "test -s mirror/docker/docker-reg-image.tgz"
+	e2e_run "OMR installer is on disk" "test -s mirror/omr/omr-image.tgz"
+	test_end
+else
+
 e2e_run -r 2 30 "Install OMR" \
 	"aba -d $_MIRROR_NAME install --vendor omr --reg-port $_PORT -H $CON_HOST --data-dir ~/e2e-ddt-data -y"
 
@@ -94,11 +106,29 @@ e2e_run "Port $_PORT is closed" \
 	"! ss -tlnp 2>/dev/null | grep -q ':${_PORT} '"
 
 test_end
+fi
 
 # ============================================================================
 # Light bundle, then the two directories the bundle does not carry
 # ============================================================================
 test_begin "Transfer: bundle, data dir, and cluster-resources"
+
+if ! e2e_omr_supported; then
+	e2e_run_remote "Remove a previous tree on disN" \
+		"if [ -s \$HOME/.aba/mirror/$_MIRROR_NAME/state.sh ]; then cd ~/aba && aba -y -d $_MIRROR_NAME uninstall --delete-data; fi; if [ -L ~/aba ]; then rm -rf ~/aba/* ~/aba/.??*; else rm -rf ~/aba; fi; rm -rf ~/e2e-ddt-data"
+	e2e_run "Send a light bundle to disN" \
+		"set -o pipefail; make -s tarrepo out=- | ssh ${INTERNAL_BASTION} 'if [ -L ~/aba ]; then rm -rf ~/aba/* ~/aba/.??*; else rm -rf ~/aba; fi && tar xf - -C ~'"
+	e2e_run_remote "Bundle marker is present" "test -f ~/aba/.bundle"
+	e2e_run_remote "Quay installer arrived in the bundle" "ls ~/aba/mirror/quay/mirror-registry-*.tar.gz >/dev/null"
+	e2e_run_remote "Docker installer arrived in the bundle" "test -s ~/aba/mirror/docker/docker-reg-image.tgz"
+	e2e_run_remote "OMR installer arrived in the bundle" "test -s ~/aba/mirror/omr/omr-image.tgz"
+	# The refusal runs aba on disN. A light bundle does not put aba on PATH
+	# and does not carry the mirror directory.
+	e2e_run_remote "Install aba on disN" "cd ~/aba && ./install"
+	e2e_run_remote "Create the mirror dir" \
+		"cd ~/aba && aba mirror --name $_MIRROR_NAME"
+	test_end
+else
 
 e2e_run_remote "Remove a previous tree on disN" \
 	"if [ -d ~/aba/$_MIRROR_NAME ]; then cd ~/aba && aba -y -d $_MIRROR_NAME uninstall --delete-data; fi; if [ -L ~/aba ]; then rm -rf ~/aba/* ~/aba/.??*; else rm -rf ~/aba; fi; rm -rf ~/e2e-ddt-data"
@@ -130,11 +160,18 @@ e2e_run_remote "cluster-resources arrived" \
 	"find ~/aba/$_MIRROR_NAME/data/working-dir/cluster-resources -type f | grep -q ."
 
 test_end
+fi
 
 # ============================================================================
 # Disconnected: install OMR against the copied data
 # ============================================================================
 test_begin "Disconnected: install OMR on the copied data"
+
+if ! e2e_omr_supported "steve@$DIS_HOST"; then
+	e2e_assert_omr_refused_remote "OMR 3 refuses this host" \
+		"cd ~/aba && aba -d $_MIRROR_NAME install --vendor omr --reg-port $_PORT -H $DIS_HOST --data-dir ~/e2e-ddt-data -y"
+	test_end
+else
 
 e2e_add_to_mirror_cleanup "$PWD/$_MIRROR_NAME" remote
 
@@ -148,6 +185,7 @@ e2e_run_remote "Release image survived the transfer" \
 	"cd ~/aba/$_MIRROR_NAME && export ABA_ROOT=\$HOME/aba && source ../scripts/include_all.sh && source <(normalize-aba-conf) && source <(normalize-mirror-conf) && export regcreds_dir=\$HOME/.aba/mirror/$_MIRROR_NAME && check_release_image"
 
 test_end
+fi
 
 # ============================================================================
 # Cleanup
@@ -155,12 +193,12 @@ test_end
 test_begin "Cleanup: uninstall both registries"
 
 e2e_run "Uninstall the connected registry" \
-	"if [ -d $_MIRROR_NAME ]; then aba -y -d $_MIRROR_NAME uninstall --delete-data; fi
+	"if [ -s \$HOME/.aba/mirror/$_MIRROR_NAME/state.sh ]; then aba -y -d $_MIRROR_NAME uninstall --delete-data; fi
 	e2e_remove_from_mirror_cleanup \"$PWD/$_MIRROR_NAME\"
 	rm -rf $_MIRROR_NAME ~/e2e-ddt-data"
 
 e2e_run_remote "Uninstall the disconnected registry" \
-	"cd ~/aba && if [ -d $_MIRROR_NAME ]; then aba -y -d $_MIRROR_NAME uninstall --delete-data; fi; rm -rf ~/aba/$_MIRROR_NAME ~/e2e-ddt-data"
+	"cd ~/aba && if [ -s \$HOME/.aba/mirror/$_MIRROR_NAME/state.sh ]; then aba -y -d $_MIRROR_NAME uninstall --delete-data; fi; rm -rf ~/aba/$_MIRROR_NAME ~/e2e-ddt-data"
 
 e2e_remove_from_mirror_cleanup "$PWD/$_MIRROR_NAME" remote
 

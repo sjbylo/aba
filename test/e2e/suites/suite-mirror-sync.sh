@@ -165,6 +165,14 @@ test_end
 test_begin "OMR: remote install, verify, uninstall"
 
 e2e_run "Create e2e-mirror-omr dir" "aba mirror --name e2e-mirror-omr"
+
+if ! e2e_omr_supported "steve@$DIS_HOST"; then
+	e2e_assert_omr_refused "OMR 3 refuses this host" \
+		"aba -d e2e-mirror-omr install --vendor omr --reg-port 9999 -H $DIS_HOST -k ~/.ssh/id_rsa"
+	e2e_run "Remove refused mirror dir" "rm -rf e2e-mirror-omr \$HOME/.aba/mirror/e2e-mirror-omr"
+	test_end
+else
+
 e2e_add_to_mirror_cleanup "$PWD/e2e-mirror-omr"
 e2e_run "Install omr registry on remote host" \
     "aba -d e2e-mirror-omr install --vendor omr --reg-port 9999 -H $DIS_HOST -k ~/.ssh/id_rsa"
@@ -188,6 +196,7 @@ e2e_run "Verify custom credentials work" \
 e2e_run "Uninstall omr (custom creds)" "aba --dir e2e-mirror-omr uninstall --delete-data"
 
 test_end
+fi
 
 # ============================================================================
 # 5. OC_MIRROR_CACHE: verify custom cache directory

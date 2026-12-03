@@ -216,6 +216,7 @@ unit_tests=(
 	test/func/test-quay-tarball-pin.sh
 	test/func/test-sigstore-registries.sh
 	test/func/test-omr-image.sh
+	test/func/test-omr-rhel.sh
 	test/func/test-reg-stale-report.sh
 	test/func/test-reg-generate-password.sh
 	test/func/test-reg-check-v2-auth.sh
