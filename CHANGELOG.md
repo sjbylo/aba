@@ -1,4 +1,11 @@
-## [Unreleased](https://github.com/sjbylo/aba/compare/v1.4.10...HEAD)
+## [Unreleased](https://github.com/sjbylo/aba/compare/v1.4.11...HEAD)
+
+---
+
+## [1.4.11](https://github.com/sjbylo/aba/releases/tag/v1.4.11) - 2026-12-03
+
+Upgrade an installed Quay registry in place. Some symlinks removed from cluster/mirror directories.
+
 
 ### Added
 
