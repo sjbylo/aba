@@ -1,7 +1,8 @@
 #!/bin/bash 
 # Fetch and set ocp versions
 
-ARCH=$(uname -m)
+# Mirror path uses uname (x86_64, s390x), not the Go name include_all stores in ARCH.
+_machine_arch=$(uname -m)
 [ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
 source "$ABA_ROOT/scripts/include_all.sh"
 
@@ -28,7 +29,7 @@ export tmp_dir=$(mktemp -d "$ABA_TMP/ver-XXXX")
 
 aba_info -n "Looking up OpenShift release versions ..."
 
-if ! curl --connect-timeout 10 --retry 8 -sL https://mirror.openshift.com/pub/openshift-v${ocp_major:-4}/$ARCH/clients/ocp/stable/release.txt > $tmp_dir/.release.txt; then
+if ! curl --connect-timeout 10 --retry 8 -sL https://mirror.openshift.com/pub/openshift-v${ocp_major:-4}/$_machine_arch/clients/ocp/stable/release.txt > $tmp_dir/.release.txt; then
 	aba_abort "Cannot access https://mirror.openshift.com. Ensure you have Internet access to download the needed images."
 fi
 
@@ -57,7 +58,7 @@ target_ver=
 #do
 	# Exit loop if release version exists
 	if echo "$target_ver" | grep -E -q "^[0-9]+\.[0-9]+\.[0-9]+"; then
-		if probe_host "https://mirror.openshift.com/pub/openshift-v${ocp_major:-4}/$ARCH/clients/ocp/$target_ver/release.txt" "release version $target_ver"; then
+		if probe_host "https://mirror.openshift.com/pub/openshift-v${ocp_major:-4}/$_machine_arch/clients/ocp/$target_ver/release.txt" "release version $target_ver"; then
 			break
 		else
 			echo "Error: Failed to find release $target_ver"

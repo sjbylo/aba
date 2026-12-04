@@ -1,5 +1,13 @@
 ## [Unreleased](https://github.com/sjbylo/aba/compare/v1.4.11...HEAD)
 
+### Changed
+
+- **oc-mirror comes from the pub/cgw 2.0 release** — The download is `https://mirror.openshift.com/pub/cgw/oc-mirror/2.0/`. The files are `oc-mirror-rhel8-linux-<arch>.tar.gz` and `oc-mirror-rhel9-linux-<arch>.tar.gz`. That tarball is oc-mirror v2.1.0. An older `oc-mirror.tar.gz` from the stable-4.22 client is not reused.
+
+### Fixed
+
+- **The oc-mirror attempt line shows one v** — The line prints `gitVersion` as oc-mirror reports it (`v2.1.0`).
+
 ---
 
 ## [1.4.11](https://github.com/sjbylo/aba/releases/tag/v1.4.11) - 2026-12-03

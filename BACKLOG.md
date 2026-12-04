@@ -4005,9 +4005,9 @@ A short script walks `bmc_host_list`, logs in, reads the first System id, calls 
 ## #B113: Pin oc-mirror to the pub/cgw 2.0 release
 
 **Severity:** MEDIUM
-**Status:** Blocked
+**Status:** Done
 **Added:** 2026-11-12
-**Updated:** 2026-11-24
+**Updated:** 2026-12-04
 **Findings:** `ai/oc-mirror-2.0-findings.md`
 
 **Problem:** `oc-mirror` is still taken from the OpenShift client channel pin `stable-4.22` (`oc-mirror.tar.gz` and `oc-mirror.rhel9.tar.gz`). The binary ABA should ship is the oc-mirror 2.0 release at `https://mirror.openshift.com/pub/cgw/oc-mirror/2.0/`. A move to that URL was implemented and then taken back out. The 21 Oct 2026 tarball (`2.0.0-202610201601`) cannot archive a multi-arch index that contains BuildKit attestation manifests, and filtering those images to one architecture rewrites the index so the load fails. The fix is [oc-mirror pull request 1657](https://github.com/openshift/oc-mirror/pull/1657) (OCPBUGS-136456). It is not in the published tarball.
@@ -4015,6 +4015,8 @@ A short script walks `bmc_host_list`, logs in, reads the first System id, calls 
 **Root cause:** `cli/Makefile` sets `oc_mirror_pin = stable-4.22`. The pub/cgw directory uses different filenames (`oc-mirror-rhel8-linux-$(ARCH).tar.gz` and `oc-mirror-rhel9-linux-$(ARCH).tar.gz`), and oc-mirror 2.0 rejects a user `registries.d` file that repeats a registry the packaged files already define under another name. Those two are solvable. The blocker is the published binary: it drops attestation manifests out of the cache and then fails packing the tar, and the only shape that makes the tar succeed on that binary rewrites the manifest list. Details, the build of pull request 1657, and the bastion test are in the findings note.
 
 **Proposed fix:** Wait for a published 2.0 tarball that contains the attestation-archive fix. Then set `oc_mirror_pin = 2.0` and `oc_mirror_base_url = https://mirror.openshift.com/pub/cgw/oc-mirror/$(oc_mirror_pin)`. Do not use floating `latest`. Download both RHEL flavors for this CPU arch and install the one that matches the host. Replace an already-installed oc-mirror that is not that build, and reset the download and install records so a finished 4.22 install does not count. `registries.d` is already split: the Red Hat namespaces are files of the same names oc-mirror 2.0 ships, not keys inside `aba-sigstore.yaml`. Do not add per-image `platforms` to hide attestations. Sparse-manifest architecture pinning is #B122 and waits for oc-mirror 2.0.1.
+
+**Resolution (2026-12-04):** The published `2.0/` tarball is oc-mirror v2.1.0 (commit `9937c916`). It archives and loads the multus attestation index. `cli/Makefile` sets `oc_mirror_pin = 2.0`.
 
 **Workaround:** Stay on the `stable-4.22` client tarballs.
 
@@ -4208,7 +4210,7 @@ Two smaller faults in the same change, same script and `bmc_power_off`:
 
 **Problem:** oc-mirror 2.0.1 can mirror only the CPU architectures named in the ImageSetConfiguration (sparse manifests). A mirror then stores one architecture for the release, operators, additional images, and Helm charts, instead of every member of a multi-arch index. That cuts disk use and copy time. ABA does not ask for that yet. `templates/imageset-config.yaml.j2` sets `platform.architectures` only for a release digest, and for a channel only when the host is not amd64. Operators and additional images are not pinned. Disk estimates in `catalogs/sizes/` were measured while oc-mirror stored every Linux architecture (`scripts/estimate-isc-size.sh`), so they will be too high once the mirror is pinned.
 
-**Root cause:** The oc-mirror ABA ships is still the `stable-4.22` client (#B113). The 2.0.0 tarball must not be given per-image `platforms` to dodge attestation failures. 2.0.1 is the release that supports this as a real filter. The size files (`catalogs/sizes/*-v4.22-amd64.blobs` and `catalogs/sizes/additional-images`) count blobs from that unfiltered mirror.
+**Root cause:** The oc-mirror ABA ships is the pub/cgw 2.0 tarball, which is v2.1.0 (#B113). Do not add per-image `platforms` to hide attestations. Sparse filtering is this item, and it is not implemented. The size files (`catalogs/sizes/*-v4.22-amd64.blobs` and `catalogs/sizes/additional-images`) count blobs from that unfiltered mirror.
 
 **Proposed fix:** After ABA runs oc-mirror 2.0.1 (#B113), write the target architecture into the ImageSetConfiguration so the mirror keeps only that architecture for the release, operators, additional images, and Helm charts. Do not reuse the 2.0.0 per-image `platforms` workaround.
 

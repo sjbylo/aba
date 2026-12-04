@@ -229,7 +229,11 @@ $(ABA_ROOT)/aba.conf:
 # Example ppc64le: openshift-client-linux-ppc64le-rhel9-4.18.9.tar.gz
 
 local_oc_tar_file	:= openshift-client-$(os)-$(ARCH)-$(rhel_ver)-$(ocp_version).tar.gz
-local_oc_mirror_tar	:= $(if $(filter rhel9,$(rhel_ver)),oc-mirror.rhel9.tar.gz,oc-mirror.tar.gz)
+# pub/cgw names include the CPU arch. An old stable-4.22 file
+# (oc-mirror.tar.gz or oc-mirror.rhel9.tar.gz) does not satisfy these.
+oc_mirror_rhel8_file	:= oc-mirror-rhel8-linux-$(ARCH).tar.gz
+oc_mirror_rhel9_file	:= oc-mirror-rhel9-linux-$(ARCH).tar.gz
+local_oc_mirror_tar	:= $(if $(filter rhel9,$(rhel_ver)),$(oc_mirror_rhel9_file),$(oc_mirror_rhel8_file))
 
 rhel9_oc_tar_file	:= openshift-client-$(os)-$(ARCH)-rhel9-$(ocp_version).tar.gz
 rhel9_oc_url      	:= https://mirror.openshift.com/pub/openshift-v$(ocp_major)/$(arch)/clients/$(ocp_client_dir)/$(ocp_version)/$(rhel9_oc_tar_file)
@@ -267,7 +271,7 @@ endif
 download-oc: $(rhel9_oc_tar_file) $(rhel8_oc_tar_file)  ## Download oc tarballs (rhel9 + rhel8)
 
 .PHONY: download-oc-mirror
-download-oc-mirror: oc-mirror.tar.gz oc-mirror.rhel9.tar.gz  ## Download oc-mirror tarballs
+download-oc-mirror: $(oc_mirror_rhel8_file) $(oc_mirror_rhel9_file)  ## Download oc-mirror tarballs
 
 .PHONY: download-openshift-install
 download-openshift-install: $(openshift_install_file)  ## Download openshift-install tarball
@@ -378,54 +382,15 @@ $(openshift_install_file):
 	@echo [ABA] Downloading $(openshift_install_url)/$(openshift_install_file)
 	$(call atomic-download,$(openshift_install_url)/$(openshift_install_file),$(openshift_install_url)/sha256sum.txt)
 
-# oc-mirror download URL.
-# oc-mirror is a version-independent tool — a single binary works with any OCP release.
-# We pin to a tested stable channel rather than deriving from ocp_version, because
-# oc-mirror must be well-tested before adoption.
-#
-# Logic:
-#   - EC (engineering candidate): probe the dev-preview path for that version.
-#     If oc-mirror is published there, use it (the user likely wants the matching
-#     version for OCP 5.x etc.). If not (e.g. 4.23.0-ec.1), fall back to the pin.
-#   - All other versions (RC, GA, ...): use the pinned channel below.
-#     RC and candidate channels do NOT include oc-mirror.
-#     When Red Hat publishes oc-mirror under stable-5.x, update the pin.
-#   - No version set: fall back to the pinned channel (safe default).
-oc_mirror_pin = stable-4.22
-oc_mirror_pinned_url = https://mirror.openshift.com/pub/openshift-v4/$(arch)/clients/ocp/$(oc_mirror_pin)
-ifneq ($(ocp_version),)
-  ifneq ($(findstring -ec.,$(ocp_version)),)
-    _ec_mirror_url = https://mirror.openshift.com/pub/openshift-v$(ocp_major)/$(arch)/clients/ocp-dev-preview/$(ocp_version)
-    _ec_mirror_exists := $(shell curl -sfI --connect-timeout 5 "$(_ec_mirror_url)/oc-mirror.rhel9.tar.gz" >/dev/null 2>&1 && echo yes)
-    ifeq ($(_ec_mirror_exists),yes)
-      oc_mirror_base_url = $(_ec_mirror_url)
-    else
-      oc_mirror_base_url = $(oc_mirror_pinned_url)
-    endif
-  else
-    oc_mirror_base_url = $(oc_mirror_pinned_url)
-  endif
-else
-  oc_mirror_base_url = $(oc_mirror_pinned_url)
-endif
+# oc-mirror is not the client from the OpenShift channel.
+# The tested release is this pub/cgw pin. Do not use floating latest.
+# EC, RC, and GA all use this URL. ocp-dev-preview still has the old client tarball.
+oc_mirror_pin = 2.0
+oc_mirror_base_url = https://mirror.openshift.com/pub/cgw/oc-mirror/$(oc_mirror_pin)
 oc_mirror_sha256sum = $(oc_mirror_base_url)/sha256sum.txt
 
-oc-mirror.tar.gz:
+$(oc_mirror_rhel8_file) $(oc_mirror_rhel9_file):
 	@echo [ABA] Downloading $(oc_mirror_base_url)/$@
-	$(call atomic-download,$(oc_mirror_base_url)/$@,$(oc_mirror_sha256sum))
-
-oc-mirror.rhel9.tar.gz:
-	@echo [ABA] Downloading $(oc_mirror_base_url)/$@
-	@if [ "$(ocp_version)" ]; then \
-		_major_minor=$$(echo "$(ocp_version)" | cut -d. -f1,2); \
-		if [ "stable-$$_major_minor" != "$(oc_mirror_pin)" ]; then \
-			( _url="https://mirror.openshift.com/pub/openshift-v$(ocp_major)/$(arch)/clients/ocp/stable-$$_major_minor/$@"; \
-			  curl -sfI --connect-timeout 5 "$$_url" >/dev/null 2>&1 && \
-			  echo "[ABA] Note: oc-mirror is now published under stable-$$_major_minor." && \
-			  echo "[ABA]       Consider updating ABA (set oc_mirror_pin in cli/Makefile) to use the stable-$$_major_minor channel." \
-			) & \
-		fi; \
-	fi
 	$(call atomic-download,$(oc_mirror_base_url)/$@,$(oc_mirror_sha256sum))
 
 # govc tarball (from GitHub, not mirror.openshift.com)
