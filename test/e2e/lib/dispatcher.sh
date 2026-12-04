@@ -589,11 +589,7 @@ _record_result() {
 		# Don't record in _results; append to _work_queue for re-dispatch.
 		# Caller handles _busy_pools unset and log collection.
 		# Guard against duplicates from repeated infra failures.
-		local _already_queued=""
-		for _qi in "${_work_queue[@]:$_queue_idx}"; do
-			[ "$_qi" = "$suite" ] && _already_queued=1 && break
-		done
-		[ -z "$_already_queued" ] && _work_queue+=("$suite")
+		_queue_pending "$suite" || _work_queue+=("$suite")
 		if [ -n "${NOTIFY_CMD:-}" ] && [ -x "${NOTIFY_CMD%% *}" ]; then
 			local _cd_msg=""
 			[ "$_pfc" -ge "$_POOL_INFRA_FAIL_THRESHOLD" ] && _cd_msg=" (pool $pool_num cooldown ${_POOL_COOLDOWN_SECONDS}s)"
@@ -632,6 +628,12 @@ _record_result() {
 		[ "$rc" -eq 5 ] && _status="FAIL (exit=5, orphan VMs or leftover containers)"
 		[ "$rc" -eq 255 ] && _status="CRASH (exit=255, suite killed/VM unreachable)"
 		$NOTIFY_CMD "[e2e] ${_status}: ${suite} (pool ${pool_num})" < /dev/null >/dev/null &
+	fi
+
+	# A later copy is already pending. This result must not skip that copy.
+	if _queue_pending "$suite"; then
+		unset '_results[$suite]'
+		printf "  [%s] QUEUED: %s stays pending after the active run (exit=%s)\n" "$(date '+%H:%M:%S')" "$suite" "$rc"
 	fi
 }
 
@@ -1283,7 +1285,122 @@ ${_done_detail}Finished: $(date '+%Y-%m-%d %H:%M')" < /dev/null >/dev/null
 	fi
 }
 
+# True when this suite is on a busy pool or an external pool.
+_suite_running() {
+	local _s="$1" _p
+	for _p in "${!_busy_pools[@]}"; do
+		[ "${_busy_pools[$_p]}" = "$_s" ] && return 0
+	done
+	_is_running_on_external_pool "$_s"
+}
+
+# True when the name is still in the not-yet-started part of the queue.
+_queue_pending() {
+	local _s="$1" _qi
+	for (( _qi=${_queue_idx:-0}; _qi<${#_work_queue[@]}; _qi++ )); do
+		[ "${_work_queue[$_qi]}" = "$_s" ] && return 0
+	done
+	return 1
+}
+
+# Queue one inject-file line. A leading + queues the suite while a copy is running.
+_inject_suite_line() {
+	local _inj_suite="$1" _inj_force="" _already_running="" _already_queued=""
+	local _inj_qi _wq_new _in_suites _es
+	[ -z "$_inj_suite" ] && return 0
+	case "$_inj_suite" in
+		+*)
+			_inj_force=1
+			_inj_suite="${_inj_suite#+}"
+			;;
+	esac
+	[ -z "$_inj_suite" ] && return 0
+	if _e2e_suite_held "$_inj_suite"; then
+		printf "  [%s] HOLD: %s (not queued)\n" "$(date '+%H:%M:%S')" "$_inj_suite"
+		return 0
+	fi
+	if [ "${_results[$_inj_suite]:-}" = "0" ]; then
+		printf "  [%s] SKIPPED: %s (already passed)\n" "$(date '+%H:%M:%S')" "$_inj_suite"
+		return 0
+	fi
+	_suite_running "$_inj_suite" && _already_running=1
+	if [ -n "$_already_running" ] && [ -z "$_inj_force" ]; then
+		printf "  [%s] SKIPPED: %s (running)\n" "$(date '+%H:%M:%S')" "$_inj_suite"
+		return 0
+	fi
+	_queue_pending "$_inj_suite" && _already_queued=1
+	# One pass: keep what is already started, then this name, then the rest
+	# without a second copy of this name.
+	_wq_new=()
+	_inj_qi=0
+	while [ "$_inj_qi" -lt "${_queue_idx:-0}" ] && [ "$_inj_qi" -lt "${#_work_queue[@]}" ]; do
+		_wq_new+=("${_work_queue[$_inj_qi]}")
+		_inj_qi=$(( _inj_qi + 1 ))
+	done
+	_wq_new+=("$_inj_suite")
+	while [ "$_inj_qi" -lt "${#_work_queue[@]}" ]; do
+		[ "${_work_queue[$_inj_qi]}" = "$_inj_suite" ] || _wq_new+=("${_work_queue[$_inj_qi]}")
+		_inj_qi=$(( _inj_qi + 1 ))
+	done
+	_work_queue=("${_wq_new[@]}")
+	_in_suites=""
+	for _es in "${suites_to_run[@]}"; do
+		[ "$_es" = "$_inj_suite" ] && _in_suites=1 && break
+	done
+	[ -z "$_in_suites" ] && suites_to_run+=("$_inj_suite")
+	_inj_count=$(( ${_inj_count:-0} + 1 ))
+	if [ -n "$_already_running" ]; then
+		printf "  [%s] INJECTED: %s (front of queue, active run kept)\n" "$(date '+%H:%M:%S')" "$_inj_suite"
+	elif [ -n "$_already_queued" ]; then
+		printf "  [%s] MOVED: %s (front of queue)\n" "$(date '+%H:%M:%S')" "$_inj_suite"
+	else
+		printf "  [%s] INJECTED: %s (front of queue)\n" "$(date '+%H:%M:%S')" "$_inj_suite"
+	fi
+	return 0
+}
+
 # --- Main dispatch loop -------------------------------------------------------
+# Start work on free pools. A running name stays in place; a suite behind it may start.
+_dispatch_available() {
+	local _free _i suite _took _advanced
+	while [ "${_queue_idx:-0}" -lt "${#_work_queue[@]}" ]; do
+		_free=$(_find_free_pool) || return 0
+		_i=${_queue_idx:-0}
+		_took=""
+		_advanced=""
+		while [ "$_i" -lt "${#_work_queue[@]}" ]; do
+			suite="${_work_queue[$_i]}"
+			if _e2e_suite_held "$suite" || [ "${_results[$suite]:-}" = "0" ] || _suite_running "$suite"; then
+				# Only the head is consumed. A running head stays, and the scan continues.
+				if [ "$_i" -eq "${_queue_idx:-0}" ] && ! _suite_running "$suite"; then
+					if _e2e_suite_held "$suite"; then
+						printf "  [%s] HOLD: %s (not running)\n" "$(date '+%H:%M:%S')" "$suite"
+						_results[$suite]=3
+					else
+						printf "  [%s] SKIP: %s (already passed)\n" "$(date '+%H:%M:%S')" "$suite"
+					fi
+					_queue_idx=$(( _queue_idx + 1 ))
+					_advanced=1
+				fi
+				_i=$(( _i + 1 ))
+				[ -n "$_advanced" ] && break
+				continue
+			fi
+			_dispatch_suite "$_free" "$suite" || _record_result "$suite" "99"
+			if [ "$_i" -eq "${_queue_idx:-0}" ]; then
+				_queue_idx=$(( _queue_idx + 1 ))
+			else
+				unset '_work_queue[_i]'
+				_work_queue=("${_work_queue[@]}")
+			fi
+			_took=1
+			_state_changed=1
+			break
+		done
+		[ -n "$_took" ] || [ -n "$_advanced" ] || return 0
+	done
+}
+
 # Caller must set up: _work_queue, _queue_idx, _busy_pools, _results,
 # _result_pool, _retried, _pool_dead_count, _unreachable_pools, _external_running,
 # _pool_os_map, suites_to_run, _MAX_RETRIES, _DEAD_THRESHOLD, _POLL_MIN, _POLL_MAX
@@ -1345,66 +1462,7 @@ _dispatch_loop() {
 		if [ -f "${E2E_INJECT_QUEUE}.processing" ]; then
 			_inj_count=0
 			while IFS= read -r _inj_suite; do
-				[ -z "$_inj_suite" ] && continue
-				if _e2e_suite_held "$_inj_suite"; then
-					printf "  [%s] HOLD: %s (not queued)\n" "$(date '+%H:%M:%S')" "$_inj_suite"
-					continue
-				fi
-				# Skip if already completed with PASS (exit=0)
-				if [ "${_results[$_inj_suite]:-}" = "0" ]; then
-					printf "  [%s] SKIPPED: %s (already passed)\n" "$(date '+%H:%M:%S')" "$_inj_suite"; continue
-				fi
-				_already_running=""
-				for _bp in "${!_busy_pools[@]}"; do
-					[ "${_busy_pools[$_bp]}" = "$_inj_suite" ] && _already_running=1 && break
-				done
-				[ -z "$_already_running" ] && _is_running_on_external_pool "$_inj_suite" && _already_running=1
-				[ -n "$_already_running" ] && { printf "  [%s] SKIPPED: %s (running)\n" "$(date '+%H:%M:%S')" "$_inj_suite"; continue; }
-				_already_queued=""
-				for (( _qi=_queue_idx; _qi<${#_work_queue[@]}; _qi++ )); do
-					[ "${_work_queue[$_qi]}" = "$_inj_suite" ] && _already_queued=1 && break
-				done
-				# Already pending: pull it out and put it next. Skipping left
-				# reschedule as a no-op when the suite was already queued.
-				if [ -n "$_already_queued" ]; then
-					_wq_kept=()
-					_inj_qi=0
-					while [ "$_inj_qi" -lt "${#_work_queue[@]}" ]; do
-						if [ "$_inj_qi" -ge "$_queue_idx" ] && [ "${_work_queue[$_inj_qi]}" = "$_inj_suite" ]; then
-							_inj_qi=$(( _inj_qi + 1 ))
-							continue
-						fi
-						_wq_kept+=("${_work_queue[$_inj_qi]}")
-						_inj_qi=$(( _inj_qi + 1 ))
-					done
-					_work_queue=("${_wq_kept[@]}")
-				fi
-				# Front of the not-yet-dispatched queue. run.sh prepends the
-				# inject file for this reason; appending left the suite behind
-				# whatever was already pending.
-				_wq_new=()
-				_inj_qi=0
-				while [ "$_inj_qi" -lt "$_queue_idx" ] && [ "$_inj_qi" -lt "${#_work_queue[@]}" ]; do
-					_wq_new+=("${_work_queue[$_inj_qi]}")
-					_inj_qi=$(( _inj_qi + 1 ))
-				done
-				_wq_new+=("$_inj_suite")
-				while [ "$_inj_qi" -lt "${#_work_queue[@]}" ]; do
-					_wq_new+=("${_work_queue[$_inj_qi]}")
-					_inj_qi=$(( _inj_qi + 1 ))
-				done
-				_work_queue=("${_wq_new[@]}")
-				_in_suites=""
-				for _es in "${suites_to_run[@]}"; do
-					[ "$_es" = "$_inj_suite" ] && _in_suites=1 && break
-				done
-				[ -z "$_in_suites" ] && suites_to_run+=("$_inj_suite")
-				_inj_count=$(( _inj_count + 1 ))
-				if [ -n "$_already_queued" ]; then
-					printf "  [%s] MOVED: %s (front of queue)\n" "$(date '+%H:%M:%S')" "$_inj_suite"
-				else
-					printf "  [%s] INJECTED: %s (front of queue)\n" "$(date '+%H:%M:%S')" "$_inj_suite"
-				fi
+				_inject_suite_line "$_inj_suite"
 			done < "${E2E_INJECT_QUEUE}.processing"
 			rm -f "${E2E_INJECT_QUEUE}.processing"
 			if [ "$_inj_count" -gt 0 ] && [ -n "${NOTIFY_CMD:-}" ] && [ -x "${NOTIFY_CMD%% *}" ]; then
@@ -1431,36 +1489,8 @@ _dispatch_loop() {
 			fi
 		fi
 
-		# Dispatch to free pools
-		while [ $_queue_idx -lt ${#_work_queue[@]} ]; do
-			free=$(_find_free_pool) || break
-			suite="${_work_queue[$_queue_idx]}"
-			if _e2e_suite_held "$suite"; then
-				printf "  [%s] HOLD: %s (not running)\n" "$(date '+%H:%M:%S')" "$suite"
-				_results[$suite]=3
-				_queue_idx=$(( _queue_idx + 1 ))
-				continue
-			fi
-			# Skip suites already completed with PASS
-			if [ "${_results[$suite]:-}" = "0" ]; then
-				printf "  [%s] SKIP: %s (already passed)\n" "$(date '+%H:%M:%S')" "$suite"
-				_queue_idx=$(( _queue_idx + 1 )); continue
-			fi
-			_dup=""
-			for _dp in "${!_busy_pools[@]}"; do
-				[ "${_busy_pools[$_dp]}" = "$suite" ] && _dup=1 && break
-			done
-			if [ -z "$_dup" ] && _is_running_on_external_pool "$suite"; then
-				_dup=1; _dp="${_external_running[$suite]}"
-			fi
-			if [ -n "$_dup" ]; then
-				printf "  [%s] DEFER: %s (running on pool %s)\n" "$(date '+%H:%M:%S')" "$suite" "$_dp"
-				_queue_idx=$(( _queue_idx + 1 )); continue
-			fi
-			_dispatch_suite "$free" "$suite" || _record_result "$suite" "99"
-			_queue_idx=$(( _queue_idx + 1 ))
-			_state_changed=1
-		done
+		# Dispatch to free pools. A running name stays in place.
+		_dispatch_available
 
 		# Inline retry -- only check for free pools if there are failed suites to retry
 		_has_retryable=""
@@ -1492,29 +1522,7 @@ _dispatch_loop() {
 			done
 			if [ "$_retry_added" -gt 0 ]; then
 				[ -n "${NOTIFY_CMD:-}" ] && [ -x "${NOTIFY_CMD%% *}" ] && $NOTIFY_CMD "[e2e] RETRY: ${_retry_names} (${_retry_added} re-queued)" < /dev/null >/dev/null
-				while [ $_queue_idx -lt ${#_work_queue[@]} ]; do
-					free=$(_find_free_pool) || break
-					suite="${_work_queue[$_queue_idx]}"
-					if _e2e_suite_held "$suite"; then
-						printf "  [%s] HOLD: %s (not running)\n" "$(date '+%H:%M:%S')" "$suite"
-						_results[$suite]=3
-						_queue_idx=$(( _queue_idx + 1 ))
-						continue
-					fi
-					_dup=""
-					for _dp in "${!_busy_pools[@]}"; do
-						[ "${_busy_pools[$_dp]}" = "$suite" ] && _dup=1 && break
-					done
-					if [ -z "$_dup" ] && _is_running_on_external_pool "$suite"; then
-						_dup=1; _dp="${_external_running[$suite]}"
-					fi
-					if [ -n "$_dup" ]; then
-						printf "  [%s] DEFER: %s (running on pool %s)\n" "$(date '+%H:%M:%S')" "$suite" "$_dp"
-						_queue_idx=$(( _queue_idx + 1 )); continue
-					fi
-					_dispatch_suite "$free" "$suite" || _record_result "$suite" "99"
-					_queue_idx=$(( _queue_idx + 1 ))
-				done
+				_dispatch_available
 			fi
 		fi
 
