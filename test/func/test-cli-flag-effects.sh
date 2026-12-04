@@ -256,8 +256,9 @@ if [ -n "$VER" ]; then
 		_expect "$REPO/aba.conf" ocp_version "$VER"
 	fi
 	# l is a version word, not a channel. -v must not look that name up.
-	_ch_before=$(_val "$REPO/aba.conf" ocp_channel)
-	_ver_before=$(_val "$REPO/aba.conf" ocp_version)
+	# _invoke restores the snapshot first, so the baseline is the snapshot.
+	_ch_before=$(_val "$SNAP_ABA" ocp_channel)
+	_ver_before=$(_val "$SNAP_ABA" ocp_version)
 	_invoke -v l -c l --help
 	if [ "$(_rc)" -ne 0 ] \
 		&& grep -q 'wrong value \[l\] after option -c' "$WORK/err" \
@@ -306,6 +307,25 @@ then
 	_expect "$REPO/aba.conf" editor vi
 	_expect "$REPO/aba.conf" pull_secret_file "$SECRET"
 	_expect "$REPO/aba.conf" ask true
+fi
+
+# -d is removed before --ops reads its names. The placeholder keeps sync
+# as the command. --help exits before make runs the mirror.
+if _run "ops stops at -d and sync is the command" \
+	--ops group-sync-operator -d mirror --dummy-not-used-opt sync --help
+then
+	_expect "$REPO/aba.conf" ops group-sync-operator
+	if grep -q "Operator 'sync'" "$WORK/err"; then
+		_fail "sync was parsed as an operator name"
+	else
+		_pass "sync was not stored as an operator"
+	fi
+fi
+
+if _run "op-sets stops at -d and sync is the command" \
+	--op-sets virt -d mirror sync --help
+then
+	_expect "$REPO/aba.conf" op_sets virt
 fi
 
 if _run "aba.conf short flags" \

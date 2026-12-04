@@ -7,6 +7,7 @@
 ### Fixed
 
 - **The oc-mirror attempt line shows one v** — The line prints `gitVersion` as oc-mirror reports it (`v2.1.0`).
+- **An operator list stops where a removed flag was** — `-d`, `--debug`, `--distribution`, and `--imageset` leave a placeholder in the argument list. `aba --ops group-sync-operator -d mirror sync` stores `group-sync-operator` and runs `sync`.
 
 ---
 

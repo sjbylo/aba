@@ -140,10 +140,14 @@ while [ $i -le $# ]; do
 				echo "[ABA] Warning: ignoring duplicate $arg (only the first --dir/-d is used)" >&2
 				i=$((i + 1))
 			fi
+			# --ops and --op-sets read until the next dash. This flag is
+			# already applied, so a dash word stays here to keep that stop.
+			new_args+=("--dummy-not-used-opt")
 			;;
 
 		--debug|-D)
 			export DEBUG_ABA=1
+			new_args+=("--dummy-not-used-opt")
 			;;
 
 		--name|-n)
@@ -201,6 +205,7 @@ while [ $i -le $# ]; do
 				/*) ;;
 				*) _CLI_IMAGESET="$_CLI_ORIG_PWD/$_CLI_IMAGESET" ;;
 			esac
+			new_args+=("--dummy-not-used-opt")
 			;;
 
 		--distribution)
@@ -220,6 +225,7 @@ while [ $i -le $# ]; do
 					exit 1
 					;;
 			esac
+			new_args+=("--dummy-not-used-opt")
 			;;
 
 		*)
@@ -590,6 +596,12 @@ do
 	# Switches that only record a choice and consume themselves.
 	# The words that take a value, or that choose the verb, stay below.
 	case "$1" in
+		--dummy-not-used-opt)
+			# Left by the first pass where -d, --debug, --distribution, or
+			# --imageset was removed. It is only a stop for list options.
+			shift
+			continue
+			;;
 		--interactive)
 			interactive_mode=1
 			replace-value-conf -n ask -v true -f $ABA_ROOT/aba.conf
