@@ -218,9 +218,8 @@ _is_upgrade=""
 # unpacks correctly from either mirror/ or aba/ — mirror/data/* and cli/*)
 _bundle_files=()
 
-# ISC files are always included (relative to aba root)
+# The tag image set is always included (relative to aba root).
 [ -f "data/imageset-config.yaml" ] && _bundle_files+=("mirror/data/imageset-config.yaml")
-[ -f "data/imageset-config-digest.yaml" ] && _bundle_files+=("mirror/data/imageset-config-digest.yaml")
 
 # Catalog indexes — keeps disco's operator knowledge fresh on each transfer
 for _idx in "$ABA_ROOT"/.index/*-operator-index-v*; do
@@ -238,20 +237,13 @@ if [ "$_is_upgrade" ]; then
 		[ -f "$_cli_tar" ] && _bundle_files+=("cli/$(basename "$_cli_tar")")
 	done
 
-	# Compute digest ISC checksum for integrity validation at load time
-	_digest_isc_sha=""
-	if [ -f "data/imageset-config-digest.yaml" ]; then
-		_digest_isc_sha=$(sha256sum "data/imageset-config-digest.yaml" | awk '{print $1}')
-	fi
-
 	# Create metadata JSON (inside mirror/data/ so it gets packed correctly)
 	cat > data/aba-transfer-metadata.json <<-METADATA
 	{
 	  "ocp_version": "${_bundle_ver}",
 	  "ocp_channel": "${_bundle_chan}",
 	  "architecture": "${ARCH:-amd64}",
-	  "created": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-	  "digest_isc_sha256": "${_digest_isc_sha}"
+	  "created": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 	}
 	METADATA
 	_bundle_files+=("mirror/data/aba-transfer-metadata.json")

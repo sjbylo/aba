@@ -6174,48 +6174,6 @@ aba_prefetch_catalogs() {
 
 # Probe HTTP/HTTPS endpoint with sensible timeouts
 
-# --- Catalog digest pinning (oc-mirror upstream-contact workaround) ----------
-#
-# oc-mirror v2 resolves catalog tags at runtime, contacting registry.redhat.io
-# even during disk2mirror (load) on disconnected hosts (OCPBUGS-81712).
-# Pinning catalogs by digest in the ISC prevents this. The user's ISC is never
-# modified -- we produce a separate imageset-config-digest.yaml for oc-mirror.
-#
-# Disable with: OC_MIRROR_PIN_CATALOGS=0 in ~/.aba/config (or env)
-# Remove once oc-mirror fixes upstream tag resolution in air-gap (OCPBUGS-81712).
-#
-# Usage: _oc_mirror_pin_catalogs_by_digest <isc_file> <ocp_ver_major> [<additional_ver_major>...]
-#   isc_file:       basename of ISC relative to data/ (e.g. "imageset-config.yaml")
-#   ocp_ver_major:  e.g. "4.20" (additional versions for upgrade catalogs)
-# Returns: filename to use (original or "imageset-config-digest.yaml") on stdout.
-
-_oc_mirror_pin_catalogs_by_digest() {
-	local isc_file="$1"; shift
-	local digest_isc="imageset-config-digest.yaml"
-	local sed_args=()
-
-	for ocp_ver_major in "$@"; do
-		[ -z "$ocp_ver_major" ] && continue
-		for catalog_name in $(dist_catalogs); do
-			local digest_file="$ABA_ROOT/.index/.${catalog_name}-index-v${ocp_ver_major}.digest"
-			[ -s "$digest_file" ] || continue
-			local digest
-			digest=$(cat "$digest_file")
-			sed_args+=(-e "s|${catalog_name}-index:v${ocp_ver_major}|${catalog_name}-index@${digest}  # was :v${ocp_ver_major}|g")
-			aba_debug "Will pin $catalog_name catalog: :v${ocp_ver_major} -> @${digest}"
-		done
-	done
-
-	if [ ${#sed_args[@]} -gt 0 ]; then
-		sed "${sed_args[@]}" "$isc_file" > "$digest_isc"
-		aba_debug "Catalog tags resolved to digests in $digest_isc (ensures air-gap compatibility)"
-		echo "$digest_isc"
-	else
-		aba_debug "No catalog digests found -- using original ISC"
-		echo "$isc_file"
-	fi
-}
-
 # --- ISC operator-parsing helpers (DRY -- shared by mirror-status.sh, etc.) ---
 #
 # Parse operator names from an ImageSet Configuration YAML using yaml2json + jq.
@@ -6298,44 +6256,6 @@ _run_oc_mirror_with_retry() {
 	local action="$1"
 	local try_tot="$2"
 	local base_cmd="$3"
-
-	# Pin catalog tags to digests unless disabled (OC_MIRROR_PIN_CATALOGS=0)
-	# During load (disk2mirror), skip regeneration — use the digest ISC that was
-	# transferred from the connected host. Regenerating from local .index/ files
-	# would use stale digests that don't match the archive (Bug #953).
-	if [ "$action" != "load" ] && [ "${OC_MIRROR_PIN_CATALOGS:-1}" != "0" ]; then
-		local _ocp_ver_major
-		_ocp_ver_major=$(echo "$ocp_version" | cut -d. -f1-2)
-		# For upgrades, the ISC may reference the TARGET version's catalog (e.g. v4.21)
-		# not the base version's (v4.20), or both with catalog_versions=all. Pin both.
-		local _upgrade_ver_major=""
-		if [ "${ocp_upgrade_to:-}" ]; then
-			_upgrade_ver_major=$(echo "$ocp_upgrade_to" | cut -d. -f1-2)
-			[ "$_upgrade_ver_major" = "$_ocp_ver_major" ] && _upgrade_ver_major=""
-		fi
-		aba_debug "Catalog digest pinning: base=$_ocp_ver_major upgrade=${_upgrade_ver_major:-none}"
-		local _config_file
-		_config_file=$( cd data && _oc_mirror_pin_catalogs_by_digest "imageset-config.yaml" "$_ocp_ver_major" $_upgrade_ver_major )
-		if [ "$_config_file" != "imageset-config.yaml" ]; then
-			base_cmd="${base_cmd/--config imageset-config.yaml/--config $_config_file}"
-			aba_debug "Using digest-pinned ISC: $_config_file"
-		else
-			aba_debug "No catalog digests available, using original ISC"
-		fi
-	elif [ "$action" = "load" ]; then
-		# Use the pre-generated digest ISC if it exists (transferred from connected host
-		# via aba-transfer.tar).
-		if [ -f "data/imageset-config-digest.yaml" ]; then
-			base_cmd="${base_cmd/--config imageset-config.yaml/--config imageset-config-digest.yaml}"
-			aba_info "Using image configuration from transfer bundle"
-		else
-			aba_warn "imageset-config-digest.yaml not found in mirror/data/." \
-				"On disconnected hosts, this file is required for catalog pinning." \
-				"Copy it from the connected host or use 'aba save' which creates" \
-				"an upgrade bundle containing it automatically." \
-				"Without it, oc-mirror may try to reach registry.redhat.io and fail."
-		fi
-	fi
 
 	local parallel_images="${OC_MIRROR_PARALLEL_IMAGES:-8}"
 	local retry_delay=2

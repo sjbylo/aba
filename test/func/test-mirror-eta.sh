@@ -281,7 +281,6 @@ _wrap() {
 		cd "$work/mirror" || exit 97
 		export ABA_MIRROR_RATE_FILE="$rate"
 		export ABA_MIRROR_ETA_BYTES=$(( 100 * 1024 * 1024 ))
-		export OC_MIRROR_PIN_CATALOGS=0
 		unset _ABA_MIRROR_T0
 		_run_oc_mirror_with_retry "$action" 1 "$cmd"
 	) >"$work/wrap.log" 2>&1

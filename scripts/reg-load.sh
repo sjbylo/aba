@@ -61,7 +61,6 @@ _backup_configs() {
 	mkdir -p "$_backup_dir"
 
 	for _f in data/imageset-config.yaml \
-	          data/imageset-config-digest.yaml \
 	          data/aba-transfer-metadata.json \
 	          ../aba.conf \
 	          mirror.conf; do
@@ -100,8 +99,7 @@ if ! ls data/mirror_*.tar >/dev/null 2>&1; then
 		if [ -f "$_transfer_tar" ]; then
 			aba_debug "Found transfer config: $_transfer_tar"
 			rm -f data/aba-transfer-metadata.json \
-				data/imageset-config.yaml \
-				data/imageset-config-digest.yaml
+				data/imageset-config.yaml
 			if ! ( cd .. && tar xf "mirror/$_transfer_tar" ); then
 				aba_abort "Failed to unpack transfer config ($_transfer_tar)."
 			fi
@@ -141,15 +139,14 @@ if [ -f "$_transfer_tar" ]; then
 	_tar_exclude=""
 	if aba_isc_is_user_managed data/imageset-config.yaml; then
 		aba_warn "Local imageset-config.yaml has been edited — preserving your version."
-		_tar_exclude="--exclude=mirror/data/imageset-config.yaml --exclude=mirror/data/imageset-config-digest.yaml"
+		_tar_exclude="--exclude=mirror/data/imageset-config.yaml"
 	fi
 
-	# Drop leftovers from a prior load before unpack. Non-upgrade transfer tars
-	# omit metadata (and sometimes the digest ISC); tar xf will not remove
-	# pre-existing files, so a stale aba-transfer-metadata.json would be
-	# validated against the newly unpacked digest ISC (false checksum mismatch).
+	# Drop leftovers from a prior load before unpack. A non-upgrade transfer tar
+	# omits metadata. tar xf will not remove a pre-existing file, so a stale
+	# aba-transfer-metadata.json would describe the previous archive.
 	rm -f data/aba-transfer-metadata.json
-	[ -z "$_tar_exclude" ] && rm -f data/imageset-config.yaml data/imageset-config-digest.yaml
+	[ -z "$_tar_exclude" ] && rm -f data/imageset-config.yaml
 
 	# Unpack from aba root (CWD is mirror/, aba root is ..)
 	if ! ( cd .. && tar xf "mirror/$_transfer_tar" $_tar_exclude ); then
@@ -161,20 +158,8 @@ if [ -f "$_transfer_tar" ]; then
 	if [ -f "data/aba-transfer-metadata.json" ]; then
 		_transfer_meta_ver=$(grep '"ocp_version"' data/aba-transfer-metadata.json | sed 's/.*: *"//; s/".*//')
 		_transfer_meta_chan=$(grep '"ocp_channel"' data/aba-transfer-metadata.json | sed 's/.*: *"//; s/".*//')
-		_expected_sha=$(grep '"digest_isc_sha256"' data/aba-transfer-metadata.json | sed 's/.*: *"//; s/".*//')
 
 		aba_debug "Transfer config: OCP ${_transfer_meta_ver} (${_transfer_meta_chan})"
-
-		# Verify digest ISC integrity if checksum is available
-		if [ "$_expected_sha" ] && [ -f "data/imageset-config-digest.yaml" ]; then
-			_actual_sha=$(sha256sum "data/imageset-config-digest.yaml" | awk '{print $1}')
-			if [ "$_actual_sha" != "$_expected_sha" ]; then
-				aba_abort "imageset-config-digest.yaml checksum mismatch." \
-					"The digest ISC does not match the transfer config metadata." \
-					"Re-copy mirror/data/*.tar from the connected host."
-			fi
-			aba_debug "Digest ISC checksum verified OK"
-		fi
 	fi
 
 	aba_debug "Transfer config applied."

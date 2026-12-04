@@ -3,6 +3,7 @@
 ### Changed
 
 - **oc-mirror comes from the pub/cgw 2.0 release** — The download is `https://mirror.openshift.com/pub/cgw/oc-mirror/2.0/`. The files are `oc-mirror-rhel8-linux-<arch>.tar.gz` and `oc-mirror-rhel9-linux-<arch>.tar.gz`. That tarball is oc-mirror v2.1.0. An older `oc-mirror.tar.gz` from the stable-4.22 client is not reused.
+- **Operator catalogs stay as tags** — Save, sync, and load pass `imageset-config.yaml`. oc-mirror v2.1.0 resolves the catalog tag itself. ABA no longer writes `imageset-config-digest.yaml` or reads `OC_MIRROR_PIN_CATALOGS`.
 
 ### Fixed
 
