@@ -1090,6 +1090,11 @@ for i in imgs:
 	elif [ "$1" = "--upgrade-to" ]; then
 		dist_stop_unsupported "--upgrade-to"
 		opt=$1
+		# save does not install a registry. Create the config file in a mirror
+		# directory. A cluster directory uses the symlink, or still needs one.
+		if [ ! -f "$WORK_DIR/mirror.conf" ] && grep -q "Mirror Makefile" "$WORK_DIR/Makefile" 2>/dev/null; then
+			make -sC "$WORK_DIR" mirror.conf force=yes
+		fi
 		[ ! -f "$WORK_DIR/mirror.conf" ] && \
 			aba_abort "No mirror.conf found. Run from a mirror or cluster directory: aba -d <mirror|cluster> $opt ..."
 		# If no value (or "none"), clear the target version in mirror.conf
@@ -1123,6 +1128,9 @@ for i in imgs:
 		[ ! "$tgt_ver" ] && aba_abort "failed to look up the${tgt_tmp_out}version for channel [$chan] after option [$opt $arg]"
 		dist_version_is_valid "$tgt_ver" "$chan" || aba_abort "incorrect version format: [$tgt_ver] for channel [$chan] after option [$opt $arg]"
 		dist_is_prerelease "$tgt_ver" && aba_warn "Pre-release target version '$tgt_ver' — not for production use."
+		# Reject a target with no path before it is stored. save and sync
+		# still check a value that is already in the file.
+		upgrade_path_or_abort "$ocp_version" "$tgt_ver" "$chan"
 		replace-value-conf -n ocp_upgrade_to -v $tgt_ver -f $WORK_DIR/mirror.conf
 		shift 2
 	elif [ "$1" = "--reg-host" -o "$1" = "--mirror-hostname" -o "$1" = "-H" ]; then

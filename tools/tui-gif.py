@@ -234,14 +234,20 @@ def read_size(src):
 
 def pad_rows(rows, cols, nrows):
 	# Every frame is the same cell grid, so the GIF keeps the terminal's shape.
-	bg = 4
-	blank = (" ", 7, bg, False)
+	# A cell with no background is the terminal default, which the capture
+	# records as black. Extend a short line with the background it already
+	# has, so a blue dialog stays blue and a shell does not turn blue.
+	carry = 0
 	out = []
 	for r in rows[:nrows]:
 		row = list(r[:cols])
+		if row:
+			carry = row[-1][2]
+		blank = (" ", 7, carry, False)
 		if len(row) < cols:
 			row.extend([blank] * (cols - len(row)))
 		out.append(row)
+	blank = (" ", 7, carry, False)
 	while len(out) < nrows:
 		out.append([blank] * cols)
 	return out
@@ -257,10 +263,12 @@ def render(rows, font, font_b, cursor):
 		rows[y] = row
 	cw, ch = cell_size(font)
 	if not rows:
-		return Image.new("RGB", (cw * 20, ch * 4), BLUE)
+		return Image.new("RGB", (cw * 20, ch * 4), (0, 0, 0))
 	cols = max(len(r) for r in rows)
 	pad = 16
-	img = Image.new("RGB", (cols * cw + pad * 2, len(rows) * ch + pad * 2), BLUE)
+	# The margin matches the pane background. It is not a separate blue.
+	edge = FG[rows[0][0][2]] if rows[0] else (0, 0, 0)
+	img = Image.new("RGB", (cols * cw + pad * 2, len(rows) * ch + pad * 2), edge)
 	dr = ImageDraw.Draw(img)
 	for y, r in enumerate(rows):
 		for x, (char, fgi, bgi, isb) in enumerate(r):

@@ -4322,3 +4322,41 @@ Scope is this checkout. Do not search the hypervisor for VMs that have no direct
 
 **Workaround:** Uninstall each mirror with `--delete-data`, delete each cluster with `--force`, and only then run `aba reset --force`.
 
+---
+
+## #B129: Check the upgrade path before writing `ocp_upgrade_to`
+
+**Severity:** MEDIUM
+**Status:** Done
+**Added:** 2026-12-04
+**Done:** 2026-12-04
+
+**Problem:** `aba -d mirror --upgrade-to <version> save` writes `ocp_upgrade_to` into `mirror/mirror.conf` and then rejects the version. A target that exists but has no path from the current release (for example 4.22.22 to 5.0.9 on fast) still leaves the mirror in upgrade mode. The failed run also waits on operator catalogs for that target minor (`All operator catalogs ready for … 4.22 5.0`) before `save` aborts with `No upgrade path`. The next `save` or `sync` fails the same way until the value is cleared. The value is in `mirror.conf`. `aba.conf` is not the file that changed.
+
+**Root cause:** The `--upgrade-to` handler in `scripts/aba.sh` resolves the version and calls `replace-value-conf` as soon as the version string is valid. `verify_upgrade_path_exists` runs later, from `scripts/reg-save.sh` and `scripts/reg-sync.sh`, after Make has already started. `_catalog_versions_to_mirror` includes the upgrade minor once `mirror.conf` contains it, so `scripts/download-catalogs-wait.sh` fetches that minor before the path check.
+
+**Proposed fix:** In the `--upgrade-to` handler, after the target version is resolved, call `verify_upgrade_path_exists` with the mirror's current `ocp_version` and channel. Write `ocp_upgrade_to` only when that returns 0. On return 1 or 2, abort with the messages `reg-save.sh` already prints and do not call `replace-value-conf`. Clearing with an empty value or `none` stays as it is. Leave the check in `reg-save.sh` and `reg-sync.sh` so a value that is already in the file still fails the command.
+
+**Workaround:** `aba -d mirror --upgrade-to ''`
+
+**Reproducer:** From a mirror whose `ocp_version` is 4.22.22 and whose channel is fast: `aba -d mirror --upgrade-to 5.0.9 save`. The command prints `Added value ocp_upgrade_to=5.0.9` and then `No upgrade path from 4.22.22 to 5.0.9 in channel fast-5.0`. `mirror/mirror.conf` still contains `ocp_upgrade_to=5.0.9`.
+
+---
+
+## #B130: `--upgrade-to` should create `mirror.conf` instead of aborting
+
+**Severity:** MEDIUM
+**Status:** Done
+**Added:** 2026-12-04
+**Done:** 2026-12-04
+
+**Problem:** `aba -d mirror --upgrade-to <version> save` aborts with `No mirror.conf found` when `mirror/mirror.conf` has not been created yet. The user has to produce that file before a save that only pulls images to disk. `save` does not install a registry. `sync` and `load` do, because their Make targets depend on `install`.
+
+**Root cause:** The `--upgrade-to` handler in `scripts/aba.sh` exits when `$WORK_DIR/mirror.conf` is missing, then writes `ocp_upgrade_to` with `replace-value-conf`. The other mirror flags (`--reg-host`, `--reg-path`, `--reg-vendor`, and the rest) run `make -sC $WORK_DIR mirror.conf force=yes` first, which renders the file from `aba.conf` and skips the editor. A checkout ships `mirror/Makefile` and does not ship `mirror.conf`. `verify-mirror-conf` already returns success when the file is absent, and the `save` target does not depend on `install` or on `mirror.conf`. The ImageSet is built from `aba.conf`, with `mirror.conf` optional (`$(wildcard mirror.conf)`). The upgrade target has to live in `mirror.conf`, so this one flag demands the file and refuses to create it.
+
+**Proposed fix:** When `WORK_DIR` is a mirror directory and `mirror.conf` is missing, create it with `make -sC "$WORK_DIR" mirror.conf force=yes`, then write `ocp_upgrade_to`. Do not require `.available` or `aba -d mirror install`. Apply #B129 in the same handler: check the upgrade path after the file exists and before the write. Leave `sync` and `load` depending on `install`.
+
+**Workaround:** `make -sC mirror mirror.conf force=yes`, then run the `--upgrade-to` command again. That writes the config file only. It does not install a registry.
+
+**Reproducer:** In a checkout whose `mirror/` directory has no `mirror.conf`: `aba -d mirror --upgrade-to 5.0.1 save`. The command aborts with `No mirror.conf found` before `save` starts.
+

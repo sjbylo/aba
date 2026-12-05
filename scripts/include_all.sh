@@ -4160,6 +4160,50 @@ print("REACHABLE=0 HOPS=0 TARGETS=%s" % ",".join(reachable))
 	return 2
 }
 
+# Abort unless $1 can reach $2 on channel $3. The same version is not an
+# upgrade. verify_upgrade_path_exists returns 0 when the graph cannot be
+# read, and this does too, so a failed fetch still allows the write.
+# Usage: upgrade_path_or_abort <current> <target> <channel>
+upgrade_path_or_abort() {
+	local current_ver="${1:-}" target_ver="${2:-}" channel="${3:-}"
+	local _path_rc=0 _path_diag _tgt_ch _lowest _nearest _hint
+
+	[ -z "$channel" ] && channel="${ocp_channel:-stable}"
+	[ -z "$target_ver" ] && return 0
+	[ "$target_ver" = "$current_ver" ] && return 0
+	[ -z "$current_ver" ] && return 0
+
+	_path_diag=$(verify_upgrade_path_exists "$current_ver" "$target_ver" "$channel" 2>&1) || _path_rc=$?
+	if [[ $_path_rc -eq 0 ]]; then
+		return 0
+	elif [[ $_path_rc -eq 1 ]]; then
+		_tgt_ch="${_path_diag#*|}" && _tgt_ch="${_tgt_ch%%|*}"
+		_lowest="${_path_diag##*|}"
+		_hint="Your version may not be in this channel yet. Try a different channel or target."
+		if [[ -n "${_lowest:-}" ]] && is_version_greater "$_lowest" "$current_ver"; then
+			_hint="Upgrade to at least ${_lowest} first."
+		fi
+		aba_abort --tag upgrade-path \
+			"Cannot upgrade from $current_ver to $target_ver." \
+			"Version $current_ver is not in channel ${_tgt_ch} (lowest entry: ${_lowest:-unknown})." \
+			"$_hint" \
+			"" \
+			"To cancel upgrade mode: aba --upgrade-to ''" \
+			"Verify upgrade paths at: https://access.redhat.com/labs/ocpupgradegraph/update_path/"
+	elif [[ $_path_rc -eq 2 ]]; then
+		_tgt_ch="${_path_diag#*|}" && _tgt_ch="${_tgt_ch%%|*}"
+		_nearest="${_path_diag##*|}"
+		aba_abort --tag upgrade-path \
+			"No upgrade path from $current_ver to $target_ver in channel ${_tgt_ch}." \
+			"${_nearest:+Nearest reachable target from $current_ver: ${_nearest}}" \
+			"Update your upgrade target and try again." \
+			"" \
+			"To cancel upgrade mode: aba --upgrade-to ''" \
+			"Verify upgrade paths at: https://access.redhat.com/labs/ocpupgradegraph/update_path/"
+	fi
+	return 0
+}
+
 ############################################
 # Find valid upgrade targets reachable from a given version.
 # Queries the Cincinnati graph for the next minor (and optionally next-major.0)

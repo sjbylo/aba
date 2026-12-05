@@ -389,9 +389,10 @@ _e2e_maybe_reset_catalog_indexes() {
 
 	_aba="${_ABA_ROOT:-$HOME/aba}"
 	echo "  catalog indexes: cleared ~/aba/.index contents (3/10 reset, conN only). catalogs/ stays."
-	# Keep the directory. It is in the repo, and mirror/.index is a symlink to it.
+	# Keep the directory and .gitignore. That file is the only tracked
+	# entry; verify-code hashes it. mirror/.index is a symlink to here.
 	if [ -d "$_aba/.index" ]; then
-		find "$_aba/.index" -mindepth 1 -delete
+		find "$_aba/.index" -mindepth 1 ! -name .gitignore -delete
 	fi
 	shopt -s nullglob
 	for _d in "$HOME/.aba/runner"/catalog:*; do

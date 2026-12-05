@@ -8,7 +8,11 @@
 ### Fixed
 
 - **The oc-mirror attempt line shows one v** — The line prints `gitVersion` as oc-mirror reports it (`v2.1.0`).
+- **Release lookup uses the machine architecture** — The OpenShift mirror path is `uname -m` (`x86_64`, `s390x`, or `aarch64`). It does not use the Go architecture name stored in `ARCH`.
 - **An operator list stops where a removed flag was** — `-d`, `--debug`, `--distribution`, and `--imageset` leave a placeholder in the argument list. `aba --ops group-sync-operator -d mirror sync` stores `group-sync-operator` and runs `sync`.
+- **`--upgrade-to` checks the path before it writes** — A target with no path from the current release is rejected and `ocp_upgrade_to` is left unchanged. In a mirror directory with no `mirror.conf`, the flag creates that file and does not install a registry.
+- **Remote Quay uninstall uses a temp directory** — The installer tarball is extracted under `/tmp/.aba-<user>/reg-uninstall-<pid>` and removed when the command exits. It is not extracted into the home directory.
+- **A drive recording can start a shell** — `tools/tui-record.sh drive --cmd bash` starts in the home directory. The GIF uses the background color from the capture. A shell is black. A dialog that sets a background keeps that color.
 
 ---
 

@@ -106,6 +106,7 @@ cass-operator-community DataStax Kubernetes Operator for Apache Cassandra stable
 cert-manager cert-manager stable
 cert-utils-operator Cert Utils Operator alpha
 clickhouse Altinity® Kubernetes Operator for ClickHouse® latest
+clickhouse-operator clickhouse-operator stable-v0
 cluster-aas-operator Cluster as a service operator alpha
 cluster-impairment-operator cluster-impairment-operator beta
 cluster-manager Cluster Manager stable

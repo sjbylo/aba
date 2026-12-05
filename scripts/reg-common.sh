@@ -1530,34 +1530,28 @@ reg_quay_remove() {
 	aba_info "Uninstalling Quay registry on $_where ..."
 
 	if [ -n "$ssh_cmd" ]; then
-		# Remote: ensure mirror-registry binary + supporting files are on remote host
-		local _mirror_dir
-		_mirror_dir="$(dirname "$reg_root")"
-
-		if ! $ssh_cmd "test -f '$_mirror_dir/mirror-registry' && test -f '$_mirror_dir/execution-environment.tar'"; then
-			aba_info "mirror-registry or supporting files not found on remote host, uploading ..."
-			local tarball=""
-			local _quay_dir
-			_quay_dir=$(aba_installer_dir quay)
-			for f in "$_quay_dir"/mirror-registry-*.tar.gz; do
-				[ -f "$f" ] && tarball="$f" && break
-			done
-			if [ -z "$tarball" ]; then
-				aba_abort "mirror-registry tarball not found in $_quay_dir. Run 'aba -d mirror uninstall' so the Makefile provides it."
-			fi
-
-			local remote_tmp="/tmp/.aba-${reg_ssh_user}/reg-uninstall-$$"
-			$ssh_cmd "mkdir -p '$remote_tmp'" || aba_abort "Failed to create temp dir on $reg_host"
-			trap '$ssh_cmd "rm -rf '\''$remote_tmp'\''" 2>/dev/null' EXIT
-
-			local _scp="scp -i $reg_ssh_key -F $ssh_conf_file"
-			$_scp "$tarball" "$reg_ssh_user@$reg_host:$remote_tmp/" || \
-				aba_abort "Failed to copy mirror-registry tarball to $reg_host"
-			# scp stores the basename. $tarball is absolute (mirror/quay/...).
-			$ssh_cmd "mkdir -p '$_mirror_dir' && tar -C '$_mirror_dir' --no-same-owner -xmzf '$remote_tmp/$(basename "$tarball")'" || \
-				aba_abort "Failed to extract mirror-registry on $reg_host"
-			$ssh_cmd "rm -rf '$remote_tmp'"
+		# Same temp directory as remote install. The parent of reg_root is the
+		# home directory when data_dir is ~, so the tarball must not be
+		# extracted there.
+		local tarball=""
+		local _quay_dir
+		_quay_dir=$(aba_installer_dir quay)
+		for f in "$_quay_dir"/mirror-registry-*.tar.gz; do
+			[ -f "$f" ] && tarball="$f" && break
+		done
+		if [ -z "$tarball" ]; then
+			aba_abort "mirror-registry tarball not found in $_quay_dir. Run 'aba -d mirror uninstall' so the Makefile provides it."
 		fi
+
+		_ssh="$ssh_cmd"
+		reg_remote_work_dir reg-uninstall
+
+		aba_info "Copying mirror-registry tarball to $reg_host ..."
+		$_scp "$tarball" "$_target:$remote_dir/" || \
+			aba_abort "Failed to copy mirror-registry tarball to $reg_host"
+		# scp stores the basename. $tarball is absolute (mirror/quay/...).
+		$ssh_cmd "tar -C '$remote_dir' --no-same-owner -xmzf '$remote_dir/$(basename "$tarball")'" || \
+			aba_abort "Failed to extract mirror-registry on $reg_host"
 
 		# mirror-registry hardcodes --name ansible_runner_instance without --replace
 		$ssh_cmd "podman rm -f ansible_runner_instance 2>/dev/null" || true
@@ -1565,9 +1559,9 @@ reg_quay_remove() {
 		aba_info "Running: mirror-registry uninstall on $reg_host ..."
 		local _uninst_rc=0
 		if [ "${REG_DELETE_DATA:-}" ]; then
-			$ssh_cmd "cd '$_mirror_dir' && ./mirror-registry uninstall -v --autoApprove $reg_root_opts" || _uninst_rc=$?
+			$ssh_cmd "cd '$remote_dir' && ./mirror-registry uninstall -v --autoApprove $reg_root_opts" || _uninst_rc=$?
 		else
-			$ssh_cmd "cd '$_mirror_dir' && printf 'n\n' | ./mirror-registry uninstall -v $reg_root_opts" || _uninst_rc=$?
+			$ssh_cmd "cd '$remote_dir' && printf 'n\n' | ./mirror-registry uninstall -v $reg_root_opts" || _uninst_rc=$?
 		fi
 	else
 		# Local

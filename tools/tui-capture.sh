@@ -50,7 +50,9 @@ while tmux has-session -t "$session" 2>/dev/null; do
 	if [ -f "$out/stop" ]; then
 		break
 	fi
-	if ! tmux capture-pane -t "$session" -e -p >"$tmp" 2>/dev/null; then
+	# -N keeps the spaces after the last character. Those spaces carry the
+	# terminal background. Without them the GIF has to invent a color.
+	if ! tmux capture-pane -t "$session" -eN -p >"$tmp" 2>/dev/null; then
 		sleep "$interval"
 		continue
 	fi

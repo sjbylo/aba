@@ -8,13 +8,13 @@
     - Red Hat Developers blog (Oct 2025):
       https://developers.redhat.com/articles/2025/10/14/simplify-openshift-installation-air-gapped-environments
       Links to: #day-2-operations, #common-prerequisites-for-both-environments,
-      #existing-registry-prerequisites, #internal-bastion-prerequisites
+      #existing-registry-prerequisites, #internal-bastion-prerequisites,
+      #downloading-an-install-bundle
     - Red Hat Developers article (Mar 2026):
       https://developers.redhat.com/articles/2026/03/19/how-operate-openshift-air-gapped-environments
-      Referenced from: "Further Reading" section (before FAQ)
-    - Bundle maker README_FIRST.md (located in the install bundle archives under
-      the top-level directory, e.g. aba/README_FIRST.md):
-      Links to: #downloading-an-install-bundle, #creating-a-custom-install-bundle
+      Referenced from: "Further Reading" section (before FAQ). That article does not link back.
+    - Bundle maker bundles/v2/templates/README_FIRST.txt (shipped as aba/README_FIRST.txt):
+      Links to: #custom-bundles
 
   Other anchors (#partially-disconnected-scenario, #fully-disconnected-air-gapped-scenario,
   #installing-openshift, #how-to-customize-the-agent-based-configuration-files,
@@ -460,8 +460,9 @@ Now continue with [Installing a Cluster](#installing-a-cluster) below.
 
 [Back to top](#quick-start)
 
-<!-- perma-link: bundle README_FIRST.md -->
-<!-- perma-link: bundle README_FIRST.md -->
+<!-- perma-link: bundles/v2/templates/README_FIRST.txt -->
+<a id="custom-bundles"></a>
+<!-- perma-link: backward compatibility -->
 <a id="creating-a-custom-install-bundle"></a>
 
 ## Custom Bundles
@@ -649,7 +650,7 @@ This avoids the extra disk space requirements when using the oc-mirror workflow,
 2. Stop the registry so the data directory is consistent (no writes during copy).
 3. Transfer the data directory and a small metadata directory to the disconnected side.
 4. Install (or restart) the registry on the disconnected side using the transferred data.
-5. Run `aba day2` to configure OperatorHub, IDMS/ITMS, and release signatures.
+5. Run `aba day2` against any existing and running clusters to configure OperatorHub, IDMS/ITMS, and release signatures.
 
 ### Scenario A: Fresh install on disconnected side
 
