@@ -41,6 +41,12 @@ The complete disconnected OpenShift workflow — from mirror to cluster to Day-2
 <div align="center">
 <img src="https://github.com/sjbylo/aba/releases/download/readme-media/aba-mirror-sync.gif" alt="ABA TUI mirror sync" title="ABA TUI mirror sync">
 <br><sub>The ABA TUI — a guided wizard for the complete OpenShift installation workflow (<code>abatui</code>)</sub>
+<table>
+<tr>
+<td align="center"><a href="docs/tui.md#load-mirror"><img src="images/tui-thumb-load-mirror.png" alt="Disconnected load" width="280"></a><br><sub>Disconnected load</sub></td>
+<td align="center"><a href="docs/tui.md#cluster-install"><img src="images/tui-thumb-cluster-day2.png" alt="Cluster install and Day-2" width="280"></a><br><sub>Cluster install and Day-2</sub></td>
+</tr>
+</table>
 <!--
 <table>
 <tr>
