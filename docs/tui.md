@@ -6,6 +6,12 @@
 
 <img src="https://github.com/sjbylo/aba/releases/download/readme-media/aba-mirror-sync.gif" alt="ABA TUI mirror sync">
 
+<a id="create-bundle"></a>
+
+## Create bundle
+
+<img src="../create-bundle.gif" alt="Create bundle">
+
 <a id="load-mirror"></a>
 
 ## Disconnected load

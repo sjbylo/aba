@@ -43,6 +43,7 @@ The complete disconnected OpenShift workflow — from mirror to cluster to Day-2
 <br><sub>The ABA TUI — a guided wizard for the complete OpenShift installation workflow (<code>abatui</code>)</sub>
 <table>
 <tr>
+<td align="center"><a href="docs/tui.md#create-bundle"><img src="images/tui-thumb-create-bundle.png" alt="Create bundle" width="280"></a><br><sub>Create bundle</sub></td>
 <td align="center"><a href="docs/tui.md#load-mirror"><img src="images/tui-thumb-load-mirror.png" alt="Disconnected load" width="280"></a><br><sub>Disconnected load</sub></td>
 <td align="center"><a href="docs/tui.md#cluster-install"><img src="images/tui-thumb-cluster-day2.png" alt="Cluster install and Day-2" width="280"></a><br><sub>Cluster install and Day-2</sub></td>
 </tr>
