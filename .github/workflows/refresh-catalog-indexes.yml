@@ -6,6 +6,9 @@ on:
   workflow_dispatch:         # Manual trigger
 
 env:
+  # The catalog script refuses to start until this names the repo. This job
+  # runs the script directly, so the checkout is the root.
+  ABA_ROOT: ${{ github.workspace }}
   IMAGE: quay.io/sjbylo/aba-catalog-indexes:latest
   # Which minors to refresh is tools/refresh-catalog-indexes.sh (DEPTH there).
   # Minimum operators expected per catalog (sanity check)
