@@ -334,9 +334,11 @@ e2e_run_remote -r 3 2 "Install mirror registry and load images from bundle" \
     "cd ~/aba && aba -d mirror load -H $DIS_HOST --retry"
 
 # Bundle unpack leaves extra CLI artifacts under cli/. cli-install-all.sh
-# installs them when present (aba starts this in background; --wait makes the
-# check race-free). Only verify extras that were actually bundled (soft-fail
-# on the connected side may have skipped some).
+# installs them when present. These CLIs are not required for install, mirror,
+# or upgrade. A download can fail, and a tarball can be present but unrunnable
+# on this OS (Pipelines 1.20 tkn needs glibc 2.34; RHEL 8 has 2.28). The
+# tarball stays in the bundle for a host that can run it. Same bar as the
+# connected-side check: at least 5 of the 7 must be executable in ~/bin.
 e2e_run_remote "Verify extra CLI artifacts available on disco (>=5 of 7)" \
     "cd ~/aba && avail=\$(make -sC cli out-install-extra-available); echo \"available: \$avail\"; \
      count=0; missing=''; \
@@ -349,12 +351,15 @@ e2e_run_remote "Verify extra CLI artifacts available on disco (>=5 of 7)" \
 e2e_run_remote "Ensure available extra CLIs installed on disco" \
     "cd ~/aba && avail=\$(make -sC cli out-install-extra-available); \
      ABA_ROOT=\$HOME/aba scripts/cli-install-all.sh --wait \$avail"
-e2e_run_remote "Verify available extra CLIs installed to ~/bin on disco" \
-    "cd ~/aba && avail=\$(make -sC cli out-install-extra-available); \
-     for t in \$avail; do \
-       [ -x \"\$HOME/bin/\$t\" ] || { echo \"missing ~/bin/\$t on disco\"; ls -la \"\$HOME/bin\" 2>&1 | head -40; exit 1; }; \
-       echo \"ok ~/bin/\$t\"; \
-     done"
+e2e_run_remote "Verify at least 5 extra CLIs installed to ~/bin on disco" \
+    "cd ~/aba && \
+     count=0; skipped=''; \
+     for t in virtctl kn tkn helm opm argocd roxctl; do \
+       if [ -x \"\$HOME/bin/\$t\" ]; then count=\$((count+1)); echo \"ok ~/bin/\$t\"; \
+       else skipped=\"\$skipped \$t\"; echo \"soft: \$t not installed\"; fi; \
+     done; \
+     echo \"installed \$count/7 extras (not installed:\$skipped)\"; \
+     [ \$count -ge 5 ] || { echo 'FAIL: fewer than 5 extras installed'; ls -la \"\$HOME/bin\" 2>&1 | head -40; exit 1; }"
 
 test_end 0
 

@@ -273,7 +273,11 @@ _verify_con_vm() {
 		else
 			! sudo -u ${user} podman ps -q | grep -q . || _fail "running containers (${user})"
 			echo "  PASS: no running containers (${user})"
-			! ss -tlnp | grep -q ':${POOL_REG_PORT} ' || _fail "port ${POOL_REG_PORT} in use"
+			# Connection refused (exit 1) is the only free port. Same connect
+			# as e2e_cmd_port_open: ss misses a netavark publish.
+			_prc=0
+			$(e2e_cmd_port_open "${POOL_REG_PORT}") || _prc=\$?
+			[ "\$_prc" -eq 1 ] || _fail "port ${POOL_REG_PORT} in use"
 			echo "  PASS: port ${POOL_REG_PORT} free"
 		fi
 		! podman ps -q | grep -q . || _fail "running containers (root)"
@@ -574,7 +578,11 @@ _verify_dis_vm() {
 		echo "  PASS: no running containers (${user})"
 
 		# --- No service on registry port ---
-		! ss -tlnp | grep -q ':8443 ' || _fail "port 8443 in use"
+		# Connection refused (exit 1) is the only free port. Same connect
+		# as e2e_cmd_port_open: ss misses a netavark publish.
+		_prc=0
+		$(e2e_cmd_port_open 8443) || _prc=\$?
+		[ "\$_prc" -eq 1 ] || _fail "port 8443 in use"
 		echo "  PASS: port 8443 free"
 
 		echo "  [$vm] All checks PASSED"

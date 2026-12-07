@@ -385,25 +385,26 @@ _run() {
 	HOME="$WORK/home" ABA_DO_NOT_UPDATE=1 "$REPO/scripts/aba.sh" "$@"
 }
 
+_dist_before=$(grep -E '^[[:space:]]*distribution=' "$REPO/aba.conf" || true)
 _err="$(cd "$REPO" && _run --distribution okd --channel fast 2>&1)" || _rc=$?
 if [ "${_rc:-0}" -ne 0 ] && printf '%s\n' "$_err" | grep -q "not a channel"; then
 	_pass "--distribution okd rejects channel fast"
 else
 	_fail "--distribution okd rejects channel fast (rc ${_rc:-0})"
 fi
-if grep -q '^distribution=okd$' "$REPO/aba.conf"; then
-	_pass "--distribution okd writes distribution=okd"
+if [ "$(grep -E '^[[:space:]]*distribution=' "$REPO/aba.conf" || true)" = "$_dist_before" ]; then
+	_pass "--distribution okd leaves distribution= unchanged when fast is rejected"
 else
-	_fail "--distribution okd writes distribution=okd"
+	_fail "--distribution okd leaves distribution= unchanged when fast is rejected"
 fi
 
-# nope is not a channel, so aba stops in the flag check, after the key
-# is written and before any download starts.
+# nope is not a channel. The command stops before distribution= is written
+# and before any download starts.
 _err="$(cd "$REPO" && _run --distribution ocp --channel nope 2>&1)" || _rc=$?
-if grep -q '^distribution=ocp$' "$REPO/aba.conf"; then
-	_pass "--distribution ocp writes distribution=ocp"
+if [ "$(grep -E '^[[:space:]]*distribution=' "$REPO/aba.conf" || true)" = "$_dist_before" ]; then
+	_pass "a rejected channel word leaves distribution= unchanged"
 else
-	_fail "--distribution ocp writes distribution=ocp"
+	_fail "a rejected channel word leaves distribution= unchanged"
 fi
 
 _rc=0

@@ -216,7 +216,7 @@ read `platform=` from `aba.conf`. The `platform` variable drives conditional
 loading of `vmware.conf` / `kvm.conf`.
 
 **`~/.aba/config`**: User-level overrides (e.g. `OC_MIRROR_SINCE`,
-`OC_MIRROR_FLAGS`, `OC_MIRROR_PIN_CATALOGS`, `ABA_CACHE_TTL`). Sourced by
+`OC_MIRROR_FLAGS`, `ABA_CACHE_TTL`). Sourced by
 `include_all.sh` at startup. Re-sourced on each retry iteration during long
 mirror operations so live edits take effect.
 
@@ -304,46 +304,11 @@ OCP 4.22 dropped vSphere 7.x CSI support, so those clusters use `baremetal:`
 
 ## Catalog Digest Pinning (oc-mirror workaround)
 
-Upstream bug: [OCPBUGS-81712](https://issues.redhat.com/browse/OCPBUGS-81712)
+**Status: removed.** Save, sync, and load pass `imageset-config.yaml`. Catalogs stay as tags (`redhat-operator-index:v4.22`).
 
-oc-mirror v2 resolves operator catalog tags (e.g. `redhat-operator-index:v4.20`)
-at runtime by contacting the upstream registry (`registry.redhat.io`). This
-happens even during disk2mirror (load) on disconnected hosts, causing
-`no route to host` failures. Pinning catalogs by digest (`@sha256:...`) prevents
-this because oc-mirror skips upstream tag resolution for digest references.
+oc-mirror used to resolve `:vX.Y` again during diskToMirror and contacted `registry.redhat.io` on an air-gapped host ([OCPBUGS-81712](https://issues.redhat.com/browse/OCPBUGS-81712)). ABA stored the digest from `podman image inspect` and handed oc-mirror a separate `imageset-config-digest.yaml`.
 
-### How it works
-
-1. **Capture**: `download-catalog-index.sh` captures the manifest digest via
-   `podman image inspect` after pulling each catalog image. Stored in
-   `.index/.{catalog}-index-v{ver}.digest`.
-
-2. **Pin at runtime**: `_run_oc_mirror_with_retry()` calls
-   `_oc_mirror_pin_catalogs_by_digest()` before invoking oc-mirror (save/sync only;
-   skipped during load). This does a single-pass `sed` producing
-   `data/imageset-config-digest.yaml` with tags replaced by digests. The user's
-   `imageset-config.yaml` is never modified.
-
-3. **oc-mirror receives**: `--config imageset-config-digest.yaml` instead of the
-   original. The digest file is included in `aba-transfer.tar` for transfer to
-   disconnected hosts. During load, the transferred digest ISC is used directly.
-
-### Invariants
-
-- The user's `imageset-config.yaml` is NEVER modified by the pinning mechanism.
-- If no digest files exist (old install, capture failed), the original ISC is
-  used as-is -- graceful fallback.
-- Works for all three mirror workflows: save (mirror2disk), sync (mirror2mirror), load (disk2mirror).
-- User-edited ISCs also benefit (tag substitution is content-based, not
-  generation-based).
-
-### Disabling / reverting
-
-Set `OC_MIRROR_PIN_CATALOGS=0` in `~/.aba/config` or environment. Remove the
-workaround entirely once oc-mirror fixes upstream tag resolution in air-gap --
-track [OCPBUGS-81712](https://issues.redhat.com/browse/OCPBUGS-81712) and
-[openshift/oc-mirror#1390](https://github.com/openshift/oc-mirror/pull/1390)
-(grep for `OC_MIRROR_PIN_CATALOGS` and `_oc_mirror_pin_catalogs_by_digest`).
+oc-mirror v2.1.0 resolves the tag once at the start of a save, and the air-gap load uses that digest ([oc-mirror#1390](https://github.com/openshift/oc-mirror/pull/1390)). ABA's copy could be hours old. A reference that is already `@sha256:…` is not resolved again, so a deleted manifest failed the save. The tag is resolved to whatever the registry serves at the start of that save.
 
 ---
 

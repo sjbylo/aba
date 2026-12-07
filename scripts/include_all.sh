@@ -4160,6 +4160,50 @@ print("REACHABLE=0 HOPS=0 TARGETS=%s" % ",".join(reachable))
 	return 2
 }
 
+# Abort unless $1 can reach $2 on channel $3. The same version is not an
+# upgrade. verify_upgrade_path_exists returns 0 when the graph cannot be
+# read, and this does too, so a failed fetch still allows the write.
+# Usage: upgrade_path_or_abort <current> <target> <channel>
+upgrade_path_or_abort() {
+	local current_ver="${1:-}" target_ver="${2:-}" channel="${3:-}"
+	local _path_rc=0 _path_diag _tgt_ch _lowest _nearest _hint
+
+	[ -z "$channel" ] && channel="${ocp_channel:-stable}"
+	[ -z "$target_ver" ] && return 0
+	[ "$target_ver" = "$current_ver" ] && return 0
+	[ -z "$current_ver" ] && return 0
+
+	_path_diag=$(verify_upgrade_path_exists "$current_ver" "$target_ver" "$channel" 2>&1) || _path_rc=$?
+	if [[ $_path_rc -eq 0 ]]; then
+		return 0
+	elif [[ $_path_rc -eq 1 ]]; then
+		_tgt_ch="${_path_diag#*|}" && _tgt_ch="${_tgt_ch%%|*}"
+		_lowest="${_path_diag##*|}"
+		_hint="Your version may not be in this channel yet. Try a different channel or target."
+		if [[ -n "${_lowest:-}" ]] && is_version_greater "$_lowest" "$current_ver"; then
+			_hint="Upgrade to at least ${_lowest} first."
+		fi
+		aba_abort --tag upgrade-path \
+			"Cannot upgrade from $current_ver to $target_ver." \
+			"Version $current_ver is not in channel ${_tgt_ch} (lowest entry: ${_lowest:-unknown})." \
+			"$_hint" \
+			"" \
+			"To cancel upgrade mode: aba --upgrade-to ''" \
+			"Verify upgrade paths at: https://access.redhat.com/labs/ocpupgradegraph/update_path/"
+	elif [[ $_path_rc -eq 2 ]]; then
+		_tgt_ch="${_path_diag#*|}" && _tgt_ch="${_tgt_ch%%|*}"
+		_nearest="${_path_diag##*|}"
+		aba_abort --tag upgrade-path \
+			"No upgrade path from $current_ver to $target_ver in channel ${_tgt_ch}." \
+			"${_nearest:+Nearest reachable target from $current_ver: ${_nearest}}" \
+			"Update your upgrade target and try again." \
+			"" \
+			"To cancel upgrade mode: aba --upgrade-to ''" \
+			"Verify upgrade paths at: https://access.redhat.com/labs/ocpupgradegraph/update_path/"
+	fi
+	return 0
+}
+
 ############################################
 # Find valid upgrade targets reachable from a given version.
 # Queries the Cincinnati graph for the next minor (and optionally next-major.0)
@@ -6174,48 +6218,6 @@ aba_prefetch_catalogs() {
 
 # Probe HTTP/HTTPS endpoint with sensible timeouts
 
-# --- Catalog digest pinning (oc-mirror upstream-contact workaround) ----------
-#
-# oc-mirror v2 resolves catalog tags at runtime, contacting registry.redhat.io
-# even during disk2mirror (load) on disconnected hosts (OCPBUGS-81712).
-# Pinning catalogs by digest in the ISC prevents this. The user's ISC is never
-# modified -- we produce a separate imageset-config-digest.yaml for oc-mirror.
-#
-# Disable with: OC_MIRROR_PIN_CATALOGS=0 in ~/.aba/config (or env)
-# Remove once oc-mirror fixes upstream tag resolution in air-gap (OCPBUGS-81712).
-#
-# Usage: _oc_mirror_pin_catalogs_by_digest <isc_file> <ocp_ver_major> [<additional_ver_major>...]
-#   isc_file:       basename of ISC relative to data/ (e.g. "imageset-config.yaml")
-#   ocp_ver_major:  e.g. "4.20" (additional versions for upgrade catalogs)
-# Returns: filename to use (original or "imageset-config-digest.yaml") on stdout.
-
-_oc_mirror_pin_catalogs_by_digest() {
-	local isc_file="$1"; shift
-	local digest_isc="imageset-config-digest.yaml"
-	local sed_args=()
-
-	for ocp_ver_major in "$@"; do
-		[ -z "$ocp_ver_major" ] && continue
-		for catalog_name in $(dist_catalogs); do
-			local digest_file="$ABA_ROOT/.index/.${catalog_name}-index-v${ocp_ver_major}.digest"
-			[ -s "$digest_file" ] || continue
-			local digest
-			digest=$(cat "$digest_file")
-			sed_args+=(-e "s|${catalog_name}-index:v${ocp_ver_major}|${catalog_name}-index@${digest}  # was :v${ocp_ver_major}|g")
-			aba_debug "Will pin $catalog_name catalog: :v${ocp_ver_major} -> @${digest}"
-		done
-	done
-
-	if [ ${#sed_args[@]} -gt 0 ]; then
-		sed "${sed_args[@]}" "$isc_file" > "$digest_isc"
-		aba_debug "Catalog tags resolved to digests in $digest_isc (ensures air-gap compatibility)"
-		echo "$digest_isc"
-	else
-		aba_debug "No catalog digests found -- using original ISC"
-		echo "$isc_file"
-	fi
-}
-
 # --- ISC operator-parsing helpers (DRY -- shared by mirror-status.sh, etc.) ---
 #
 # Parse operator names from an ImageSet Configuration YAML using yaml2json + jq.
@@ -6299,44 +6301,6 @@ _run_oc_mirror_with_retry() {
 	local try_tot="$2"
 	local base_cmd="$3"
 
-	# Pin catalog tags to digests unless disabled (OC_MIRROR_PIN_CATALOGS=0)
-	# During load (disk2mirror), skip regeneration — use the digest ISC that was
-	# transferred from the connected host. Regenerating from local .index/ files
-	# would use stale digests that don't match the archive (Bug #953).
-	if [ "$action" != "load" ] && [ "${OC_MIRROR_PIN_CATALOGS:-1}" != "0" ]; then
-		local _ocp_ver_major
-		_ocp_ver_major=$(echo "$ocp_version" | cut -d. -f1-2)
-		# For upgrades, the ISC may reference the TARGET version's catalog (e.g. v4.21)
-		# not the base version's (v4.20), or both with catalog_versions=all. Pin both.
-		local _upgrade_ver_major=""
-		if [ "${ocp_upgrade_to:-}" ]; then
-			_upgrade_ver_major=$(echo "$ocp_upgrade_to" | cut -d. -f1-2)
-			[ "$_upgrade_ver_major" = "$_ocp_ver_major" ] && _upgrade_ver_major=""
-		fi
-		aba_debug "Catalog digest pinning: base=$_ocp_ver_major upgrade=${_upgrade_ver_major:-none}"
-		local _config_file
-		_config_file=$( cd data && _oc_mirror_pin_catalogs_by_digest "imageset-config.yaml" "$_ocp_ver_major" $_upgrade_ver_major )
-		if [ "$_config_file" != "imageset-config.yaml" ]; then
-			base_cmd="${base_cmd/--config imageset-config.yaml/--config $_config_file}"
-			aba_debug "Using digest-pinned ISC: $_config_file"
-		else
-			aba_debug "No catalog digests available, using original ISC"
-		fi
-	elif [ "$action" = "load" ]; then
-		# Use the pre-generated digest ISC if it exists (transferred from connected host
-		# via aba-transfer.tar).
-		if [ -f "data/imageset-config-digest.yaml" ]; then
-			base_cmd="${base_cmd/--config imageset-config.yaml/--config imageset-config-digest.yaml}"
-			aba_info "Using image configuration from transfer bundle"
-		else
-			aba_warn "imageset-config-digest.yaml not found in mirror/data/." \
-				"On disconnected hosts, this file is required for catalog pinning." \
-				"Copy it from the connected host or use 'aba save' which creates" \
-				"an upgrade bundle containing it automatically." \
-				"Without it, oc-mirror may try to reach registry.redhat.io and fail."
-		fi
-	fi
-
 	local parallel_images="${OC_MIRROR_PARALLEL_IMAGES:-8}"
 	local retry_delay=2
 	local retry_times=2
@@ -6378,7 +6342,7 @@ _run_oc_mirror_with_retry() {
 		if [ $try -gt 1 ]; then
 			aba_info "Attempt ($try/$try_tot). [timeout=${image_timeout}, parallel=${parallel_images}]"
 		else
-			aba_info -n "Attempt ($try/$try_tot) using oc-mirror v$(oc_mirror_version)."
+			aba_info -n "Attempt ($try/$try_tot) using oc-mirror $(oc_mirror_version)."
 			[ $try_tot -le 1 ] && echo_white " Set number of retries with 'aba -d mirror $action --retry <count>'" || echo
 		fi
 		aba_info "Running: $cmd"

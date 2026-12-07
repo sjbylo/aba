@@ -52,7 +52,7 @@ _usage() {
 	  run.sh run -p all -d                     Push local source to ~/aba, then run
 	  run.sh run -a -D -p all                  Include dummy framework test suites
 	  run.sh daemon [-a] [-p 1-4]              Auto-restarting dispatcher (crash-resilient)
-	  run.sh reschedule [-s X]                 Re-queue suites to running dispatcher
+	  run.sh reschedule [-s X] [-f]            Re-queue suites. -f also queues a suite that is running
 	  run.sh deploy [-p 2,3]                   Push source code + harness to conN
 	  run.sh restart [-p 2] [-r]               Stop + deploy + re-run last suite
 	  run.sh stop [-p 2,3] [--no-clean]       Stop those pools and shut down their VMs

@@ -3,9 +3,8 @@
 #
 # INTENT:    Pull an operator catalog image from registry.redhat.io, extract its
 #            File-Based Catalog (FBC) metadata, and produce a sorted index of all
-#            operators with their default channels. Also captures the catalog image
-#            digest for runtime catalog pinning (see devel/01-SPEC.md "Catalog Digest
-#            Pinning").
+#            operators with their default channels. The content-layer digest decides
+#            whether this download runs again. oc-mirror resolves the catalog tag.
 # CALLED BY: download-catalogs-start.sh via run_once (never directly by user)
 # CWD:       ABA repo root
 # REQUIRES:  podman, jq, curl, skopeo; container auth (via create-containers-auth.sh);
@@ -16,7 +15,6 @@
 # PRODUCES:
 #   .index/{catalog}-index-v{ver}                        Sorted operator index (3-column TSV)
 #   .index/.{catalog}-index-v{ver}.expected-count        Expected operator count
-#   .index/.{catalog}-index-v{ver}.digest                Manifest digest (sha256:...) for pinning
 #   .index/.{catalog}-index-v{ver}.content-layer-digest  Content layer digest for change detection
 #   mirror/imageset-config-{catalog}-catalog-v{ver}.yaml Helper YAML for reference
 # SIDE EFFECTS: Catalog image remains cached in podman storage (pull cache for future runs).
@@ -39,12 +37,11 @@
 # STEPS:
 #   1. Verify connectivity to registry.redhat.io
 #   2. Pull catalog image (permissive signature policy for unsigned catalogs)
-#   3. Capture manifest digest via podman image inspect (for catalog pinning)
-#   4. Run container, extract /configs directory
-#   5. Parse FBC data: JSON (package.json/catalog.json/index.json) or YAML
-#   6. Sort and write to temp file, validate, atomic rename to final location
-#   7. Record expected operator count
-#   8. Generate helper YAML for reference
+#   3. Run container, extract /configs directory
+#   4. Parse FBC data: JSON (package.json/catalog.json/index.json) or YAML
+#   5. Sort and write to temp file, validate, atomic rename to final location
+#   6. Record expected operator count
+#   7. Generate helper YAML for reference
 
 # Owner pid is the trailing number on aba-catalog-<catalog>-v<minor>-<pid>
 # and the same name with -retry. Every parallel download sweeps at startup.
@@ -244,18 +241,6 @@ echo '{"default":[{"type":"insecureAcceptAnything"}]}' > "$_sig_policy"
 if ! try_cmd -n 3 -d 10 -D 5 -m "Pull catalog image: $catalog_url" -- \
 	podman pull --signature-policy="$_sig_policy" -q "$catalog_url"; then
 	aba_abort "Failed to pull catalog image: $catalog_url"
-fi
-
-# Capture manifest digest for runtime catalog pinning.
-# When oc-mirror sees a digest ref it skips upstream tag resolution -- critical for air-gap.
-digest_file="$ABA_ROOT/.index/.${catalog_name}-index-v${ocp_ver_major}.digest"
-catalog_digest=$(podman image inspect --format '{{.Digest}}' "$catalog_url" 2>/dev/null) || catalog_digest=""
-if [ "$catalog_digest" ]; then
-	echo "$catalog_digest" > "$digest_file"
-	aba_debug "Captured catalog digest: $catalog_digest"
-else
-	rm -f "$digest_file"
-	aba_debug "Could not capture digest for $catalog_url -- tag will be used"
 fi
 
 # Run container and extract /configs (retry once on transient Podman errors)

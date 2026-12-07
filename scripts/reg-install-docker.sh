@@ -36,41 +36,9 @@ reg_mark_installing docker
 
 mkdir -p "$REGISTRY_DATA_DIR" "$REGISTRY_CERTS_DIR" "$REGISTRY_AUTH_DIR"
 
-# --- Generate CA certificate ---
-if [[ ! -f "$REGISTRY_CERTS_DIR/ca.crt" || ! -f "$REGISTRY_CERTS_DIR/ca.key" ]]; then
-	aba_info "Generating CA certificate ..."
-	openssl genrsa -out "$REGISTRY_CERTS_DIR/ca.key" 4096
-	openssl req -x509 -new -nodes -key "$REGISTRY_CERTS_DIR/ca.key" \
-		-sha256 -days 3650 -out "$REGISTRY_CERTS_DIR/ca.crt" \
-		-subj "/CN=ABA-RegistryCA"
-fi
-
-# --- Generate registry certificate signed by CA ---
-# Regenerate if missing or if existing cert SAN doesn't match $reg_host.
-# After ADR-007 Phase 3, $reg_host is already overridden from state.sh by
-# normalize-mirror-conf, so hostname drift is impossible at this point.
-_need_cert=false
-if [[ ! -f "$REGISTRY_CERTS_DIR/registry.crt" || ! -f "$REGISTRY_CERTS_DIR/registry.key" ]]; then
-	_need_cert=true
-elif ! openssl x509 -noout -ext subjectAltName -in "$REGISTRY_CERTS_DIR/registry.crt" 2>/dev/null | grep -q "DNS:${reg_host}$"; then
-	aba_info "Existing certificate does not match hostname '$reg_host' — regenerating ..."
-	_need_cert=true
-fi
-if [[ "$_need_cert" == "true" ]]; then
-	aba_info "Generating registry certificate ..."
-	openssl genrsa -out "$REGISTRY_CERTS_DIR/registry.key" 4096
-	openssl req -new -key "$REGISTRY_CERTS_DIR/registry.key" \
-		-out "$REGISTRY_CERTS_DIR/registry.csr" \
-		-subj "/CN=$reg_host"
-	cat > "$REGISTRY_CERTS_DIR/registry-ext.cnf" <<-EOF
-	subjectAltName = DNS:$reg_host
-	extendedKeyUsage = serverAuth
-	EOF
-	openssl x509 -req -in "$REGISTRY_CERTS_DIR/registry.csr" \
-		-CA "$REGISTRY_CERTS_DIR/ca.crt" -CAkey "$REGISTRY_CERTS_DIR/ca.key" -CAcreateserial \
-		-out "$REGISTRY_CERTS_DIR/registry.crt" -days 3650 -sha256 \
-		-extfile "$REGISTRY_CERTS_DIR/registry-ext.cnf"
-fi
+# CA and leaf live in the data directory. A copied tree keeps its CA and gets
+# a leaf for this host. A leaf that already names this host is left alone.
+reg_ensure_server_leaf docker
 
 # --- Create htpasswd authentication ---
 aba_info "Creating authentication file ..."

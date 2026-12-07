@@ -160,6 +160,7 @@ unit_tests=(
 	test/func/test-pick-install-iface.sh
 	test/func/test-input-validation-all.sh
 	test/func/test-distribution-helpers.sh
+	test/func/test-arch-lines.sh
 	test/func/test-ocp-major-render.sh
 	test/func/test-config-value-downstream.sh
 	test/func/test-cluster-flag-forwarding.sh
@@ -222,6 +223,7 @@ unit_tests=(
 	test/func/test-reg-check-v2-auth.sh
 	test/func/test-reg-idempotent-install.sh
 	test/func/test-reg-upgrade.sh
+	test/func/test-reg-leaf-reissue.sh
 	test/func/test-state-management.sh
 
 	# Bundle / backup
@@ -244,6 +246,7 @@ unit_tests=(
 	test/func/test-index-symlink.sh
 	test/func/test-estimate-isc-size.sh
 	test/func/test-mirror-eta.sh
+	test/func/test-catalog-pin-gone.sh
 	test/func/test-oc-mirror-incomplete-release.sh
 	test/func/test-mirror-disk-space.sh
 	test/func/test-additional-image-sizes.sh

@@ -1,4 +1,35 @@
-## [Unreleased](https://github.com/sjbylo/aba/compare/v1.4.11...HEAD)
+## [Unreleased](https://github.com/sjbylo/aba/compare/v1.4.12...HEAD)
+
+---
+
+## [1.4.12](https://github.com/sjbylo/aba/releases/tag/v1.4.12) - 2026-12-07
+
+You can now easily stop/start & re-install a mirror on top of existing data dir, and aba now uses oc-mirror v2.1.0.
+
+
+### Changed
+
+- **oc-mirror comes from the pub/cgw 2.0 release** — The download is `https://mirror.openshift.com/pub/cgw/oc-mirror/2.0/`. The files are `oc-mirror-rhel8-linux-<arch>.tar.gz` and `oc-mirror-rhel9-linux-<arch>.tar.gz`. That tarball is oc-mirror v2.1.0. An older `oc-mirror.tar.gz` from the stable-4.22 client is not reused.
+- **Operator catalogs stay as tags** — Save, sync, and load pass `imageset-config.yaml`. oc-mirror v2.1.0 resolves the catalog tag itself. ABA no longer writes `imageset-config-digest.yaml` or reads `OC_MIRROR_PIN_CATALOGS`.
+- **The README TUI section shows three short recordings** — Create bundle, disconnected load, and cluster install with Day-2.
+- **Data-directory transfer runs day2 on clusters that are already up** — The step says to run `aba day2` against existing clusters.
+- **The bare-metal MAC check uses color, and can open the two config files** — READY is green. A warning and PARTIAL are amber. ERROR, IMPORTANT, and NOT READY stay red. The dialog opens `agent-config.yaml` and `install-config.yaml`, then returns to Yes or No.
+
+### Fixed
+
+- **The oc-mirror attempt line shows one v** — The line prints `gitVersion` as oc-mirror reports it (`v2.1.0`).
+- **Release lookup uses the machine architecture** — The OpenShift mirror path is `uname -m` (`x86_64`, `s390x`, or `aarch64`). It does not use the Go architecture name stored in `ARCH`.
+- **An operator list stops where a removed flag was** — `-d`, `--debug`, `--distribution`, and `--imageset` leave a placeholder in the argument list. `aba --ops group-sync-operator -d mirror sync` stores `group-sync-operator` and runs `sync`.
+- **A rejected channel leaves `distribution=` unchanged** — `aba --distribution okd --channel fast` stops before the key is written. A channel word that is not a channel name stops the same way. A version lookup does not start.
+- **`--upgrade-to` checks the path before it writes** — A target with no path from the current release is rejected and `ocp_upgrade_to` is left unchanged. In a mirror directory with no `mirror.conf`, the flag creates that file and does not install a registry.
+- **Remote Quay uninstall uses a temp directory** — The installer tarball is extracted under `/tmp/.aba-<user>/reg-uninstall-<pid>` and removed when the command exits. It is not extracted into the home directory.
+- **A drive recording can start a shell** — `tools/tui-record.sh drive --cmd bash` starts in the home directory. The GIF uses the background color from the capture. A shell is black. A dialog that sets a background keeps that color.
+- **Install and start reissue the server certificate from the CA in the data directory** — Docker, Quay, and OMR sign a leaf for this host when the current leaf names another host. The CA file stays. A leaf that already names this host is left as it is. OMR install passes that leaf to `mirror-registry` with `-ssl-cert` and `-ssl-key`. Quay's `SERVER_HOSTNAME` is set to this host and port when it does not already match.
+- **An existing OpenShift mirror registry CA stays when the key was never stored** — `mirror-registry` writes `rootCA.pem` and does not write `rootCA.key`. Start and install leave that file in place. A leaf that already names this host stays. A leaf for another host stops, because there is no key to sign a replacement.
+- **Stop, start, and uninstall see a published registry port** — The check connects to `127.0.0.1`. A port published by netavark has no listen socket for `ss` to list. A connect that times out aborts the uninstall report.
+- **An OpenShift mirror registry reinstall waits until the port can be bound** — After the previous registry exits, the port can refuse connections and still be held. The one reinstall waits up to 60 seconds for the port to leave the TCP table.
+- **The catalog refresh job can start the download script** — The workflow sets `ABA_ROOT` to the checkout. The script refuses to start until that variable names the repo.
+- **A TUI recording keeps the dialog background and the button row** — Spaces that tmux drops keep the color that was in effect. A tab between buttons advances to the next stop. Bold red stays dark red.
 
 ---
 

@@ -48,7 +48,8 @@ else
 	REGISTRY_CERTS_DIR="$REGISTRY_DATA_DIR/.docker-certs"
 	REGISTRY_AUTH_DIR="$REGISTRY_DATA_DIR/.docker-auth"
 
-	_force_regen=""
+	# Certs are written on the remote host before the container starts.
+	reg_ensure_server_leaf docker "$_ssh"
 
 	aba_info "Running Docker registry install on remote host ..."
 	aba_info "  ssh $reg_ssh_user@$reg_host: podman run -d -p ${reg_port}:5000 --name registry-${reg_port} docker.io/library/registry:latest"
@@ -56,34 +57,6 @@ else
 		set -e
 		podman load -i $remote_dir/docker-reg-image.tgz
 		mkdir -p '$REGISTRY_DATA_DIR' '$REGISTRY_CERTS_DIR' '$REGISTRY_AUTH_DIR'
-
-		if [ ! -f '$REGISTRY_CERTS_DIR/ca.crt' ]; then
-			openssl genrsa -out '$REGISTRY_CERTS_DIR/ca.key' 4096
-			openssl req -x509 -new -nodes -key '$REGISTRY_CERTS_DIR/ca.key' \
-				-sha256 -days 3650 -out '$REGISTRY_CERTS_DIR/ca.crt' -subj '/CN=ABA-RegistryCA'
-		fi
-
-		_need_cert=false
-		if [ ! -f '$REGISTRY_CERTS_DIR/registry.crt' ] || [ ! -f '$REGISTRY_CERTS_DIR/registry.key' ]; then
-			_need_cert=true
-		elif [ '${_force_regen}' = true ]; then
-			echo '[ABA] Hostname changed — regenerating certificate ...'
-			_need_cert=true
-		elif ! openssl x509 -noout -ext subjectAltName -in '$REGISTRY_CERTS_DIR/registry.crt' 2>/dev/null | grep -q 'DNS:${reg_host}$'; then
-			echo '[ABA] Existing certificate does not match hostname ${reg_host} — regenerating ...'
-			_need_cert=true
-		fi
-		if [ \"\$_need_cert\" = true ]; then
-			openssl genrsa -out '$REGISTRY_CERTS_DIR/registry.key' 4096
-			openssl req -new -key '$REGISTRY_CERTS_DIR/registry.key' \
-				-out '$REGISTRY_CERTS_DIR/registry.csr' -subj '/CN=$reg_host'
-			printf 'subjectAltName = DNS:$reg_host\nextendedKeyUsage = serverAuth\n' \
-				> '$REGISTRY_CERTS_DIR/registry-ext.cnf'
-			openssl x509 -req -in '$REGISTRY_CERTS_DIR/registry.csr' \
-				-CA '$REGISTRY_CERTS_DIR/ca.crt' -CAkey '$REGISTRY_CERTS_DIR/ca.key' -CAcreateserial \
-				-out '$REGISTRY_CERTS_DIR/registry.crt' -days 3650 -sha256 \
-				-extfile '$REGISTRY_CERTS_DIR/registry-ext.cnf'
-		fi
 
 		htpasswd -Bbn '$reg_user' '$reg_pw' > '$REGISTRY_AUTH_DIR/htpasswd'
 

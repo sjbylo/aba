@@ -148,7 +148,7 @@ sleep 1
 # ============================================================================
 echo ""
 echo "--- 3. Cluster wizard page 3: Interfaces ---"
-tui_wait_for "Interface\|Ports\|Port\|VLAN\|Image source\|ens" 10
+tui_wait_for "Ports:\|VLAN:\|Image source" 10
 tui_assert_title "Interfaces" "Interfaces page title"
 tui_screenshot "cl-03-iface"
 

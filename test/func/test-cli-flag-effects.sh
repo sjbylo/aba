@@ -7,8 +7,9 @@
 # directory inside the throwaway repo.
 #
 # -v 1.1.1 does not write ocp_version: aba refuses a version the channel
-# graph does not list. --upgrade-to 1.1.1 does write mirror.conf, because
-# that flag only checks the version shape.
+# graph does not list. --upgrade-to 5.0.9 does not write mirror.conf when
+# the planted graph has no path from the configured version. A target that
+# was already stored stays.
 # -v with no value prints the aba version and does not touch aba.conf.
 # -v <configured version> writes that version. The graph is read from a
 # copy of the cache, so this does not download.
@@ -256,8 +257,9 @@ if [ -n "$VER" ]; then
 		_expect "$REPO/aba.conf" ocp_version "$VER"
 	fi
 	# l is a version word, not a channel. -v must not look that name up.
-	_ch_before=$(_val "$REPO/aba.conf" ocp_channel)
-	_ver_before=$(_val "$REPO/aba.conf" ocp_version)
+	# _invoke restores the snapshot first, so the baseline is the snapshot.
+	_ch_before=$(_val "$SNAP_ABA" ocp_channel)
+	_ver_before=$(_val "$SNAP_ABA" ocp_version)
 	_invoke -v l -c l --help
 	if [ "$(_rc)" -ne 0 ] \
 		&& grep -q 'wrong value \[l\] after option -c' "$WORK/err" \
@@ -306,6 +308,25 @@ then
 	_expect "$REPO/aba.conf" editor vi
 	_expect "$REPO/aba.conf" pull_secret_file "$SECRET"
 	_expect "$REPO/aba.conf" ask true
+fi
+
+# -d is removed before --ops reads its names. The placeholder keeps sync
+# as the command. --help exits before make runs the mirror.
+if _run "ops stops at -d and sync is the command" \
+	--ops group-sync-operator -d mirror --dummy-not-used-opt sync --help
+then
+	_expect "$REPO/aba.conf" ops group-sync-operator
+	if grep -q "Operator 'sync'" "$WORK/err"; then
+		_fail "sync was parsed as an operator name"
+	else
+		_pass "sync was not stored as an operator"
+	fi
+fi
+
+if _run "op-sets stops at -d and sync is the command" \
+	--op-sets virt -d mirror sync --help
+then
+	_expect "$REPO/aba.conf" op_sets virt
 fi
 
 if _run "aba.conf short flags" \
@@ -371,7 +392,6 @@ if _run "mirror.conf long flags" --dir mirror \
 	--reg-ssh-user flagssh \
 	--reg-path mirrorpath \
 	--reg-password 'FlagPass.1' \
-	--upgrade-to 1.1.1 \
 	--help
 then
 	_expect "$REPO/mirror/mirror.conf" reg_user flaguser
@@ -383,8 +403,70 @@ then
 	_expect "$REPO/mirror/mirror.conf" reg_ssh_user flagssh
 	_expect "$REPO/mirror/mirror.conf" reg_path /mirrorpath
 	_expect "$REPO/mirror/mirror.conf" reg_pw "'FlagPass.1'"
-	_expect "$REPO/mirror/mirror.conf" ocp_upgrade_to 1.1.1
 fi
+
+# A target with no path must not be stored. The graph is planted so this
+# does not depend on the live Cincinnati cache.
+_plant_nopath_graph() {
+	local ch ver
+	ch=$(_val "$REPO/aba.conf" ocp_channel)
+	ver=$(_val "$REPO/aba.conf" ocp_version)
+	[ -n "$ch" ] || ch=stable
+	[ -n "$ver" ] || ver=4.22.22
+	mkdir -p "$SANDBOX_HOME/.aba/cache"
+	# Both versions are nodes and there is no edge, so the refusal is
+	# "no path" rather than "source is not in the channel".
+	printf '%s\n' "{\"nodes\":[{\"version\":\"$ver\"},{\"version\":\"5.0.9\"}],\"edges\":[]}" \
+		>"$SANDBOX_HOME/.aba/cache/graph_ocp_${ch}-5.0_amd64.json"
+}
+_prep=_plant_nopath_graph
+_invoke -d mirror --upgrade-to 5.0.9
+if [ "$(_rc)" -eq 0 ]; then
+	_fail "--upgrade-to 5.0.9 should abort (no path)"
+	_show_err
+else
+	_pass "--upgrade-to 5.0.9 aborts when there is no path"
+fi
+_expect "$REPO/mirror/mirror.conf" ocp_upgrade_to ""
+
+# A mirror directory with no mirror.conf is created, then the bad target
+# is still refused. The created file must not record the target.
+_no_mirror_conf() {
+	_plant_nopath_graph
+	rm -f "$REPO/mirror/mirror.conf"
+}
+_prep=_no_mirror_conf
+_invoke -d mirror --upgrade-to 5.0.9
+if [ "$(_rc)" -eq 0 ]; then
+	_fail "--upgrade-to should abort when the target has no path"
+	_show_err
+else
+	_pass "--upgrade-to aborts after creating mirror.conf"
+fi
+if [ -s "$REPO/mirror/mirror.conf" ]; then
+	_pass "missing mirror.conf was created"
+else
+	_fail "mirror.conf was not created"
+fi
+_expect "$REPO/mirror/mirror.conf" ocp_upgrade_to ""
+
+# A stored target stays when the new one has no path.
+_keep_prior_target() {
+	_plant_nopath_graph
+	sed -i 's/^ocp_upgrade_to=.*/ocp_upgrade_to=4.22.21/' "$REPO/mirror/mirror.conf"
+}
+_prep=_keep_prior_target
+_invoke -d mirror --upgrade-to 5.0.9
+if [ "$(_rc)" -eq 0 ]; then
+	_fail "--upgrade-to 5.0.9 should keep the stored target"
+	_show_err
+elif grep -q 'No upgrade path' "$WORK/err"; then
+	_pass "--upgrade-to 5.0.9 aborts with no path"
+else
+	_fail "--upgrade-to 5.0.9 aborted without the no-path message"
+	_show_err
+fi
+_expect "$REPO/mirror/mirror.conf" ocp_upgrade_to 4.22.21
 
 if _run "mirror.conf short flags" -d mirror \
 	-u aliasuser \

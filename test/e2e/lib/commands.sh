@@ -753,19 +753,26 @@ cmd_reschedule() {
 
 	echo ""
 	echo "=== Reschedule: injecting into dispatcher queue ==="
-	local suite
+	local suite _line
 	for suite in "${suites_to_run[@]}"; do
 		# Clear from _results so the dispatcher won't skip it as "already passed"
 		echo "$suite" >> "$E2E_FORCE_RERUN"
+		# A leading + tells the dispatcher to queue the name even while a copy is running.
+		_line="$suite"
+		_where="front"
+		if [ -n "${CLI_FORCE:-}" ]; then
+			_line="+$suite"
+			_where="front, even if active"
+		fi
 		# Inject into the work queue (front of queue)
 		if [ -f "$E2E_INJECT_QUEUE" ] && [ -s "$E2E_INJECT_QUEUE" ]; then
 			local _existing
 			_existing=$(cat "$E2E_INJECT_QUEUE")
-			printf '%s\n%s\n' "$suite" "$_existing" > "$E2E_INJECT_QUEUE"
+			printf '%s\n%s\n' "$_line" "$_existing" > "$E2E_INJECT_QUEUE"
 		else
-			echo "$suite" > "$E2E_INJECT_QUEUE"
+			echo "$_line" > "$E2E_INJECT_QUEUE"
 		fi
-		printf "  Queued: \033[1;36m%s\033[0m (front)\n" "$suite"
+		printf "  Queued: \033[1;36m%s\033[0m (%s)\n" "$suite" "$_where"
 	done
 	echo ""
 	_e2e_print_queue_dispatch_hint "${#suites_to_run[@]}" "${run_dir}/logs/daemon.log"

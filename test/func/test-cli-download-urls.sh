@@ -39,7 +39,7 @@ test_fail() { echo -e "  ${RED}✗ FAIL${NC}: $1"; fail_count=$(( fail_count + 1
 extract_urls() {
 	local ver="$1"
 	make -C cli --no-print-directory \
-		--eval='probe-urls: ; @echo "$(rhel9_oc_url)"; echo "$(rhel8_oc_url)"; echo "$(openshift_install_url)/$(openshift_install_file)"; echo "$(oc_mirror_base_url)/oc-mirror.tar.gz"; echo "$(oc_mirror_base_url)/oc-mirror.rhel9.tar.gz"; echo "$(butane_binary_file_url)"; echo "$(govc_url)/$(govc_tar_file)"' \
+		--eval='probe-urls: ; @echo "$(rhel9_oc_url)"; echo "$(rhel8_oc_url)"; echo "$(openshift_install_url)/$(openshift_install_file)"; echo "$(oc_mirror_base_url)/$(oc_mirror_rhel8_file)"; echo "$(oc_mirror_base_url)/$(oc_mirror_rhel9_file)"; echo "$(butane_binary_file_url)"; echo "$(govc_url)/$(govc_tar_file)"' \
 		probe-urls ocp_version="$ver" platform=vmw 2>/dev/null | grep '^https://'
 }
 
@@ -72,8 +72,8 @@ else
 fi
 
 # --- Test 2: EC (engineering candidate) version URLs ---
-# EC versions use ocp-dev-preview/ for oc/openshift-install but should
-# still use the pinned stable channel for oc-mirror.
+# EC versions use ocp-dev-preview/ for oc/openshift-install.
+# oc-mirror stays on the pub/cgw pin for every version.
 
 echo ""
 echo "=== Test 2: EC version oc-mirror URL resolution ==="
@@ -82,10 +82,7 @@ echo ""
 # Construct a plausible EC version from the current major.minor
 EC_VER="${OCP_MAJOR_MINOR}.0-ec.1"
 
-# For EC versions, oc-mirror should either:
-#   a) Use the dev-preview path (if oc-mirror IS published there), or
-#   b) Fall back to the pinned stable channel (if NOT published there).
-# Either way, the resolved URL must be reachable.
+# oc-mirror for an EC version is the pub/cgw pin. That URL must be reachable.
 ec_urls=$(extract_urls "$EC_VER")
 if [ -z "$ec_urls" ]; then
 	test_fail "No URLs extracted for EC version $EC_VER"
@@ -102,7 +99,7 @@ else
 						test_fail "EC oc-mirror resolved to dev-preview but is NOT reachable: $url"
 					fi
 				elif probe_url "$url"; then
-					test_pass "EC oc-mirror: $label (fell back to pinned channel)"
+					test_pass "EC oc-mirror: $label (pub/cgw pin)"
 				else
 					test_fail "EC oc-mirror unreachable: $url"
 				fi
@@ -136,7 +133,9 @@ pin=$(make -C cli --no-print-directory \
 if [ -z "$pin" ]; then
 	test_fail "Could not read oc_mirror_pin from Makefile"
 else
-	pin_url="https://mirror.openshift.com/pub/openshift-v4/x86_64/clients/ocp/${pin}/oc-mirror.rhel9.tar.gz"
+	pin_url=$(make -C cli --no-print-directory \
+		--eval='show-oc-mirror: ; @echo $(oc_mirror_base_url)/$(oc_mirror_rhel9_file)' \
+		show-oc-mirror 2>/dev/null)
 	if probe_url "$pin_url"; then
 		test_pass "Pinned channel $pin is reachable"
 	else

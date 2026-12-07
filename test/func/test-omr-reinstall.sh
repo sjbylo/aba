@@ -83,7 +83,8 @@ if [ ! -f "$IMAGE" ]; then
 	exit 2
 fi
 
-if ss -tlnp 2>/dev/null | grep -q ":${PORT} "; then
+# A published port accepts a connection without a listen socket in ss.
+if timeout 3 bash -c "echo >/dev/tcp/127.0.0.1/${PORT}" >/dev/null 2>&1; then
 	echo "ERROR: port $PORT already in use"
 	exit 2
 fi

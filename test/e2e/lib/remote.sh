@@ -86,3 +86,17 @@ _wait_for_ssh() {
 	echo "ERROR: SSH to $target not available after ${timeout}s" >&2
 	return 1
 }
+
+# A published container port is a netavark DNAT rule, not a host listen
+# socket. ss does not show it. Connecting is the check that the port is up.
+# Lives here so setup-infra can build the same command. framework.sh installs
+# an INT trap, and setup-infra does not source it.
+# Usage: e2e_cmd_port_open <port>
+e2e_cmd_port_open() {
+	printf 'timeout 3 bash -c '\''echo >/dev/tcp/127.0.0.1/%s'\''' "$1"
+}
+
+# Usage: e2e_cmd_port_closed <port>
+e2e_cmd_port_closed() {
+	printf '! %s' "$(e2e_cmd_port_open "$1")"
+}

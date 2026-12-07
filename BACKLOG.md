@@ -4005,9 +4005,9 @@ A short script walks `bmc_host_list`, logs in, reads the first System id, calls 
 ## #B113: Pin oc-mirror to the pub/cgw 2.0 release
 
 **Severity:** MEDIUM
-**Status:** Blocked
+**Status:** Done
 **Added:** 2026-11-12
-**Updated:** 2026-11-24
+**Updated:** 2026-12-04
 **Findings:** `ai/oc-mirror-2.0-findings.md`
 
 **Problem:** `oc-mirror` is still taken from the OpenShift client channel pin `stable-4.22` (`oc-mirror.tar.gz` and `oc-mirror.rhel9.tar.gz`). The binary ABA should ship is the oc-mirror 2.0 release at `https://mirror.openshift.com/pub/cgw/oc-mirror/2.0/`. A move to that URL was implemented and then taken back out. The 21 Oct 2026 tarball (`2.0.0-202610201601`) cannot archive a multi-arch index that contains BuildKit attestation manifests, and filtering those images to one architecture rewrites the index so the load fails. The fix is [oc-mirror pull request 1657](https://github.com/openshift/oc-mirror/pull/1657) (OCPBUGS-136456). It is not in the published tarball.
@@ -4015,6 +4015,8 @@ A short script walks `bmc_host_list`, logs in, reads the first System id, calls 
 **Root cause:** `cli/Makefile` sets `oc_mirror_pin = stable-4.22`. The pub/cgw directory uses different filenames (`oc-mirror-rhel8-linux-$(ARCH).tar.gz` and `oc-mirror-rhel9-linux-$(ARCH).tar.gz`), and oc-mirror 2.0 rejects a user `registries.d` file that repeats a registry the packaged files already define under another name. Those two are solvable. The blocker is the published binary: it drops attestation manifests out of the cache and then fails packing the tar, and the only shape that makes the tar succeed on that binary rewrites the manifest list. Details, the build of pull request 1657, and the bastion test are in the findings note.
 
 **Proposed fix:** Wait for a published 2.0 tarball that contains the attestation-archive fix. Then set `oc_mirror_pin = 2.0` and `oc_mirror_base_url = https://mirror.openshift.com/pub/cgw/oc-mirror/$(oc_mirror_pin)`. Do not use floating `latest`. Download both RHEL flavors for this CPU arch and install the one that matches the host. Replace an already-installed oc-mirror that is not that build, and reset the download and install records so a finished 4.22 install does not count. `registries.d` is already split: the Red Hat namespaces are files of the same names oc-mirror 2.0 ships, not keys inside `aba-sigstore.yaml`. Do not add per-image `platforms` to hide attestations. Sparse-manifest architecture pinning is #B122 and waits for oc-mirror 2.0.1.
+
+**Resolution (2026-12-04):** The published `2.0/` tarball is oc-mirror v2.1.0 (commit `9937c916`). It archives and loads the multus attestation index. `cli/Makefile` sets `oc_mirror_pin = 2.0`.
 
 **Workaround:** Stay on the `stable-4.22` client tarballs.
 
@@ -4208,7 +4210,7 @@ Two smaller faults in the same change, same script and `bmc_power_off`:
 
 **Problem:** oc-mirror 2.0.1 can mirror only the CPU architectures named in the ImageSetConfiguration (sparse manifests). A mirror then stores one architecture for the release, operators, additional images, and Helm charts, instead of every member of a multi-arch index. That cuts disk use and copy time. ABA does not ask for that yet. `templates/imageset-config.yaml.j2` sets `platform.architectures` only for a release digest, and for a channel only when the host is not amd64. Operators and additional images are not pinned. Disk estimates in `catalogs/sizes/` were measured while oc-mirror stored every Linux architecture (`scripts/estimate-isc-size.sh`), so they will be too high once the mirror is pinned.
 
-**Root cause:** The oc-mirror ABA ships is still the `stable-4.22` client (#B113). The 2.0.0 tarball must not be given per-image `platforms` to dodge attestation failures. 2.0.1 is the release that supports this as a real filter. The size files (`catalogs/sizes/*-v4.22-amd64.blobs` and `catalogs/sizes/additional-images`) count blobs from that unfiltered mirror.
+**Root cause:** The oc-mirror ABA ships is the pub/cgw 2.0 tarball, which is v2.1.0 (#B113). Do not add per-image `platforms` to hide attestations. Sparse filtering is this item, and it is not implemented. The size files (`catalogs/sizes/*-v4.22-amd64.blobs` and `catalogs/sizes/additional-images`) count blobs from that unfiltered mirror.
 
 **Proposed fix:** After ABA runs oc-mirror 2.0.1 (#B113), write the target architecture into the ImageSetConfiguration so the mirror keeps only that architecture for the release, operators, additional images, and Helm charts. Do not reuse the 2.0.0 per-image `platforms` workaround.
 
@@ -4319,4 +4321,42 @@ Then re-download the main operators with that pin and replace the size data `est
 Scope is this checkout. Do not search the hypervisor for VMs that have no directory here, and do not remove `~/.aba`. If `agent-config.yaml` is missing, `aba delete` reports nothing to delete and `--force` still removes the directory (#B85, #B114). Treat that as a failure and stop, so the VM is not orphaned and the config needed to retry is still there. Test suites keep deleting the names they own. This flag is for a person standing on a host who wants that checkout empty, including any long-lived cluster directory in the same tree.
 
 **Workaround:** Uninstall each mirror with `--delete-data`, delete each cluster with `--force`, and only then run `aba reset --force`.
+
+---
+
+## #B129: Check the upgrade path before writing `ocp_upgrade_to`
+
+**Severity:** MEDIUM
+**Status:** Done
+**Added:** 2026-12-04
+**Done:** 2026-12-04
+
+**Problem:** `aba -d mirror --upgrade-to <version> save` writes `ocp_upgrade_to` into `mirror/mirror.conf` and then rejects the version. A target that exists but has no path from the current release (for example 4.22.22 to 5.0.9 on fast) still leaves the mirror in upgrade mode. The failed run also waits on operator catalogs for that target minor (`All operator catalogs ready for … 4.22 5.0`) before `save` aborts with `No upgrade path`. The next `save` or `sync` fails the same way until the value is cleared. The value is in `mirror.conf`. `aba.conf` is not the file that changed.
+
+**Root cause:** The `--upgrade-to` handler in `scripts/aba.sh` resolves the version and calls `replace-value-conf` as soon as the version string is valid. `verify_upgrade_path_exists` runs later, from `scripts/reg-save.sh` and `scripts/reg-sync.sh`, after Make has already started. `_catalog_versions_to_mirror` includes the upgrade minor once `mirror.conf` contains it, so `scripts/download-catalogs-wait.sh` fetches that minor before the path check.
+
+**Proposed fix:** In the `--upgrade-to` handler, after the target version is resolved, call `verify_upgrade_path_exists` with the mirror's current `ocp_version` and channel. Write `ocp_upgrade_to` only when that returns 0. On return 1 or 2, abort with the messages `reg-save.sh` already prints and do not call `replace-value-conf`. Clearing with an empty value or `none` stays as it is. Leave the check in `reg-save.sh` and `reg-sync.sh` so a value that is already in the file still fails the command.
+
+**Workaround:** `aba -d mirror --upgrade-to ''`
+
+**Reproducer:** From a mirror whose `ocp_version` is 4.22.22 and whose channel is fast: `aba -d mirror --upgrade-to 5.0.9 save`. The command prints `Added value ocp_upgrade_to=5.0.9` and then `No upgrade path from 4.22.22 to 5.0.9 in channel fast-5.0`. `mirror/mirror.conf` still contains `ocp_upgrade_to=5.0.9`.
+
+---
+
+## #B130: `--upgrade-to` should create `mirror.conf` instead of aborting
+
+**Severity:** MEDIUM
+**Status:** Done
+**Added:** 2026-12-04
+**Done:** 2026-12-04
+
+**Problem:** `aba -d mirror --upgrade-to <version> save` aborts with `No mirror.conf found` when `mirror/mirror.conf` has not been created yet. The user has to produce that file before a save that only pulls images to disk. `save` does not install a registry. `sync` and `load` do, because their Make targets depend on `install`.
+
+**Root cause:** The `--upgrade-to` handler in `scripts/aba.sh` exits when `$WORK_DIR/mirror.conf` is missing, then writes `ocp_upgrade_to` with `replace-value-conf`. The other mirror flags (`--reg-host`, `--reg-path`, `--reg-vendor`, and the rest) run `make -sC $WORK_DIR mirror.conf force=yes` first, which renders the file from `aba.conf` and skips the editor. A checkout ships `mirror/Makefile` and does not ship `mirror.conf`. `verify-mirror-conf` already returns success when the file is absent, and the `save` target does not depend on `install` or on `mirror.conf`. The ImageSet is built from `aba.conf`, with `mirror.conf` optional (`$(wildcard mirror.conf)`). The upgrade target has to live in `mirror.conf`, so this one flag demands the file and refuses to create it.
+
+**Proposed fix:** When `WORK_DIR` is a mirror directory and `mirror.conf` is missing, create it with `make -sC "$WORK_DIR" mirror.conf force=yes`, then write `ocp_upgrade_to`. Do not require `.available` or `aba -d mirror install`. Apply #B129 in the same handler: check the upgrade path after the file exists and before the write. Leave `sync` and `load` depending on `install`.
+
+**Workaround:** `make -sC mirror mirror.conf force=yes`, then run the `--upgrade-to` command again. That writes the config file only. It does not install a registry.
+
+**Reproducer:** In a checkout whose `mirror/` directory has no `mirror.conf`: `aba -d mirror --upgrade-to 5.0.1 save`. The command aborts with `No mirror.conf found` before `save` starts.
 

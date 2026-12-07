@@ -20,10 +20,10 @@
 # =============================================================================
 
 # Semantic version (updated by build/release.sh at release time)
-ABA_VERSION=1.4.11
+ABA_VERSION=1.4.12
 
 # Build timestamp (updated by build/pre-commit-checks.sh)
-ABA_BUILD=20261203201834
+ABA_BUILD=20261207085030
 
 # Sanity check version and build timestamp at startup
 # FIXME: Can only use 'echo' here since can't locate the include_all.sh file yet
@@ -140,10 +140,14 @@ while [ $i -le $# ]; do
 				echo "[ABA] Warning: ignoring duplicate $arg (only the first --dir/-d is used)" >&2
 				i=$((i + 1))
 			fi
+			# --ops and --op-sets read until the next dash. This flag is
+			# already applied, so a dash word stays here to keep that stop.
+			new_args+=("--dummy-not-used-opt")
 			;;
 
 		--debug|-D)
 			export DEBUG_ABA=1
+			new_args+=("--dummy-not-used-opt")
 			;;
 
 		--name|-n)
@@ -161,9 +165,9 @@ while [ $i -le $# ]; do
 			# Extract channel early so --version latest/previous resolves against
 			# the correct channel regardless of flag order (#1225).
 			# -v is parsed before -c, so this value must already be fast/stable/
-			# candidate. A letter that is not one of those is rejected here.
-			# The later -c handler would say the same thing, but only after
-			# -v had already looked up a version on the bad name.
+			# candidate. A letter that is not one of those is remembered.
+			# The scan continues so a later flag is still seen. aba then stops
+			# without writing aba.conf, before a version lookup.
 			# aba_abort is not loaded yet.
 			i=$((i + 1))
 			chan="${!i}"
@@ -172,18 +176,26 @@ while [ $i -le $# ]; do
 				echo "[ABA] Error: missing argument after option $arg" >&2
 				exit 1
 			fi
+			_chan_bad=
 			case "$chan" in
 				stable|s) chan=stable ;;
 				fast|f) chan=fast ;;
 				eus|e) chan=eus ;;
 				candidate|c) chan=candidate ;;
 				*)
-					echo >&2
-					echo "[ABA] Error: wrong value [$chan] after option $arg" >&2
-					exit 1
+					# Keep scanning so a later flag is still seen, then stop
+					# without writing aba.conf. A version lookup has not
+					# started. install -q is skipped so a re-exec cannot drop
+					# the flag. The bad word stays out of the argument list
+					# so the later handler cannot look it up.
+					_CLI_BAD_CHANNEL=$chan
+					_CLI_BAD_CHANNEL_OPT=$arg
+					_chan_bad=1
 					;;
 			esac
-			new_args+=("$arg" "$chan")
+			if [ -z "$_chan_bad" ]; then
+				new_args+=("$arg" "$chan")
+			fi
 			;;
 
 		--imageset)
@@ -201,6 +213,7 @@ while [ $i -le $# ]; do
 				/*) ;;
 				*) _CLI_IMAGESET="$_CLI_ORIG_PWD/$_CLI_IMAGESET" ;;
 			esac
+			new_args+=("--dummy-not-used-opt")
 			;;
 
 		--distribution)
@@ -220,6 +233,7 @@ while [ $i -le $# ]; do
 					exit 1
 					;;
 			esac
+			new_args+=("--dummy-not-used-opt")
 			;;
 
 		*)
@@ -233,6 +247,46 @@ done
 
 # Replace $1, $2, etc. with filtered arguments
 set -- "${new_args[@]}"
+
+# Stop before distribution= is written. A failed command leaves aba.conf as it was.
+_aba_bad_channel_exit() {
+	[ -n "${_CLI_BAD_CHANNEL:-}" ] || return 0
+	echo >&2
+	echo "[ABA] Error: wrong value [${_CLI_BAD_CHANNEL}] after option ${_CLI_BAD_CHANNEL_OPT}" >&2
+	exit 1
+}
+
+# A channel this distribution does not publish. Same rule: do not write the key.
+# Uses the distribution named on the command line, not the one already in the file.
+# include_all.sh is not loaded yet, so this sources that one dist file for the check.
+_aba_reject_dist_channel() {
+	local ch="" line
+	[ -n "${_CLI_DISTRIBUTION_SET:-}" ] || return 0
+	if [ -n "${chan:-}" ]; then
+		ch=$chan
+	elif [ -s "$ABA_ROOT/aba.conf" ]; then
+		line=$(grep -E '^[[:space:]]*ocp_channel=' "$ABA_ROOT/aba.conf" | tail -1 || true)
+		ch=${line#*=}
+		ch=${ch%%#*}
+		ch=${ch#"${ch%%[![:space:]]*}"}
+		ch=${ch%"${ch##*[![:space:]]}"}
+		case "$ch" in
+			stable|s) ch=stable ;;
+			fast|f) ch=fast ;;
+			eus|e) ch=eus ;;
+			candidate|c) ch=candidate ;;
+		esac
+	fi
+	[ -n "$ch" ] || return 0
+	case "${_CLI_DISTRIBUTION}" in
+		okd) source "$ABA_ROOT/scripts/dist-okd.sh" ;;
+		*) source "$ABA_ROOT/scripts/dist-ocp.sh" ;;
+	esac
+	dist_channel_is_valid "$ch" && return 0
+	echo >&2
+	echo "[ABA] Error: ocp_channel [$ch] is not a channel for distribution $(dist_display)" >&2
+	exit 1
+}
 
 export INFO_ABA=1
 export ABA_ROOT
@@ -265,6 +319,7 @@ if [ -n "$ABA_ROOT" ]; then
 	unset _aba_dir
 else
 	unset _aba_dir
+	_aba_bad_channel_exit
 	# Give an error to change to the top level dir. Text must be coded here.
 	_cmd=$(basename "$0")
 	(
@@ -289,6 +344,11 @@ else
 	exit 1
 fi
 
+# A rejected channel leaves aba.conf unchanged. Checked before install -q so a
+# re-exec cannot drop --distribution and then write the key.
+_aba_bad_channel_exit
+_aba_reject_dist_channel
+
 # Do not do this.  CWD must be the user proivided dir
 ##cd $ABA_ROOT
 
@@ -296,7 +356,7 @@ fi
 # Returns 2 when it copied a new version → re-exec so the updated script runs.
 # Use 'exec' (not fork+exit) so the process replaces in-place: same PID,
 # same stdout, no orphaned tee/stdbuf children, no invisible nested output.
-if [ ! "$ABA_DO_NOT_UPDATE" ]; then
+if [ -z "${_CLI_BAD_CHANNEL:-}" ] && [ ! "$ABA_DO_NOT_UPDATE" ]; then
 	$ABA_ROOT/install -q   # Only aba itself should use the flag -q
 	if [ $? -eq 2 ]; then
 		export ABA_DO_NOT_UPDATE=1
@@ -440,23 +500,8 @@ fi
 
 # Fetch any existing values (e.e. ocp_channel is used later for '-v')
 source <(cd "$ABA_ROOT" && normalize-aba-conf)
-# The key was written before the load. Reject a channel this distribution
-# does not publish. The key stays.
-if [ -n "${_CLI_DISTRIBUTION_SET:-}" ]; then
-	_dist_chan="${ocp_channel:-}"
-	if [ -n "${chan:-}" ]; then
-		_dist_chan="$chan"
-		case "$_dist_chan" in
-			stable|s) _dist_chan=stable ;;
-			fast|f) _dist_chan=fast ;;
-			eus|e) _dist_chan=eus ;;
-			candidate|c) _dist_chan=candidate ;;
-		esac
-	fi
-	if [ -n "$_dist_chan" ] && ! dist_channel_is_valid "$_dist_chan"; then
-		aba_abort "ocp_channel [$_dist_chan] is not a channel for distribution $(dist_display)"
-	fi
-fi
+# A channel this distribution does not publish already stopped, before the key
+# was written. Nothing here changes distribution=.
 
 # Interactive mode is used when no args are suplied
 [ "$*" ] && interactive_mode= && have_args=1
@@ -590,6 +635,12 @@ do
 	# Switches that only record a choice and consume themselves.
 	# The words that take a value, or that choose the verb, stay below.
 	case "$1" in
+		--dummy-not-used-opt)
+			# Left by the first pass where -d, --debug, --distribution, or
+			# --imageset was removed. It is only a stop for list options.
+			shift
+			continue
+			;;
 		--interactive)
 			interactive_mode=1
 			replace-value-conf -n ask -v true -f $ABA_ROOT/aba.conf
@@ -1078,6 +1129,11 @@ for i in imgs:
 	elif [ "$1" = "--upgrade-to" ]; then
 		dist_stop_unsupported "--upgrade-to"
 		opt=$1
+		# save does not install a registry. Create the config file in a mirror
+		# directory. A cluster directory uses the symlink, or still needs one.
+		if [ ! -f "$WORK_DIR/mirror.conf" ] && grep -q "Mirror Makefile" "$WORK_DIR/Makefile" 2>/dev/null; then
+			make -sC "$WORK_DIR" mirror.conf force=yes
+		fi
 		[ ! -f "$WORK_DIR/mirror.conf" ] && \
 			aba_abort "No mirror.conf found. Run from a mirror or cluster directory: aba -d <mirror|cluster> $opt ..."
 		# If no value (or "none"), clear the target version in mirror.conf
@@ -1111,6 +1167,9 @@ for i in imgs:
 		[ ! "$tgt_ver" ] && aba_abort "failed to look up the${tgt_tmp_out}version for channel [$chan] after option [$opt $arg]"
 		dist_version_is_valid "$tgt_ver" "$chan" || aba_abort "incorrect version format: [$tgt_ver] for channel [$chan] after option [$opt $arg]"
 		dist_is_prerelease "$tgt_ver" && aba_warn "Pre-release target version '$tgt_ver' — not for production use."
+		# Reject a target with no path before it is stored. save and sync
+		# still check a value that is already in the file.
+		upgrade_path_or_abort "$ocp_version" "$tgt_ver" "$chan"
 		replace-value-conf -n ocp_upgrade_to -v $tgt_ver -f $WORK_DIR/mirror.conf
 		shift 2
 	elif [ "$1" = "--reg-host" -o "$1" = "--mirror-hostname" -o "$1" = "-H" ]; then

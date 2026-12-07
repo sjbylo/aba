@@ -159,6 +159,7 @@ phase_reset() {
 	r "cd ~/aba 2>/dev/null && aba -d mirror uninstall --yes --delete-data; true"
 
 	r "rm -rf ~/aba ~/.aba"
+	r "rm -f ~/.kvm.conf"
 	r "sudo sed -i '/${REG_FQDN}/d' /etc/hosts; true"
 	# Wipe ALL dnsmasq confs (not just aba-*) to clear stale listen-address
 	# directives and other leftovers from prior manual setups.
@@ -214,6 +215,20 @@ phase_setup() {
 	fi
 	[ "$ABORT" -eq 1 ] && return
 
+	# origin/$BRANCH is behind the checkout that launched this script.
+	# Overlay that checkout so the run tests the release candidate.
+	log "  Overlaying bastion checkout onto ~/aba ..."
+	_src=$(cd "$(dirname "$0")/../.." && pwd)
+	# No ssh -n: the archive is the remote tar's stdin.
+	if tar -C "$_src" -czf - scripts tui templates Makefile VERSION cli/Makefile catalogs CHANGELOG.md \
+		| ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ConnectTimeout=30 \
+			-o StrictHostKeyChecking=no -o LogLevel=ERROR "$HOST" 'cd ~/aba && tar xzf -'; then
+		_pass "Overlay bastion tree"
+	else
+		_abort "Overlay bastion tree" "copy to $HOST failed"
+		return
+	fi
+
 	log "  Running ./install ..."
 	run_critical "ABA install" \
 		"cd ~/aba && ./install"
@@ -250,6 +265,27 @@ phase_setup() {
 	log "  Setting up NTP (chrony) via ABA ..."
 	run_critical "Setup NTP" \
 		"cd ~/aba && aba setup ntp -y --bastion-ip $HOST_IP"
+
+	run_test "ABA architecture is s390x" \
+		"cd ~/aba && ABA_ROOT=\$PWD bash -c 'source scripts/include_all.sh; test \"\$ARCH\" = s390x'"
+
+	run_test "auto registry vendor is Quay" \
+		"cd ~/aba && ABA_ROOT=\$PWD bash -c 'source scripts/include_all.sh; reg_vendor=auto; test \"\$(resolved_reg_vendor)\" = quay'"
+
+	run_test "OKD refuses s390x" \
+		"cd ~/aba && ABA_ROOT=\$PWD bash -c 'source scripts/include_all.sh; source scripts/dist-okd.sh; dist_target_problem kvm | grep -q \"not supported for OKD\"'"
+
+	run_test "cli Makefile keeps s390x" \
+		"make -C ~/aba/cli --no-print-directory --eval='show: ; @echo ARCH=\$(ARCH)' show | grep -qx ARCH=s390x"
+
+	run_test "Quay tarball name is s390x" \
+		"make -C ~/aba/mirror --no-print-directory --eval='show: ; @echo MR=\$(MR_ARCH)' show | grep -qx MR=s390x"
+
+	r "rm -f ~/.kvm.conf ~/aba/kvm.conf; cd ~/aba && timeout 25 aba kvm" || true
+	run_test "s390x KVM boots disk then cdrom" \
+		"grep -q '^KVM_BOOT_ARGS=hd,cdrom' ~/aba/kvm.conf"
+	run_test "s390x KVM graphics are off" \
+		"grep -q '^KVM_GRAPHICS_ARGS=none' ~/aba/kvm.conf"
 }
 
 # ── Phase 3: CLI tools ──────────────────────────────────────────
@@ -323,8 +359,8 @@ phase_isc() {
 	run_test "ISC generated" \
 		"cd ~/aba && aba -d mirror imagesetconf"
 
-	run_test "ISC contains s390x" \
-		"grep -q 's390x' ~/aba/mirror/data/imageset-config.yaml"
+	run_test "Image set architecture is only s390x" \
+		"awk '/^    architectures:/{p=1; next} p && /^    - /{print; next} p {exit}' ~/aba/mirror/data/imageset-config.yaml | grep -qx '    - s390x'"
 }
 
 # ── Phase 7: Additional images ──────────────────────────────────
@@ -335,6 +371,10 @@ phase_images() {
 	run_test "aba image add" \
 		"cd ~/aba && aba image add registry.redhat.io/ubi9/ubi:latest"
 
+	# image add writes images.conf. The image set file is rewritten by imagesetconf.
+	run_test "Image set contains the added image" \
+		"cd ~/aba && aba -d mirror imagesetconf && grep -q 'registry.redhat.io/ubi9/ubi:latest' mirror/data/imageset-config.yaml"
+
 	run_test "aba image list shows image" \
 		"cd ~/aba && aba image list | grep '/'"
 
@@ -343,6 +383,9 @@ phase_images() {
 
 	run_test "aba image list empty" \
 		"cd ~/aba && aba image list 2>&1 | grep -q 'No additional images'"
+
+	run_test "Image set drops the added image" \
+		"cd ~/aba && aba -d mirror imagesetconf && ! grep -q 'registry.redhat.io/ubi9/ubi:latest' mirror/data/imageset-config.yaml"
 }
 
 # ── Phase 8: ISO generation ─────────────────────────────────────
@@ -360,6 +403,8 @@ phase_iso() {
 
 	r "cd ~/aba && aba cluster --name $SNO_NAME --type sno >/dev/null 2>&1 || true"
 	r "cd ~/aba && aba cluster --name $SNO_NAME --type sno"
+	run_test "s390x master_mem is 24" \
+		"grep -E '^master_mem=24' ~/aba/$SNO_NAME/cluster.conf"
 	r "cd ~/aba && aba -d $SNO_NAME --starting-ip 10.0.0.100 --master-cpu 8 --master-memory 16 --ports enc0"
 	r "sed -i 's/^#*data_disk=.*/data_disk=/' ~/aba/$SNO_NAME/cluster.conf"
 	# Skip network checks (arping, NTP reachability) — we use dummy IPs for ISO-only.
@@ -377,6 +422,12 @@ phase_iso() {
 
 	run_test "ISO file is s390x" \
 		"ls ~/aba/$SNO_NAME/iso-agent-based/agent.s390x.iso"
+
+	run_test "ISO kernel is s390x" \
+		"iso=\$HOME/aba/$SNO_NAME/iso-agent-based/agent.s390x.iso; tmp=\$(mktemp -d); if command -v bsdtar >/dev/null; then bsdtar -xf \"\$iso\" -C \"\$tmp\"; elif command -v xorriso >/dev/null; then xorriso -osirrox on -indev \"\$iso\" -extract / \"\$tmp\" >/dev/null; else echo no-iso-tool >&2; exit 1; fi; k=\$(find \"\$tmp\" -type f \\( -name vmlinuz -o -name kernel.img \\) | head -1); test -n \"\$k\"; file \"\$k\" | grep -Eqi 'S/390|s390'; rm -rf \"\$tmp\""
+
+	run_test "butane is s390x" \
+		"file \$(which butane) | grep -qi 'S/390'"
 }
 
 # ── Teardown: --clean after PASS only ────────────────────────────
@@ -395,6 +446,7 @@ phase_final_cleanup() {
 
 	r "cd ~/aba 2>/dev/null && aba -d mirror uninstall --yes --delete-data; true"
 	r "rm -rf ~/aba ~/.aba"
+	r "rm -f ~/.kvm.conf"
 	r "sudo sed -i '/${REG_FQDN}/d' /etc/hosts; true"
 	r "sudo rm -f /etc/dnsmasq.d/*.conf; sudo systemctl restart dnsmasq 2>/dev/null; true"
 

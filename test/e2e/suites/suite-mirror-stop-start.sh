@@ -91,14 +91,14 @@ e2e_run "Verify registry running" \
 	"aba -d $_MIRROR_NAME verify"
 
 e2e_run "Port $_PORT is listening" \
-	"ss -tlnp 2>/dev/null | grep -q ':${_PORT} '"
+	"$(e2e_cmd_port_open "$_PORT")"
 
 # --- Stop ---
 e2e_run "Stop $_v registry" \
 	"aba -d $_MIRROR_NAME stop"
 
 e2e_run "Port $_PORT not listening after stop" \
-	"! ss -tlnp 2>/dev/null | grep -q ':${_PORT} '"
+	"$(e2e_cmd_port_closed "$_PORT")"
 
 e2e_run "Data dir still exists after stop" \
 	"source \$HOME/.aba/mirror/$_MIRROR_NAME/state.sh && test -d \$reg_root"
@@ -112,7 +112,7 @@ e2e_run "Start $_v registry" \
 	"aba -d $_MIRROR_NAME start"
 
 e2e_run "Port $_PORT listening after start" \
-	"ss -tlnp 2>/dev/null | grep -q ':${_PORT} '"
+	"$(e2e_cmd_port_open "$_PORT")"
 
 # --- Start idempotent ---
 e2e_run "Start again (idempotent)" \
@@ -158,7 +158,7 @@ e2e_run "Stop registry" \
 	"aba -d $_MIRROR_NAME stop"
 
 e2e_run "Verify port closed after stop" \
-	"! ss -tlnp 2>/dev/null | grep -q ':${_PORT} '"
+	"$(e2e_cmd_port_closed "$_PORT")"
 
 e2e_run "Uninstall stopped mirror (keep data)" \
 	"aba -d $_MIRROR_NAME uninstall -y"

@@ -1792,6 +1792,9 @@ tui_delete_cluster() {
 # Usage: tui_reset_named sno compact
 tui_reset_named() {
 	local _name _ip _rc _out
+	# tui_lab_cluster_ips overwrites the caller's lab IPs. Put them back.
+	local _save_ip="${_lab_starting_ip:-}" _save_api="${_lab_api_ip:-}"
+	local _save_apps="${_lab_apps_ip:-}" _save_type="${_lab_type:-}"
 	for _name in "$@"; do
 		if [[ "$_name" == "sno4" ]]; then
 			echo "  Reset: leaving sno4 (okd-vmw holds 10.0.1.204)"
@@ -1819,6 +1822,10 @@ tui_reset_named() {
 			echo "  Reset: $_ip is free"
 		fi
 	done
+	_lab_starting_ip="$_save_ip"
+	_lab_api_ip="$_save_api"
+	_lab_apps_ip="$_save_apps"
+	_lab_type="$_save_type"
 	return 0
 }
 

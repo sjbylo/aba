@@ -306,37 +306,8 @@ if [ "${_isc_force:-}" != "no" ] && [ -n "${_isc_force:-}" ] || \
 		else
 			export tgt_major=$(echo "$ocp_upgrade_to" | cut -d. -f1-2)
 
-			# Validate upgrade path: source version must exist in the target channel graph
-			# and a path (direct or multi-hop) must exist to the target.
-			_path_rc=0
-			_path_diag=$(verify_upgrade_path_exists "$ocp_version" "$ocp_upgrade_to" "$ocp_channel" 2>&1) || _path_rc=$?
-			if [[ $_path_rc -eq 1 ]]; then
-				_rest="${_path_diag#*|}"
-				_tgt_channel="${_rest%%|*}"
-				_lowest="${_rest##*|}"
-			local _hint="Your version may not be in this channel yet. Try a different channel or target."
-				if [[ -n "${_lowest:-}" ]] && is_version_greater "$_lowest" "$ocp_version"; then
-					_hint="Upgrade to at least ${_lowest} first."
-				fi
-				aba_abort --tag upgrade-path \
-				"Cannot upgrade from $ocp_version to $ocp_upgrade_to." \
-				"Version $ocp_version is not in channel ${_tgt_channel} (lowest entry: ${_lowest:-unknown})." \
-				"$_hint" \
-				"" \
-				"To cancel upgrade mode: aba --upgrade-to ''" \
-				"Verify upgrade paths at: https://access.redhat.com/labs/ocpupgradegraph/update_path/"
-			elif [[ $_path_rc -eq 2 ]]; then
-				_rest="${_path_diag#*|}"
-				_tgt_channel="${_rest%%|*}"
-				_nearest="${_rest##*|}"
-				aba_abort --tag upgrade-path \
-					"No upgrade path from $ocp_version to $ocp_upgrade_to in channel ${_tgt_channel}." \
-					"${_nearest:+Nearest reachable target from $ocp_version: ${_nearest}}" \
-					"Update your upgrade target and try again." \
-					"" \
-					"To cancel upgrade mode: aba --upgrade-to ''" \
-					"Verify upgrade paths at: https://access.redhat.com/labs/ocpupgradegraph/update_path/"
-			fi
+			# Same reject as --upgrade-to, save, and sync.
+			upgrade_path_or_abort "$ocp_version" "$ocp_upgrade_to" "$ocp_channel"
 
 			if [ "${excl_platform:-}" ]; then
 				aba_debug "Upgrade target set ($ocp_version → $ocp_upgrade_to) but release images excluded"

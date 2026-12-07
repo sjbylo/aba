@@ -73,7 +73,7 @@ aba_progress "START|reg_firewall"
 aba_progress "DONE|reg_firewall"
 aba_progress "START|reg_postcfg"
 
-# Wait for serve to generate the TLS certificate
+# The leaf is written before install. Wait until it is still there after install.
 _cert_ok=""
 for _i in $(seq 1 15); do
 	if $_ssh "test -f $reg_root/ssl.cert" 2>/dev/null; then
@@ -90,7 +90,8 @@ fi
 aba_progress "DONE|reg_postcfg"
 aba_progress "START|reg_verify"
 
-reg_remote_post_install "$_OMR_VENDOR" "$reg_root/ssl.cert"
+# Trust the CA in the data directory. The leaf is only the server certificate.
+reg_remote_post_install "$_OMR_VENDOR" "$reg_root/rootCA.pem"
 
 reg_cleanup_backup
 aba_progress "DONE|reg_verify"

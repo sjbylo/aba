@@ -1,31 +1,35 @@
 #!/bin/bash
 # Record a TUI test on a smaller pane, then make a GIF from its color frames.
 #
-#   tools/tui-record.sh drive [HOST]
+#   tools/tui-record.sh drive [HOST] [--cmd COMMAND]
 #   tools/tui-record.sh stop
 #   tools/tui-record.sh gif [RUN_DIR] [OUT.gif] [WIDTH]
 #   tools/tui-record.sh gif [RUN_DIR] [WIDTH]
 #   tools/tui-record.sh mirror|cluster|day2 [HOST]
 #
 # drive starts the TUI and records every pane change, including the cursor.
+# --cmd replaces abatui. drive disco --cmd bash records a shell in $HOME.
 # You attach from another terminal and drive it. stop ends the recording
-# without exiting the TUI. gif builds a small GIF: a small dialog is a short
-# pause, a large or important dialog is a longer one, a cursor move is brief.
+# without exiting the program in the pane. gif builds a small GIF: a small
+# dialog is a short pause, a large or important dialog is a longer one, a
+# cursor move is brief.
 #
 # Host defaults to conno. A short name is enough: drive disco.
 # TUI_TEST_HOST=disco is the same switch. local records on this machine.
-# Pane size defaults to 100x30. Override with TUI_WIDTH, TUI_HEIGHT,
+# Pane size defaults to 110x36, a little larger than the old 100x30 so a
+# dialog is not flush with the frame. Override with TUI_WIDTH, TUI_HEIGHT,
 # TUI_CLUSTER_NAME. gif WIDTH is pixels; 900 matches a README column.
 
 cd "$(dirname "$0")/.." || exit 1
 
 _usage() {
-	echo "Usage: tools/tui-record.sh drive [HOST]" >&2
+	echo "Usage: tools/tui-record.sh drive [HOST] [--cmd COMMAND]" >&2
 	echo "       tools/tui-record.sh stop" >&2
 	echo "       tools/tui-record.sh gif [RUN_DIR] [OUT.gif] [WIDTH]" >&2
 	echo "       tools/tui-record.sh gif [RUN_DIR] [WIDTH]" >&2
 	echo "       tools/tui-record.sh mirror|cluster|day2 [HOST]" >&2
 	echo "Host defaults to conno. Example: drive disco" >&2
+	echo "COMMAND replaces abatui. Example: drive disco --cmd bash" >&2
 	exit 2
 }
 
@@ -66,12 +70,56 @@ _on_host() {
 	fi
 }
 
-# Start abatui in tmux and record until the session ends or stop is requested.
+# A command sits inside single quotes on the remote shell. Reject anything
+# that would break out of those quotes. bash and bash -l are the usual values.
+_drive_cmd_ok() {
+	local c=$1
+	[ -n "$c" ] || return 1
+	case "$c" in
+		*[!a-zA-Z0-9_./~[:space:]-]*) return 1 ;;
+		*[![:space:]]*) return 0 ;;
+	esac
+	return 1
+}
+
+# Start abatui, or --cmd, in tmux and record until the session ends or stop is requested.
 _drive() {
-	local host w h sess stamp remote local_dir
-	host=$(_host "${1:-}")
-	w="${TUI_WIDTH:-100}"
-	h="${TUI_HEIGHT:-30}"
+	local host cmd w h sess stamp remote local_dir arg
+	host=""
+	cmd=abatui
+	while [ $# -gt 0 ]; do
+		arg=$1
+		case "$arg" in
+			--cmd)
+				if [ -z "${2:-}" ]; then
+					echo "missing command after --cmd" >&2
+					exit 2
+				fi
+				cmd=$2
+				shift 2
+				;;
+			-*)
+				echo "Unknown option: $arg" >&2
+				_usage
+				;;
+			*)
+				if [ -n "$host" ]; then
+					echo "Unexpected argument: $arg" >&2
+					exit 2
+				fi
+				host=$arg
+				shift
+				;;
+		esac
+	done
+	if ! _drive_cmd_ok "$cmd"; then
+		echo "Command must be a program and arguments, such as: bash" >&2
+		echo "Letters, numbers, spaces, and . / _ ~ - only." >&2
+		exit 2
+	fi
+	host=$(_host "$host")
+	w="${TUI_WIDTH:-110}"
+	h="${TUI_HEIGHT:-36}"
 	sess=tui-drive
 	case "$w$h" in
 		*[!0-9]*) echo "TUI_WIDTH and TUI_HEIGHT must be numbers" >&2; exit 2 ;;
@@ -95,9 +143,26 @@ _drive() {
 	fi
 	# window-size manual: attaching from a bigger or smaller terminal does not
 	# change the pane. Every frame stays ${w}x${h}.
-	_on_host "$host" "tmux new-session -d -s $sess -x $w -y $h 'cd ~/aba && exec abatui' && tmux set-option -w -t $sess window-size manual && tmux resize-window -t $sess -x $w -y $h" || exit 1
+	# abatui lives in ~/aba. Any other command starts in $HOME. A failed cd
+	# makes the pane exit, tmux drops the session, and the next tmux call
+	# reports that no server is running.
+	if [ "$cmd" = abatui ]; then
+		launch='cd ~/aba && exec abatui'
+	else
+		launch="cd && exec $cmd"
+	fi
+	_on_host "$host" "tmux new-session -d -s $sess -x $w -y $h '$launch'" || exit 1
+	if ! _on_host "$host" "tmux has-session -t $sess 2>/dev/null"; then
+		echo "The command exited before the recording started: $launch" >&2
+		exit 1
+	fi
+	_on_host "$host" "tmux set-option -w -t $sess window-size manual && tmux resize-window -t $sess -x $w -y $h" || exit 1
 
-	echo "TUI is running on $host in tmux session $sess (${w}x${h})."
+	if [ "$cmd" = abatui ]; then
+		echo "TUI is running on $host in tmux session $sess (${w}x${h})."
+	else
+		echo "$cmd is running on $host in tmux session $sess (${w}x${h})."
+	fi
 	if _local_host "$host"; then
 		echo "Attach and drive it:  tmux attach -t $sess"
 	else
@@ -111,6 +176,9 @@ _drive() {
 		:
 	else
 		scp -q -F "$HOME/.aba/ssh.conf" -o BatchMode=yes -r "$host:$remote/color" "$local_dir/" || true
+		# The GIF pads every frame to this. Without it, a short shell
+		# prompt becomes the canvas and the TUI is sliced to that width.
+		scp -q -F "$HOME/.aba/ssh.conf" -o BatchMode=yes "$host:$remote/size" "$local_dir/size" || true
 	fi
 	echo ""
 	echo "Color frames: $local_dir/color/"
@@ -162,8 +230,8 @@ _gif() {
 _record() {
 	local which="$1" log rc dir
 	export TUI_TEST_HOST="$(_host "${2:-}")"
-	export TUI_WIDTH="${TUI_WIDTH:-100}"
-	export TUI_HEIGHT="${TUI_HEIGHT:-30}"
+	export TUI_WIDTH="${TUI_WIDTH:-110}"
+	export TUI_HEIGHT="${TUI_HEIGHT:-36}"
 	export TUI_CLUSTER_NAME="${TUI_CLUSTER_NAME:-compact}"
 	log=$(mktemp)
 	echo "Recording $which on $TUI_TEST_HOST (${TUI_WIDTH}x${TUI_HEIGHT})"
@@ -180,7 +248,7 @@ _record() {
 }
 
 case "${1:-}" in
-	drive) _drive "${2:-}" ;;
+	drive) shift; _drive "$@" ;;
 	stop) _stop ;;
 	mirror|cluster|day2) _record "$1" "${2:-}" ;;
 	gif) _gif "${2:-}" "${3:-}" "${4:-}" ;;

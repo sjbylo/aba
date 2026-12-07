@@ -66,31 +66,7 @@ if [ "${ocp_upgrade_to:-}" ] && [ "$ocp_upgrade_to" != "$ocp_version" ]; then
 			"Use 'aba ocp-versions' to list available versions."
 	fi
 	# Fail fast: verify upgrade path exists before starting downloads
-	_path_rc=0
-	_path_diag=$(verify_upgrade_path_exists "$ocp_version" "$ocp_upgrade_to" "$ocp_channel" 2>&1) || _path_rc=$?
-	if [[ $_path_rc -eq 1 ]]; then
-		_tgt_ch="${_path_diag#*|}" && _tgt_ch="${_tgt_ch%%|*}"
-		_lowest="${_path_diag##*|}"
-	local _hint="Your version may not be in this channel yet. Try a different channel or target."
-	if [[ -n "${_lowest:-}" ]] && is_version_greater "$_lowest" "$ocp_version"; then
-		_hint="Upgrade to at least ${_lowest} first."
-	fi
-	aba_abort --tag upgrade-path \
-		"Cannot upgrade from $ocp_version to $ocp_upgrade_to." \
-		"Version $ocp_version is not in channel ${_tgt_ch} (lowest entry: ${_lowest:-unknown})." \
-		"$_hint" \
-		"" \
-		"Verify upgrade paths at: https://access.redhat.com/labs/ocpupgradegraph/update_path/"
-	elif [[ $_path_rc -eq 2 ]]; then
-		_tgt_ch="${_path_diag#*|}" && _tgt_ch="${_tgt_ch%%|*}"
-		_nearest="${_path_diag##*|}"
-		aba_abort --tag upgrade-path \
-			"No upgrade path from $ocp_version to $ocp_upgrade_to in channel ${_tgt_ch}." \
-			"${_nearest:+Nearest reachable target from $ocp_version: ${_nearest}}" \
-			"Update your upgrade target and try again." \
-			"" \
-			"Verify upgrade paths at: https://access.redhat.com/labs/ocpupgradegraph/update_path/"
-	fi
+	upgrade_path_or_abort "$ocp_version" "$ocp_upgrade_to" "$ocp_channel"
 
 	# Note: upgrade + excl_platform=true guard is handled by the status-preflight
 	# Makefile dependency which runs before this script. See mirror-status.sh --preflight.
@@ -218,9 +194,8 @@ _is_upgrade=""
 # unpacks correctly from either mirror/ or aba/ — mirror/data/* and cli/*)
 _bundle_files=()
 
-# ISC files are always included (relative to aba root)
+# The tag image set is always included (relative to aba root).
 [ -f "data/imageset-config.yaml" ] && _bundle_files+=("mirror/data/imageset-config.yaml")
-[ -f "data/imageset-config-digest.yaml" ] && _bundle_files+=("mirror/data/imageset-config-digest.yaml")
 
 # Catalog indexes — keeps disco's operator knowledge fresh on each transfer
 for _idx in "$ABA_ROOT"/.index/*-operator-index-v*; do
@@ -238,20 +213,13 @@ if [ "$_is_upgrade" ]; then
 		[ -f "$_cli_tar" ] && _bundle_files+=("cli/$(basename "$_cli_tar")")
 	done
 
-	# Compute digest ISC checksum for integrity validation at load time
-	_digest_isc_sha=""
-	if [ -f "data/imageset-config-digest.yaml" ]; then
-		_digest_isc_sha=$(sha256sum "data/imageset-config-digest.yaml" | awk '{print $1}')
-	fi
-
 	# Create metadata JSON (inside mirror/data/ so it gets packed correctly)
 	cat > data/aba-transfer-metadata.json <<-METADATA
 	{
 	  "ocp_version": "${_bundle_ver}",
 	  "ocp_channel": "${_bundle_chan}",
 	  "architecture": "${ARCH:-amd64}",
-	  "created": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-	  "digest_isc_sha256": "${_digest_isc_sha}"
+	  "created": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 	}
 	METADATA
 	_bundle_files+=("mirror/data/aba-transfer-metadata.json")

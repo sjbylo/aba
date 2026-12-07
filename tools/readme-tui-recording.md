@@ -13,12 +13,15 @@ These three scripts record the ABA TUI and turn the frames into a GIF. They are 
 ```bash
 tools/tui-record.sh drive
 tools/tui-record.sh drive disco
+tools/tui-record.sh drive disco --cmd bash
 tools/tui-record.sh stop
 ```
 
 `drive` with no host uses `conno`. A short name is enough: `disco`, `conno`. `TUI_TEST_HOST=disco` is the same switch. `local` records on this machine.
 
-The TUI starts in tmux session `tui-drive` at 100×30. Attach from another terminal:
+`--cmd` replaces `abatui` and starts in the home directory. The TUI still starts in `~/aba`. The pane size and the capture are the same. `drive disco --cmd bash` is the shell for a command the TUI does not run, such as unpacking a bundle. Quote a command that has arguments: `--cmd 'bash -l'`. Letters, numbers, spaces, and `. / _ ~ -` are accepted.
+
+The program starts in tmux session `tui-drive` at 110×36. Attach from another terminal:
 
 ```bash
 ssh -t conno tmux attach -t tui-drive
@@ -31,6 +34,8 @@ While you drive, frames are written on that host under `/tmp/tui-drive/<stamp>/c
 
 `TUI_WIDTH` and `TUI_HEIGHT` change the pane. `TUI_CAPTURE_INTERVAL` is the poll period (default `0.5`). A blank pane is dropped. A cursor move is kept.
 
+The GIF uses the colors in the capture. A program that sets a background, such as the TUI, keeps that color. A shell does not set one, so the rest of the pane is black, which is the terminal default the capture records.
+
 ## Make a GIF
 
 ```bash
@@ -42,7 +47,7 @@ tools/tui-record.sh gif /tmp/tui-drive/20261119-181759 900
 
 With no directory, `gif` uses the newest `/tmp/tui-drive` or `/tmp/tui-test` run that has color frames.
 
-The last argument is the maximum width in pixels. Leave it off and the GIF is drawn at 28px, about 1712×1232 for a 100×30 pane. `900` is the README column. The font size is a whole number, so 900 comes out a little under 900 pixels wide and the page can show it at that size.
+The last argument is the maximum width in pixels. Leave it off and the GIF is drawn at 28px, about 1902×1472 for a 110×36 pane. `900` is the README column. The font size is a whole number, so 900 comes out a little under 900 pixels wide and the page can show it at that size.
 
 A frame that matches the previous one holds for 0.5 seconds. A new dialog holds for at least 1 second, longer when there is more text. The GIF ends on a black frame held for 3 seconds.
 

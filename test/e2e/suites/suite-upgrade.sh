@@ -5,7 +5,7 @@
 # Purpose: Test the 'aba upgrade' command end-to-end.
 #
 # This suite covers:
-#   - --upgrade-to flag: version resolution, mirror.conf write, symlink write-through
+#   - --upgrade-to flag: version resolution, mirror.conf write, no-path refusal, symlink write-through
 #   - ISC auto-generation: single-channel + shortestPath when ocp_upgrade_to is set
 #   - ISC normal mode: unchanged behavior when ocp_upgrade_to is not set
 #   - aba upgrade --dry-run: correct output without executing
@@ -167,6 +167,29 @@ e2e_run "Set --upgrade-to with explicit x.y.z" "
     aba -d mirror --upgrade-to \$desired &&
     grep -q \"^ocp_upgrade_to=\$desired\" mirror/mirror.conf &&
     echo \"mirror.conf ocp_upgrade_to=\$desired: OK\"
+"
+
+# Planted graph: the configured version and 5.0.9 are nodes, with no edge.
+# The stored target must still be there when this returns.
+e2e_run "Refuse a target with no path and keep the stored one" "
+    cd ~/aba &&
+    desired=\$(grep '^ocp_upgrade_to=' mirror/mirror.conf | cut -d= -f2 | awk '{print \$1}') &&
+    [ -n \"\$desired\" ] &&
+    older=\$(grep '^ocp_version=' aba.conf | cut -d= -f2 | awk '{print \$1}') &&
+    ch=\$(grep '^ocp_channel=' aba.conf | cut -d= -f2 | awk '{print \$1}') &&
+    arch=\$(uname -m) &&
+    case \$arch in x86_64) arch=amd64;; aarch64) arch=arm64;; esac &&
+    graph=\$HOME/.aba/cache/graph_ocp_\${ch}-5.0_\${arch}.json &&
+    mkdir -p \$HOME/.aba/cache &&
+    bak=/tmp/e2e-graph-nopath.bak &&
+    rm -f \$bak &&
+    if [ -f \$graph ]; then cp -f \$graph \$bak; fi &&
+    restore_graph() { if [ -f \$bak ]; then mv -f \$bak \$graph; else rm -f \$graph; fi; } &&
+    trap restore_graph EXIT &&
+    printf '%s\n' \"{\\\"nodes\\\":[{\\\"version\\\":\\\"\$older\\\"},{\\\"version\\\":\\\"5.0.9\\\"}],\\\"edges\\\":[]}\" > \$graph &&
+    if aba -d mirror --upgrade-to 5.0.9 >/tmp/e2e-nopath.out 2>&1; then echo 'expected no-path target to abort'; exit 1; fi &&
+    grep -q 'No upgrade path' /tmp/e2e-nopath.out &&
+    grep -q \"^ocp_upgrade_to=\$desired\" mirror/mirror.conf
 "
 
 e2e_run "Clean up ocp_upgrade_to" \
