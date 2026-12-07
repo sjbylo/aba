@@ -176,6 +176,9 @@ _drive() {
 		:
 	else
 		scp -q -F "$HOME/.aba/ssh.conf" -o BatchMode=yes -r "$host:$remote/color" "$local_dir/" || true
+		# The GIF pads every frame to this. Without it, a short shell
+		# prompt becomes the canvas and the TUI is sliced to that width.
+		scp -q -F "$HOME/.aba/ssh.conf" -o BatchMode=yes "$host:$remote/size" "$local_dir/size" || true
 	fi
 	echo ""
 	echo "Color frames: $local_dir/color/"

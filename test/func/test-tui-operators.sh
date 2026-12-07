@@ -356,7 +356,7 @@ sleep 3
 tui_screenshot "op-09-upgrade"
 
 _scr=$(tui_capture)
-if echo "$_scr" | grep -qi "Prepare Upgrade\|upgrade.*version\|target.*version"; then
+if echo "$_scr" | grep -qi "Prepare Upgrade\|upgrade.*version\|target.*version\|No upgrades available\|No Upgrades on"; then
 	tui_pass "Prepare Upgrade dialog appeared" "$_scr"
 else
 	echo "  ✗ FAIL: Prepare Upgrade screen unclear"

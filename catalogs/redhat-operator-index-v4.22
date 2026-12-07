@@ -89,7 +89,7 @@ ocs-tls-profiles OCS TLS Profiles stable-4.22
 odf-csi-addons-operator CSI Addons stable-4.22
 odf-dependencies Data Foundation Dependencies stable-4.22
 odf-external-snapshotter-operator Snapshot Controller stable-4.22
-odf-multicluster-orchestrator DF Multicluster Orchestrator stable-4.22
+odf-multicluster-orchestrator ODF Multicluster Orchestrator stable-4.22
 odf-operator OpenShift Data Foundation stable-4.22
 odf-prometheus-operator Prometheus Operator stable-4.22
 odr-cluster-operator Openshift DR Cluster Operator stable-4.22

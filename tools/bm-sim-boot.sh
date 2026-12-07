@@ -32,7 +32,7 @@ case "${1:-}" in
 	-h|--help) usage 0 ;;
 esac
 
-ABA_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export ABA_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 # Resolve cluster directory
 if [ -n "${1:-}" ]; then

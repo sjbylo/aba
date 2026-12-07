@@ -59,6 +59,7 @@ else
 		aba_abort "Quay mirror-registry install failed on remote host $reg_host." \
 			"Check the output above for details."
 	fi
+	reg_quay_reissue_installed_leaf "$_ssh"
 fi
 
 aba_progress "DONE|reg_install"

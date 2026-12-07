@@ -18,7 +18,9 @@ from PIL import Image, ImageDraw, ImageFont
 FG = [
 	(0, 0, 0), (170, 0, 0), (0, 170, 0), (170, 85, 0),
 	(0, 0, 170), (170, 0, 170), (0, 170, 170), (170, 170, 170),
-	(85, 85, 85), (255, 85, 85), (85, 255, 85), (255, 255, 85),
+	# Bold red stays dark. VGA bright red (255, 85, 85) is salmon on the
+	# gray dialog. The title is SGR 31, and bold is still on from the header.
+	(85, 85, 85), (170, 0, 0), (85, 255, 85), (255, 255, 85),
 	(85, 85, 255), (255, 85, 255), (85, 255, 255), (255, 255, 255),
 ]
 ANSI = re.compile(r"\x1b\[([0-9;]*)m")
@@ -76,9 +78,15 @@ def cell_size(font):
 	return w, ascent + descent + 4
 
 
+class _Line(list):
+	# tmux strips trailing spaces. trail_bg is the color still in effect,
+	# which is the color of those spaces.
+	trail_bg = 0
+
+
 def parse(text):
 	fg, bg, bold = 7, 0, False
-	rows, row = [], []
+	rows, row = [], _Line()
 
 	def apply(codes):
 		nonlocal fg, bg, bold
@@ -112,11 +120,25 @@ def parse(text):
 		ch = text[i]
 		i += 1
 		if ch == "\n":
+			# tmux drops trailing spaces. The color still in effect is the
+			# color of those spaces. A dialog restores the screen color
+			# after its border.
+			row.trail_bg = bg
 			rows.append(row)
-			row = []
-		elif ch != "\r":
-			row.append((ch, fg, bg, bold))
+			row = _Line()
+			continue
+		if ch == "\r":
+			continue
+		# dialog separates buttons with a tab. A terminal advances to the
+		# next stop (every 8 columns). One cell shifts the rest of the line
+		# left, and the dialog's right border becomes a black gap.
+		if ch == "\t":
+			n = 8 - (len(row) % 8)
+			row.extend([(" ", fg, bg, bold)] * n)
+			continue
+		row.append((ch, fg, bg, bold))
 	if row:
+		row.trail_bg = bg
 		rows.append(row)
 	return rows
 
@@ -234,14 +256,17 @@ def read_size(src):
 
 def pad_rows(rows, cols, nrows):
 	# Every frame is the same cell grid, so the GIF keeps the terminal's shape.
-	# A cell with no background is the terminal default, which the capture
-	# records as black. Extend a short line with the background it already
-	# has, so a blue dialog stays blue and a shell does not turn blue.
+	# Extend a short line with the color left in effect at the end of it.
+	# That is the screen color after a dialog, not the gray of the border.
+	# A shell leaves black in effect, so the rest of the pane stays black.
 	carry = 0
 	out = []
 	for r in rows[:nrows]:
 		row = list(r[:cols])
-		if row:
+		trail = getattr(r, "trail_bg", None)
+		if trail is not None:
+			carry = trail
+		elif row:
 			carry = row[-1][2]
 		blank = (" ", 7, carry, False)
 		if len(row) < cols:
@@ -254,6 +279,9 @@ def pad_rows(rows, cols, nrows):
 
 
 def render(rows, font, font_b, cursor):
+	# Margin from the real corner, before the cursor is reversed. A cursor
+	# parked at 0,0 swaps that cell to white and the whole border flashes.
+	edge = FG[rows[0][0][2]] if rows and rows[0] else (0, 0, 0)
 	if cursor and 0 <= cursor[1] < len(rows) and 0 <= cursor[0] < len(rows[cursor[1]]):
 		x, y = cursor
 		row = list(rows[y])
@@ -261,21 +289,19 @@ def render(rows, font, font_b, cursor):
 		# Reverse the cell so a cursor move is visible when the text did not change.
 		row[x] = (ch if ch != " " else "█", bgi, fgi if fgi != bgi else 7, True)
 		rows[y] = row
-	cw, ch = cell_size(font)
+	cw, cell_h = cell_size(font)
 	if not rows:
-		return Image.new("RGB", (cw * 20, ch * 4), (0, 0, 0))
+		return Image.new("RGB", (cw * 20, cell_h * 4), (0, 0, 0))
 	cols = max(len(r) for r in rows)
 	pad = 16
-	# The margin matches the pane background. It is not a separate blue.
-	edge = FG[rows[0][0][2]] if rows[0] else (0, 0, 0)
-	img = Image.new("RGB", (cols * cw + pad * 2, len(rows) * ch + pad * 2), edge)
+	img = Image.new("RGB", (cols * cw + pad * 2, len(rows) * cell_h + pad * 2), edge)
 	dr = ImageDraw.Draw(img)
 	for y, r in enumerate(rows):
 		for x, (char, fgi, bgi, isb) in enumerate(r):
 			fc = FG[min(fgi + (8 if isb and fgi < 8 else 0), 15)]
 			bc = FG[bgi]
-			x0, y0 = pad + x * cw, pad + y * ch
-			dr.rectangle([x0, y0, x0 + cw - 1, y0 + ch - 1], fill=bc)
+			x0, y0 = pad + x * cw, pad + y * cell_h
+			dr.rectangle([x0, y0, x0 + cw - 1, y0 + cell_h - 1], fill=bc)
 			if char != " ":
 				dr.text((x0, y0), char, font=font_b if isb else font, fill=fc)
 	return img
@@ -314,13 +340,16 @@ def build(src, dest, width=None):
 	if size:
 		cols, nrows = size
 	else:
-		# No locked size on an older recording. Use the pane size that
-		# occurred most, so one tall log does not change the shape.
-		shapes = []
+		# No locked size on an older recording. A shell prompt is a short
+		# line, and the TUI fills the pane. The short lines used to win
+		# the vote and the dialog was sliced to that width.
+		cols = nrows = 1
 		for rows, _, _ in kept:
 			w = max((len(r) for r in rows), default=0)
-			shapes.append((w, len(rows)))
-		cols, nrows = max(set(shapes), key=shapes.count)
+			if w > cols:
+				cols = w
+			if len(rows) > nrows:
+				nrows = len(rows)
 	font, font_b = load_fonts(font_px_for_width(cols, width))
 	images, durations, prev, prev_cursor = [], [], "", None
 	for rows, body, cursor in kept:

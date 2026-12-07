@@ -72,6 +72,7 @@ else
 		aba_progress "FAIL|reg_install"
 		aba_abort "Quay mirror-registry install failed. Check the output above for details."
 	fi
+	reg_quay_reissue_installed_leaf
 fi
 
 aba_progress "DONE|reg_install"

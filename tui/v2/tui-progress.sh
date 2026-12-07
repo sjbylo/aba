@@ -354,18 +354,29 @@ _tp_sweep_skipped() {
 # Prompt handling
 # ============================================================
 
-# dialog --colors: whole WARN / ERROR / IMPORTANT lines in red.
+# dialog --colors. Dialog has no orange, so a warning uses \Z3 (yellow),
+# which draws as amber on the white dialog. READY is green. ERROR,
+# IMPORTANT, and NOT READY stay red. PARTIAL is the same amber as WARN.
 # A line that is only an absolute path (the ISO file line) is bold.
 # Applied here so CLI ask() text stays plain.
 _tp_color_alerts() {
 	local _line _out="" _first=1 _indent _path
 	while IFS= read -r _line || [ -n "$_line" ]; do
-		if [[ "$_line" == *WARN:* || "$_line" == *ERROR:* || "$_line" == *IMPORTANT:* ]]; then
+		if [[ "$_line" == *ERROR:* || "$_line" == *IMPORTANT:* ]]; then
 			_line=$'\\Z1'"${_line}"$'\\Zn'
+		elif [[ "$_line" == *WARN:* ]]; then
+			_line=$'\\Z3'"${_line}"$'\\Zn'
 		elif [[ "$_line" =~ ^[[:space:]]*/[^[:space:]]+$ ]]; then
 			_indent="${_line%%/*}"
 			_path="${_line#"$_indent"}"
 			_line="${_indent}"$'\\Zb'"${_path}"$'\\Zn'
+		else
+			# NOT READY contains the word READY. Hide it until READY is painted.
+			_line=${_line//NOT READY/$'\1'}
+			_line=${_line//PARTIAL/$'\2'}
+			_line=${_line//READY/\\Z2\\ZbREADY\\Zn}
+			_line=${_line//$'\1'/\\Z1NOT READY\\Zn}
+			_line=${_line//$'\2'/\\Z3PARTIAL\\Zn}
 		fi
 		if [ "$_first" -eq 1 ]; then
 			_out="$_line"
@@ -375,6 +386,64 @@ _tp_color_alerts() {
 		fi
 	done <<< "$1"
 	printf '%s' "$_out"
+}
+
+# Directory of the YAML files for the bare-metal MAC ask.
+# That ask prints "agent-config.yaml: <absolute path>". install-config.yaml
+# is the sibling Make wrote before the ask. Any other prompt has no View button.
+# Prints the directory, or returns 1.
+_tp_bm_config_dir() {
+	local _prompt=$1 _line _dir
+	case "$_prompt" in
+		*"Bare-metal MAC check"*) ;;
+		*) return 1 ;;
+	esac
+	_line=$(printf '%s\n' "$_prompt" | sed -n 's/^agent-config.yaml: //p' | head -n 1)
+	# The only files opened are the two names in this directory.
+	case "$_line" in
+		/*/agent-config.yaml) ;;
+		*) return 1 ;;
+	esac
+	_dir=${_line%/agent-config.yaml}
+	[ -d "$_dir" ] || return 1
+	printf '%s\n' "$_dir"
+}
+
+# Read-only view of the two config files. Back returns to the Yes/No.
+# Does not write the answer FIFO.
+# dialog 1.3 drops custom Yes/No labels when a yesno also has Extra, so this
+# is one Help button, then a menu, rather than two buttons on the question.
+_tp_view_bm_configs() {
+	local _dir=$1 _rc _choice _file _title _pick
+	_pick=$(mktemp) || return 0
+	while :; do
+		_rc=0
+		_tp_dlg --backtitle "$(ui_backtitle)" --title " View " \
+			--ok-label "Open" --cancel-label "Back" \
+			--menu "\nOpen a file. This does not answer Yes or No." 0 0 0 \
+			"A" "agent-config.yaml" \
+			"I" "install-config.yaml" \
+			2>"$_pick" || _rc=$?
+		if [ "$_rc" -ne 0 ]; then
+			rm -f "$_pick"
+			return 0
+		fi
+		_choice=$(head -n 1 "$_pick" 2>/dev/null || true)
+		_choice=${_choice//$'\r'/}
+		_choice=${_choice%%[[:space:]]*}
+		case "$_choice" in
+			A) _file="$_dir/agent-config.yaml"; _title=" agent-config.yaml " ;;
+			I) _file="$_dir/install-config.yaml"; _title=" install-config.yaml " ;;
+			*) continue ;;
+		esac
+		if [ -f "$_file" ]; then
+			_tp_dlg --backtitle "$(ui_backtitle)" --title "$_title" \
+				--exit-label "OK" --textbox "$_file" 0 0 || true
+		else
+			_tp_dlg --backtitle "$(ui_backtitle)" --title "$_title" \
+				--msgbox "\n$_file\n\nThat file is not there yet." 0 0 || true
+		fi
+	done
 }
 
 _tp_handle_prompt() {
@@ -392,20 +461,40 @@ _tp_handle_prompt() {
 	# (line-oriented), expanded here for dialog only. CLI ask() never sees
 	# this path — it prints $* with real newlines before read.
 	_prompt="${_prompt//\\n/$'\n'}"
+
+	# View is the bare-metal MAC ask only. Decide before coloring so the
+	# path line is still the plain text the ask printed.
+	local _view_dir=""
+	local -a _extra=()
+	[ -n "$_default_flag" ] && _extra+=("$_default_flag")
+	if _view_dir=$(_tp_bm_config_dir "$_prompt"); then
+		_extra+=(--help-button --help-label "View")
+	else
+		_view_dir=""
+	fi
 	_prompt=$(_tp_color_alerts "$_prompt")
 
 	# dialog turns real newlines into spaces unless --cr-wrap. Without it the
 	# boot ask is one paragraph and a long `dd` line breaks mid-token.
 	# --no-collapse keeps the blank line between sections.
-	# --colors makes \Z1 (from _tp_color_alerts) red. dlg() also passes it.
-	_tp_dlg --backtitle "$(ui_backtitle)" --title " ABA " --yes-label "Yes" --no-label "No" $_default_flag \
-		--colors --cr-wrap --no-collapse \
-		--yesno "\n$_prompt" 0 0 || rc=$?
-	case "$rc" in
-		0) printf 'y\r' > "$_tp_input_fifo" ;;
-		1) printf 'n\r' > "$_tp_input_fifo" ;;
-		*) return 1 ;;
-	esac
+	# --colors makes the \Z codes from _tp_color_alerts visible. dlg() also passes it.
+	# Help (exit 2) opens the files and redisplays. It does not answer.
+	while :; do
+		rc=0
+		_tp_dlg --backtitle "$(ui_backtitle)" --title " ABA " --yes-label "Yes" --no-label "No" \
+			"${_extra[@]}" \
+			--colors --cr-wrap --no-collapse \
+			--yesno "\n$_prompt" 0 0 || rc=$?
+		case "$rc" in
+			0) printf 'y\r' > "$_tp_input_fifo"; return 0 ;;
+			1) printf 'n\r' > "$_tp_input_fifo"; return 0 ;;
+			2)
+				[ -n "$_view_dir" ] || return 1
+				_tp_view_bm_configs "$_view_dir"
+				;;
+			*) return 1 ;;
+		esac
+	done
 }
 
 # ============================================================

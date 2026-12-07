@@ -148,20 +148,16 @@ unset REG_DELETE_DATA
 reg_root="$WORKDIR/reg-root-absent"
 rm -rf "$WORKDIR/reg-root-present"
 
-# --- 3) port listening (ss stub) ---------------------------------------------
-cat >"$STUB_DIR/ss" <<EOF
+# --- 3) port accepting connections -------------------------------------------
+# The report connects to 127.0.0.1. ss is not consulted. A timeout stub that
+# exits 0 is "the port accepted". Remove it so later cases use a real refusal.
+cat >"$STUB_DIR/timeout" <<'EOF'
 #!/bin/bash
-echo "LISTEN 0 128 0.0.0.0:${reg_port} 0.0.0.0:* users:((\"nginx\",pid=1,fd=1))"
 exit 0
 EOF
-chmod +x "$STUB_DIR/ss"
+chmod +x "$STUB_DIR/timeout"
 _expect_contains "docker detects listening port" docker "Port $reg_port"
-# reset ss
-cat >"$STUB_DIR/ss" <<'EOF'
-#!/bin/bash
-exit 0
-EOF
-chmod +x "$STUB_DIR/ss"
+rm -f "$STUB_DIR/timeout"
 
 # --- 4) containers / secrets -------------------------------------------------
 cat >"$STUB_DIR/podman" <<'EOF'

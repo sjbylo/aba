@@ -18,6 +18,9 @@ _E2E_LIB_DIR_CLEAN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if ! declare -F _e2e_vc_folder_allowed >/dev/null 2>&1; then
 	source "$_E2E_LIB_DIR_CLEAN/vc-folder.sh"
 fi
+if ! declare -F e2e_cmd_port_open >/dev/null 2>&1; then
+	source "$_E2E_LIB_DIR_CLEAN/remote.sh"
+fi
 
 # Point conN and disN at this pool's vCenter folder, then refuse to start
 # when one of this pool's e2e VMs is already sitting in the production folder.
@@ -137,6 +140,14 @@ _e2e_dis_as() {
 	_essh "${_user}@${_fqdn}" "$_cmd"
 }
 
+# 0 = something accepted TCP. 1 = connection refused (port free).
+# Any other status is a failed probe, not a free port.
+_e2e_tcp_open_rc() {
+	local rc=0
+	_essh "$1" "$(e2e_cmd_port_open "$2")" || rc=$?
+	return "$rc"
+}
+
 # --- Clean disN via ABA commands (replaces snapshot revert) -------------------
 # Instead of reverting disN to a VMware snapshot, use ABA's own cleanup to
 # return disN to a clean state.  This exercises aba uninstall/reset code paths
@@ -150,6 +161,7 @@ _e2e_dis_as() {
 
 _cleanup_dis() {
 	local dis_host="${DIS_SSH_USER}@${DIS_VM}.${VM_BASE_DOMAIN}"
+	local _port_rc
 	local _default_user="${VM_DEFAULT_USER:-steve}"
 	local -a _dis_users=(root steve testy)
 	if [ "$_default_user" != root ] && [ "$_default_user" != steve ] && [ "$_default_user" != testy ]; then
@@ -314,8 +326,11 @@ _cleanup_dis() {
 	# 5. Verify port 8443 is free (registry fully uninstalled).
 	#    Cross-user scenarios (steve->root) are handled by snapshot revert in run.sh.
 	#    This catches same-user partial installs where aba uninstall couldn't fully
-	#    tear down orphaned containers.
-	if _essh "$dis_host" "ss -tlnp | grep -q ':8443 '"; then
+	#    tear down orphaned containers. Connect, because a netavark publish
+	#    has no listen socket for ss to see. Only exit 1 means the port is free.
+	_port_rc=0
+	_e2e_tcp_open_rc "$dis_host" 8443 || _port_rc=$?
+	if [ "$_port_rc" -ne 1 ]; then
 		echo "  WARNING: port 8443 still occupied after cleanup -- retrying aba uninstall"
 		for _try_user in "${_dis_users[@]}"; do
 			local _uhost="${_try_user}@${_dis_fqdn}"
@@ -335,7 +350,9 @@ _cleanup_dis() {
 			" 2>&1 || true
 		done
 		# Final check
-		if _essh "$dis_host" "ss -tlnp | grep -q ':8443 '"; then
+		_port_rc=0
+		_e2e_tcp_open_rc "$dis_host" 8443 || _port_rc=$?
+		if [ "$_port_rc" -ne 1 ]; then
 			echo "  FATAL: port 8443 STILL occupied on disN after all cleanup attempts"
 			return 1
 		fi

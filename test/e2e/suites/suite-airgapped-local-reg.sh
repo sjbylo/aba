@@ -289,7 +289,7 @@ e2e_poll_remote 60 5 "Wait for Docker registry container" \
 e2e_run_remote "Verify Docker registry running" \
     "podman ps | grep registry"
 e2e_run_remote "Verify Docker registry listening on port $_DOCKER_PORT" \
-    "ss -tlnp | grep ':${_DOCKER_PORT} '"
+    "$(e2e_cmd_port_open "$_DOCKER_PORT")"
 e2e_run_remote "Verify Docker registry accessible with custom creds" \
     "cd ~/aba && aba -d mirror verify"
 e2e_run_remote "Uninstall Docker registry (smoke test done)" \
@@ -350,7 +350,7 @@ e2e_poll_remote 60 5 "Wait for Quay container" \
 e2e_run_remote "Verify Quay running" \
     "podman ps | grep quay"
 e2e_run_remote "Verify Quay listening on custom port $_QUAY_PORT" \
-    "ss -tlnp | grep ':${_QUAY_PORT} '"
+    "$(e2e_cmd_port_open "$_QUAY_PORT")"
 e2e_run_remote "Verify Quay accessible on custom port" \
     "curl -k -sf https://${DIS_HOST}:${_QUAY_PORT}/health/instance"
 

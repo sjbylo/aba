@@ -866,13 +866,43 @@ _reg_host_run() {
 	fi
 }
 
+# --- _reg_port_probe_cmd ------------------------------------------------------
+# Remote command: exit 0 when 127.0.0.1:port accepts TCP, exit 1 when the
+# connection is refused. A netavark published port is a DNAT rule. ss does
+# not show a listen socket, so this connect is the up/down check.
+# timeout's own exit (124) is left intact so a hung connect fails closed.
+# Usage: _reg_port_probe_cmd <port>
+_reg_port_probe_cmd() {
+	printf "timeout 3 bash -c 'echo >/dev/tcp/127.0.0.1/%s' >/dev/null 2>&1" "$1"
+}
+
+# --- _reg_port_open -----------------------------------------------------------
+# Returns 0 when something accepts TCP on 127.0.0.1:port.
+# Usage: _reg_port_open [<ssh_cmd>] <port>
+_reg_port_open() {
+	local ssh_cmd="$1"
+	local port="$2"
+	_reg_host_run "$ssh_cmd" "$(_reg_port_probe_cmd "$port")"
+}
+
 # --- _reg_port_closed ---------------------------------------------------------
-# Returns 0 if the port is NOT listening (closed). For use with try_cmd.
+# Returns 0 if the port is NOT accepting connections. For use with try_cmd.
 # Usage: _reg_port_closed [<ssh_cmd>] <port>
 _reg_port_closed() {
 	local ssh_cmd="$1"
 	local port="$2"
-	! _reg_host_run "$ssh_cmd" "ss -tlnp 2>/dev/null | grep -q ':${port} '"
+	! _reg_port_open "$ssh_cmd" "$port"
+}
+
+# --- _reg_port_bindable -------------------------------------------------------
+# Returns 0 when nothing in the TCP table still owns the local port.
+# A connect can fail while the socket is in TIME_WAIT. mirror-registry then
+# dies with "address already in use". ss -tlnp does not show that socket.
+# Usage: _reg_port_bindable [<ssh_cmd>] <port>
+_reg_port_bindable() {
+	local ssh_cmd="$1"
+	local port="$2"
+	_reg_host_run "$ssh_cmd" "o=\$(ss -H -tan 'sport = :${port}') || exit \$?; [ -z \"\$o\" ]"
 }
 
 # --- _reg_quay_ready ----------------------------------------------------------
@@ -964,6 +994,15 @@ reg_stale_report() {
 	local stale=""
 	local rc state
 
+	# Exit 0 appends the listening line. Exit 1 is a free port and must not
+	# fail the caller. _reg_probe_set aborts on any other status, so a
+	# connect timeout is not reported as "gone".
+	_reg_note_open_port() {
+		_reg_probe_set "$ssh_cmd" "$(_reg_port_probe_cmd "$port")" "port $port" && \
+			stale+="  Port $port still listening"$'\n'
+		return 0
+	}
+
 	# Probe snippets: capture tool output first, then grep.
 	# Never `tool | grep` alone — grep's "no match" (1) masks tool failures (e.g. 127)
 	# even under pipefail (rightmost non-zero wins).
@@ -974,8 +1013,7 @@ reg_stale_report() {
 				_reg_probe_set "$ssh_cmd" "test -d $reg_root" "reg_root" && \
 					stale+="  reg_root ($reg_root) still exists"$'\n'
 			fi
-			_reg_probe_set "$ssh_cmd" "_o=\$(ss -tlnp) || exit \$?; echo \"\$_o\" | grep -q ':$port '" "port $port" && \
-				stale+="  Port $port still listening"$'\n'
+			_reg_note_open_port
 			_reg_probe_set "$ssh_cmd" "_o=\$(podman ps -a --format '{{.Names}}') || exit \$?; echo \"\$_o\" | grep -qE 'quay-app|quay-redis|quay-postgres'" "quay containers" && \
 				stale+="  Quay containers still present"$'\n'
 			_reg_probe_set "$ssh_cmd" "_o=\$(podman secret ls --format '{{.Name}}') || exit \$?; echo \"\$_o\" | grep -q redis_pass" "redis_pass secret" && \
@@ -992,8 +1030,7 @@ reg_stale_report() {
 				_reg_probe_set "$ssh_cmd" "test -d $reg_root" "reg_root" && \
 					stale+="  reg_root ($reg_root) still exists"$'\n'
 			fi
-			_reg_probe_set "$ssh_cmd" "_o=\$(ss -tlnp) || exit \$?; echo \"\$_o\" | grep -q ':$port '" "port $port" && \
-				stale+="  Port $port still listening"$'\n'
+			_reg_note_open_port
 			_reg_probe_set "$ssh_cmd" "_o=\$(podman ps -a --format '{{.Names}}') || exit \$?; echo \"\$_o\" | grep -qE '^registry(-$port)?$'" "registry container" && \
 				stale+="  registry container still present"$'\n'
 			;;
@@ -1002,8 +1039,7 @@ reg_stale_report() {
 				_reg_probe_set "$ssh_cmd" "test -d $reg_root" "reg_root" && \
 					stale+="  reg_root ($reg_root) still exists"$'\n'
 			fi
-			_reg_probe_set "$ssh_cmd" "_o=\$(ss -tlnp) || exit \$?; echo \"\$_o\" | grep -q ':$port '" "port $port" && \
-				stale+="  Port $port still listening"$'\n'
+			_reg_note_open_port
 			# systemctl is-active: 0 + "active" = present; 3/"inactive" = gone.
 			# SSH failure (255) or missing systemctl (127) must not look like gone.
 			# Check both user-level and system-level (root creates system Quadlets).
@@ -1165,19 +1201,206 @@ reg_docker_remove() {
 	fi
 }
 
-# OMR keeps ssl.cert on reinstall. A copied data dir still names the previous
-# host, and verify rejects the new one. No CA key is stored, so ABA cannot
-# mint a replacement. Remove the TLS files and let install write a chain for
-# this host. Same name: leave them. quay.db and the admin password stay.
-_reg_omr_drop_mismatched_certs() {
-	local _ssh="$1"
-	_reg_host_run "$_ssh" "
-		_cert='$reg_root/ssl.cert'
-		if [ -s \"\$_cert\" ] && ! openssl x509 -noout -ext subjectAltName -in \"\$_cert\" 2>/dev/null | grep -q 'DNS:${reg_host}\$'; then
-			echo '[ABA] Existing certificate does not match hostname ${reg_host} — removing it so install can write a new one ...'
-			rm -f \"\$_cert\" '$reg_root/ssl.key' '$reg_root/rootCA.pem'
+# Quay keeps the server certificate in the data directory, next to the CA.
+# Usage: _reg_quay_leaf_on_disk [ssh_cmd]
+_reg_quay_leaf_on_disk() {
+	local ssh_cmd="${1:-}"
+	_reg_host_run "$ssh_cmd" "test -s '$reg_root/quay-config/ssl.cert' && test -s '$reg_root/quay-config/ssl.key'"
+}
+
+# --- reg_ensure_server_leaf ---------------------------------------------------
+# Make the server certificate name $reg_host, signed by the CA key in the data
+# directory. The CA file is not replaced. A leaf that already names this host
+# is left as it is, so a same-host stop/start does not rewrite anything.
+# Docker creates its CA when the key is absent. OMR creates its CA only when
+# rootCA.pem is absent: mirror-registry stores that pem and no key, and the pem
+# stays. Quay's installer creates its key; a Quay leaf that is not a file under
+# the data directory stops here.
+# Sets reg_leaf_reissued=1 when a leaf was written.
+# Usage: reg_ensure_server_leaf <docker|quay|omr> [ssh_cmd]
+reg_ensure_server_leaf() {
+	local vendor="$1"
+	local ssh_cmd="${2:-}"
+	local out="" _tmp="" _hn="" _host_fixed=0 _omr_rc=0
+
+	reg_leaf_reissued=0
+	case "$vendor" in
+		docker)
+			# A new CA must sign a new leaf. Leaving the previous leaf in place
+			# would serve a certificate this CA did not sign.
+			out=$(_reg_host_run "$ssh_cmd" "set -e
+mkdir -p '$reg_root/data/.docker-certs'
+d='$reg_root/data/.docker-certs'
+need=0
+if [ ! -s \"\$d/ca.crt\" ] || [ ! -s \"\$d/ca.key\" ]; then
+	openssl genrsa -out \"\$d/ca.key\" 4096
+	openssl req -x509 -new -nodes -key \"\$d/ca.key\" -sha256 -days 3650 \
+		-out \"\$d/ca.crt\" -subj '/CN=ABA-RegistryCA'
+	need=1
+fi
+if [ ! -s \"\$d/registry.crt\" ] || [ ! -s \"\$d/registry.key\" ]; then
+	need=1
+elif ! openssl x509 -noout -ext subjectAltName -in \"\$d/registry.crt\" 2>/dev/null | grep -q 'DNS:${reg_host}\$'; then
+	need=1
+fi
+if [ \"\$need\" = 1 ]; then
+	openssl genrsa -out \"\$d/registry.key\" 4096
+	openssl req -new -key \"\$d/registry.key\" -out \"\$d/registry.csr\" -subj '/CN=${reg_host}'
+	printf '%s\n' 'subjectAltName = DNS:${reg_host}' 'extendedKeyUsage = serverAuth' > \"\$d/registry-ext.cnf\"
+	openssl x509 -req -in \"\$d/registry.csr\" -CA \"\$d/ca.crt\" -CAkey \"\$d/ca.key\" -CAcreateserial \
+		-out \"\$d/registry.crt\" -days 3650 -sha256 -extfile \"\$d/registry-ext.cnf\"
+	rm -f \"\$d/registry.csr\" \"\$d/registry-ext.cnf\"
+	echo ABA_LEAF_REISSUED
+fi") || aba_abort "Failed to prepare the Docker registry certificate for $reg_host."
+			;;
+		quay)
+			if ! _reg_quay_leaf_on_disk "$ssh_cmd"; then
+				aba_abort \
+					"Quay server certificate is not a file in the data directory ($reg_root/quay-config)." \
+					"aba start cannot load a certificate that is not stored with the registry data."
+			fi
+			out=$(_reg_host_run "$ssh_cmd" "openssl x509 -noout -ext subjectAltName -in '$reg_root/quay-config/ssl.cert' 2>/dev/null" || true)
+			if printf '%s\n' "$out" | grep -q "DNS:${reg_host}$"; then
+				out=""
+			else
+				reg_quay_check_ca "$ssh_cmd"
+				_tmp=$(_reg_host_run "$ssh_cmd" "mktemp -d /tmp/aba-leaf.XXXXXX")
+				reg_quay_issue_leaf "$ssh_cmd" "$leaf_days" "$_tmp"
+				# The installer stores a chain in ssl.cert (leaf, then the CA).
+				# The CA file itself is not rewritten. The key is replaced first:
+				# a failed cert write still has the old name, so the next start retries.
+				if ! _reg_host_run "$ssh_cmd" "cat '$_tmp/ssl.key' > '$reg_root/quay-config/ssl.key' && cat '$_tmp/ssl.cert' '$reg_root/quay-rootCA/rootCA.pem' > '$reg_root/quay-config/ssl.cert' && rm -rf '$_tmp'"; then
+					_reg_host_run "$ssh_cmd" "rm -rf '$_tmp'" || true
+					aba_abort "Failed to install the new Quay server certificate in $reg_root/quay-config."
+				fi
+				out=$'ABA_LEAF_REISSUED\nABA_CERT_WRITTEN'
+			fi
+			# Quay exits when SERVER_HOSTNAME is not a name on the leaf.
+			_hn=$(_reg_host_run "$ssh_cmd" "sed -n 's/^SERVER_HOSTNAME: //p' '$reg_root/quay-config/config.yaml'" 2>/dev/null || true)
+			_hn=${_hn#\"}
+			_hn=${_hn%\"}
+			if [ -n "${reg_port:-}" ] && [ -n "$_hn" ] && [ "$_hn" != "${reg_host}:${reg_port}" ]; then
+				if ! _reg_host_run "$ssh_cmd" "sed -i 's/^SERVER_HOSTNAME:.*/SERVER_HOSTNAME: ${reg_host}:${reg_port}/' '$reg_root/quay-config/config.yaml'"; then
+					aba_abort "Failed to set Quay SERVER_HOSTNAME to ${reg_host}:${reg_port}."
+				fi
+				_host_fixed=1
+				out="${out}"$'\n'"ABA_LEAF_REISSUED"
+			fi
+			;;
+		"$_OMR_VENDOR"|omr)
+			# mirror-registry stores rootCA.pem and does not store the key.
+			# Replacing the pem would change the CA clusters already trust.
+			_omr_rc=0
+			out=$(_reg_host_run "$ssh_cmd" "set -e
+mkdir -p '$reg_root'
+if [ ! -s '$reg_root/rootCA.pem' ]; then
+	openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
+		-subj '/CN=ABA-RegistryCA' \
+		-addext 'basicConstraints=critical,CA:TRUE' \
+		-keyout '$reg_root/rootCA.key' -out '$reg_root/rootCA.pem'
+	chmod 600 '$reg_root/rootCA.key'
+	rm -f '$reg_root/ssl.cert' '$reg_root/ssl.key'
+elif [ ! -s '$reg_root/rootCA.key' ]; then
+	if [ ! -s '$reg_root/ssl.cert' ] || [ ! -s '$reg_root/ssl.key' ] \
+		|| ! openssl x509 -noout -ext subjectAltName -in '$reg_root/ssl.cert' 2>/dev/null | grep -q 'DNS:${reg_host}\$'; then
+		echo ABA_OMR_NO_CA_KEY
+		exit 1
+	fi
+fi
+need=0
+if [ ! -s '$reg_root/ssl.cert' ] || [ ! -s '$reg_root/ssl.key' ]; then
+	need=1
+elif ! openssl x509 -noout -ext subjectAltName -in '$reg_root/ssl.cert' 2>/dev/null | grep -q 'DNS:${reg_host}\$'; then
+	need=1
+fi
+if [ \"\$need\" = 1 ]; then
+	openssl req -new -newkey rsa:2048 -nodes -keyout '$reg_root/ssl.key' \
+		-subj '/CN=${reg_host}' -addext 'subjectAltName=DNS:${reg_host}' \
+		-out '$reg_root/ssl.csr'
+	openssl x509 -req -in '$reg_root/ssl.csr' -CA '$reg_root/rootCA.pem' -CAkey '$reg_root/rootCA.key' \
+		-set_serial 0x\$(openssl rand -hex 16) -days 3650 -sha256 -copy_extensions copy \
+		-out '$reg_root/ssl.cert'
+	rm -f '$reg_root/ssl.csr'
+	chmod 600 '$reg_root/ssl.key'
+	echo ABA_LEAF_REISSUED
+fi") || _omr_rc=$?
+			if [ "$_omr_rc" -ne 0 ]; then
+				if printf '%s\n' "$out" | grep -q ABA_OMR_NO_CA_KEY; then
+					aba_abort "OMR data directory has rootCA.pem and no rootCA.key ($reg_root)." \
+						"The server certificate cannot be reissued for $reg_host without that key." \
+						"The existing CA was left unchanged."
+				fi
+				aba_abort "Failed to prepare the OMR registry certificate for $reg_host."
+			fi
+			;;
+		*)
+			aba_abort "reg_ensure_server_leaf: unknown vendor '$vendor'"
+			;;
+	esac
+	if printf '%s\n' "$out" | grep -q ABA_LEAF_REISSUED; then
+		reg_leaf_reissued=1
+		if [ "$_host_fixed" = 1 ] && ! printf '%s\n' "$out" | grep -q ABA_CERT_WRITTEN; then
+			aba_info "Set Quay SERVER_HOSTNAME to ${reg_host}:${reg_port}."
+		else
+			aba_info "Issued a server certificate for $reg_host from the registry CA."
+			if [ "$_host_fixed" = 1 ]; then
+				aba_info "Set Quay SERVER_HOSTNAME to ${reg_host}:${reg_port}."
+			fi
 		fi
-	"
+	fi
+}
+
+# After Quay's installer returns. A copied data dir may still name the previous
+# host, and the installer leaves that leaf in place when the files are already
+# there. A fresh install has no leaf file yet, so this returns and the
+# installer keeps the certificate it just wrote. The pod is restarted only
+# when the leaf was rewritten.
+# Usage: reg_quay_reissue_installed_leaf [ssh_cmd]
+reg_quay_reissue_installed_leaf() {
+	local ssh_cmd="${1:-}"
+
+	_reg_quay_leaf_on_disk "$ssh_cmd" || return 0
+	reg_ensure_server_leaf quay "$ssh_cmd"
+	if [ "$reg_leaf_reissued" = 1 ]; then
+		aba_info "Restarting Quay to load the new server certificate${ssh_cmd:+ on $reg_host} ..."
+		_reg_host_run "$ssh_cmd" "podman pod restart quay-pod" \
+			|| aba_abort "Quay did not restart with the new server certificate${ssh_cmd:+ on $reg_host}."
+	fi
+}
+
+# Copy the data-dir CA into regcreds when it is not the one verify already trusts.
+# The pull secret and state.sh are left alone.
+# Usage: _reg_sync_regcreds_ca <vendor> [ssh_cmd]
+_reg_sync_regcreds_ca() {
+	local vendor="$1"
+	local ssh_cmd="${2:-}"
+	local src="" fp_data="" fp_saved=""
+
+	case "$vendor" in
+		docker) src="$reg_root/data/.docker-certs/ca.crt" ;;
+		quay) src="$reg_root/quay-rootCA/rootCA.pem" ;;
+		"$_OMR_VENDOR"|omr) src="$reg_root/rootCA.pem" ;;
+		*) return 0 ;;
+	esac
+	[ -n "${regcreds_dir:-}" ] || return 0
+
+	fp_data=$(_reg_host_run "$ssh_cmd" "openssl x509 -in '$src' -noout -fingerprint -sha256" 2>/dev/null || true)
+	fp_data="${fp_data#*=}"
+	[ -n "$fp_data" ] || aba_abort "Cannot read the registry CA at $src."
+	if [ -s "$regcreds_dir/rootCA.pem" ]; then
+		fp_saved=$(openssl x509 -in "$regcreds_dir/rootCA.pem" -noout -fingerprint -sha256 2>/dev/null || true)
+		fp_saved="${fp_saved#*=}"
+		[ "$fp_data" = "$fp_saved" ] && return 0
+	fi
+
+	aba_info "Registry CA in the data directory differs from the saved CA. Updating trust ..."
+	mkdir -p "$regcreds_dir"
+	if [ -n "$ssh_cmd" ]; then
+		_reg_fetch_ca "${reg_ssh_user}@${reg_host}:$src" --ssh
+	else
+		_reg_fetch_ca "$src"
+	fi
+	trust_root_ca "$regcreds_dir/rootCA.pem"
 }
 
 # --- reg_omr_install_or_recover -----------------------------------------------
@@ -1188,6 +1411,10 @@ _reg_omr_drop_mismatched_certs() {
 # non-zero. A blind second 'install' then fails with "existing installation
 # found". Recovery: start quay.service + probe; if still down, uninstall the
 # service (keep data) and retry install once; probe again if that also times out.
+# A start that fails for another reason (the port is still taken) also leaves
+# the Quadlet, and so does the install that then finds it. That case does not
+# start the service. It uses the same keep-data uninstall and one install.
+# That second recovery stays after the health-timeout workaround is removed.
 #
 # TEMPORARY — remove once OMR has a longer/configurable health timeout and we
 # have re-tested clean installs without this path. Tracked in BACKLOG.md:
@@ -1210,10 +1437,45 @@ reg_omr_install_or_recover() {
 
 	[ -n "$ssh_cmd" ] && _where="$reg_host"
 	_log=$(mktemp) || aba_abort "Failed to create temp file for $_OMR_VENDOR install log"
+	local _omr_ca_stash=""
+
+	# mirror-registry install deletes rootCA.pem and leaves the key. The leaf
+	# is signed by that CA. A missing pem on the next attempt is treated as
+	# "no CA" and a new one is minted. Keep the pem outside the data dir.
+	_reg_omr_save_ca() {
+		[ -n "${_omr_ca_stash:-}" ] && return 0
+		_omr_ca_stash=$(_reg_host_run "$ssh_cmd" "mktemp /tmp/aba-omr-ca.XXXXXX") \
+			|| aba_abort "Failed to keep a copy of the OMR CA."
+		if ! _reg_host_run "$ssh_cmd" "cp -f '$reg_root/rootCA.pem' '$_omr_ca_stash' && chmod 644 '$_omr_ca_stash'"; then
+			_reg_host_run "$ssh_cmd" "rm -f '$_omr_ca_stash'" || true
+			_omr_ca_stash=""
+			aba_abort "Failed to keep a copy of the OMR CA at $reg_root/rootCA.pem."
+		fi
+	}
+	_reg_omr_restore_ca() {
+		[ -n "${_omr_ca_stash:-}" ] || return 0
+		if ! _reg_host_run "$ssh_cmd" "
+			if [ ! -s '$reg_root/rootCA.pem' ]; then
+				rm -f '$reg_root/rootCA.pem'
+				cp -f '$_omr_ca_stash' '$reg_root/rootCA.pem'
+				chmod 644 '$reg_root/rootCA.pem'
+			fi
+		"; then
+			aba_abort "Failed to restore the OMR CA at $reg_root/rootCA.pem."
+		fi
+	}
+	_reg_omr_drop_ca_stash() {
+		[ -n "${_omr_ca_stash:-}" ] || return 0
+		_reg_host_run "$ssh_cmd" "rm -f '$_omr_ca_stash'" || true
+		_omr_ca_stash=""
+	}
 
 	# --- inner: one install attempt (fresh vs reinstall by admin-password) ---
 	_reg_omr_do_install() {
-		_reg_omr_drop_mismatched_certs "$ssh_cmd"
+		reg_ensure_server_leaf "$_OMR_VENDOR" "$ssh_cmd"
+		_reg_omr_save_ca
+		# One pair of flags for the fresh install and the keep-data install.
+		local _tls="-ssl-cert $reg_root/ssl.cert -ssl-key $reg_root/ssl.key"
 		if [ -n "$ssh_cmd" ]; then
 			local _rbin="$remote_dir/mirror-registry"
 			local _rimg="$remote_dir/$(basename "$image_archive")"
@@ -1222,27 +1484,32 @@ reg_omr_install_or_recover() {
 				set -e
 				if [ -f $reg_root/auth/admin-password ]; then
 					echo '[ABA] Existing data detected — reinstalling (preserving data) ...'
-					$_rbin install $_OMR_LOG_FLAG -data-dir $reg_root -hostname $reg_host -port $reg_port -image-archive $_rimg
+					$_rbin install $_OMR_LOG_FLAG -data-dir $reg_root -hostname $reg_host -port $reg_port $_tls -image-archive $_rimg
 				else
-					echo '$reg_pw' | $_rbin install $_OMR_LOG_FLAG -data-dir $reg_root -hostname $reg_host -port $reg_port -init-user $reg_user -init-password-stdin -image-archive $_rimg
+					echo '$reg_pw' | $_rbin install $_OMR_LOG_FLAG -data-dir $reg_root -hostname $reg_host -port $reg_port $_tls -init-user $reg_user -init-password-stdin -image-archive $_rimg
 				fi
 			"
 		else
+			local -a _base=(
+				-data-dir "$reg_root"
+				-hostname "$reg_host"
+				-port "$reg_port"
+				-ssl-cert "$reg_root/ssl.cert"
+				-ssl-key "$reg_root/ssl.key"
+			)
 			if [ -f "$reg_root/auth/admin-password" ]; then
 				aba_info "Existing data detected at $reg_root — reinstalling (preserving data) ..."
+				# shellcheck disable=SC2086
 				"$bin" install \
 					$_OMR_LOG_FLAG \
-					-data-dir "$reg_root" \
-					-hostname "$reg_host" \
-					-port "$reg_port" \
+					"${_base[@]}" \
 					-image-archive "$image_archive"
 			else
 				aba_info "Running: $bin install -data-dir $reg_root -hostname $reg_host -port $reg_port ..."
+				# shellcheck disable=SC2086
 				echo "$reg_pw" | "$bin" install \
 					$_OMR_LOG_FLAG \
-					-data-dir "$reg_root" \
-					-hostname "$reg_host" \
-					-port "$reg_port" \
+					"${_base[@]}" \
 					-init-user "$reg_user" \
 					-init-password-stdin \
 					-image-archive "$image_archive"
@@ -1281,20 +1548,71 @@ reg_omr_install_or_recover() {
 		fi
 	}
 
+	# The previous publisher can hold the port after its container is gone.
+	# Installing again while it is held fails the same way, and the caller
+	# then looks like a failed install that a later retry happens to pass.
+	_reg_wait_port_bindable() {
+		local n=0
+		if _reg_port_bindable "$ssh_cmd" "$reg_port"; then
+			return 0
+		fi
+		aba_info "Port $reg_port is still held on $_where. Waiting for it to close before installing again."
+		while [ "$n" -lt 30 ]; do
+			sleep 2
+			n=$(( n + 1 ))
+			if _reg_port_bindable "$ssh_cmd" "$reg_port"; then
+				return 0
+			fi
+		done
+		aba_warn "Port $reg_port is still held on $_where." \
+			"Installing once more anyway."
+		return 0
+	}
+
+	# Uninstall can drop the pem. Put it back before the retry mints a new CA.
+	_reg_omr_reinstall_keep_data() {
+		_reg_omr_uninstall_service_keep_data
+		_reg_omr_restore_ca
+		_reg_wait_port_bindable
+		sleep 2
+		set +e
+		_reg_omr_do_install >"$_log" 2>&1
+		_rc=$?
+		set -e
+		_reg_omr_restore_ca
+		cat "$_log"
+	}
+
 	set +e
 	_reg_omr_do_install >"$_log" 2>&1
 	_rc=$?
 	set -e
+	_reg_omr_restore_ca
 	cat "$_log"
 
 	if [ "$_rc" -eq 0 ]; then
+		_reg_omr_drop_ca_stash
 		rm -f "$_log"
 		return 0
 	fi
 
-	# Only recover the known OMR 30s health-check failure mode
+	# Only recover the known OMR 30s health-check failure mode.
+	# A leftover Quadlet is the other failure install can undo itself:
+	# the service failed to start, or a later install found the unit file.
 	if ! grep -qE 'health check:.*(timeout|timed out)' "$_log"; then
-		aba_debug "OMR install failed (exit=$_rc) without health-check timeout — no workaround"
+		if grep -qE 'existing installation found|start service:|address already in use' "$_log"; then
+			aba_warn "$_OMR_VENDOR install left the service in place on $_where." \
+				"Removing the service, keeping the data, and installing once more."
+			_reg_omr_reinstall_keep_data
+			if [ "$_rc" -eq 0 ]; then
+				_reg_omr_drop_ca_stash
+				rm -f "$_log"
+				return 0
+			fi
+		else
+			aba_debug "OMR install failed (exit=$_rc) without health-check timeout — no workaround"
+		fi
+		_reg_omr_drop_ca_stash
 		rm -f "$_log"
 		return "$_rc"
 	fi
@@ -1305,24 +1623,19 @@ reg_omr_install_or_recover() {
 		"Step 1: start quay.service and wait for /v2/ — see BACKLOG.md."
 
 	if _reg_omr_try_start_and_probe "Wait for $_OMR_VENDOR after health-timeout on $_where"; then
+		_reg_omr_drop_ca_stash
 		rm -f "$_log"
 		return 0
 	fi
 
 	aba_warn "$_OMR_VENDOR still not responding after start+wait — WORKAROUND step 2:" \
 		"remove failed service (keeping data) and retry install once."
-	_reg_omr_uninstall_service_keep_data
-	sleep 2
-
-	set +e
-	_reg_omr_do_install >"$_log" 2>&1
-	_rc=$?
-	set -e
-	cat "$_log"
+	_reg_omr_reinstall_keep_data
 
 	if [ "$_rc" -eq 0 ]; then
 		aba_warn "$_OMR_VENDOR install succeeded on retry after ABA health-timeout WORKAROUND." \
 			"Temporary — see BACKLOG.md (remove once OMR health timeout is fixed)."
+		_reg_omr_drop_ca_stash
 		rm -f "$_log"
 		return 0
 	fi
@@ -1330,12 +1643,14 @@ reg_omr_install_or_recover() {
 	if grep -qE 'health check:.*(timeout|timed out)' "$_log"; then
 		aba_warn "Retry install also hit the 30s health-check timeout — WORKAROUND: start+wait again."
 		if _reg_omr_try_start_and_probe "Wait for $_OMR_VENDOR after install retry on $_where"; then
+			_reg_omr_drop_ca_stash
 			rm -f "$_log"
 			return 0
 		fi
 	fi
 
 	aba_debug "OMR health-timeout workaround exhausted on $_where"
+	_reg_omr_drop_ca_stash
 	rm -f "$_log"
 	return 1
 }
@@ -2061,8 +2376,8 @@ reg_stop_vendor() {
 
 	local port="${reg_port:-8443}"
 
-	# Already stopped?
-	if ! _reg_host_run "$ssh_cmd" "ss -tlnp 2>/dev/null | grep -q ':${port} '"; then
+	# Already stopped? ss misses a netavark publish, so this is a connect.
+	if _reg_port_closed "$ssh_cmd" "$port"; then
 		aba_info "Registry on $_where is already stopped (port $port not listening)"
 		return 0
 	fi
@@ -2097,12 +2412,15 @@ reg_stop_vendor() {
 
 # --- reg_start_vendor ---------------------------------------------------------
 # Start a previously stopped registry.
-# Idempotent: if already running, prints info and returns 0.
+# A copied data directory can already be listening with the previous host's
+# certificate. That leaf is reissued and the registry is restarted. A leaf
+# that already names this host is left running.
 # Usage: reg_start_vendor <vendor> [ssh_cmd]
 reg_start_vendor() {
 	local vendor="$1"
 	local ssh_cmd="${2:-}"
 	local _where="localhost"
+	local _verb="start"
 	[ -n "$ssh_cmd" ] && _where="$reg_host"
 
 	local port="${reg_port:-8443}"
@@ -2111,33 +2429,45 @@ reg_start_vendor() {
 	# which collapses empty $ssh_cmd (local install).  Single-word
 	# function names sidestep the problem entirely.
 	_wait_quay_ready() { _reg_quay_ready "$ssh_cmd" "$port"; }
-	_wait_port_open() { _reg_host_run "$ssh_cmd" "ss -tlnp 2>/dev/null | grep -q ':${port} '"; }
+	_wait_port_open() { _reg_port_open "$ssh_cmd" "$port"; }
 
-	# Already running?
-	if _reg_host_run "$ssh_cmd" "ss -tlnp 2>/dev/null | grep -q ':${port} '"; then
-		# Quay: port opens immediately (nginx) but the backend may still be
-		# initializing.  Verify the health endpoint before declaring "running".
-		if [ "$vendor" = "quay" ] && ! _reg_quay_ready "$ssh_cmd" "$port"; then
-			if ! aba_wait_show "Waiting for Quay backend on $_where" 2 600 \
-				_wait_quay_ready; then
-				aba_abort "Failed to start $vendor registry on $_where — port $port listening but backend not ready after 600s"
+	# The leaf is rewritten only when it does not name this host. A same-host
+	# start leaves the certificate, the CA, and regcreds alone.
+	reg_ensure_server_leaf "$vendor" "$ssh_cmd"
+	_reg_sync_regcreds_ca "$vendor" "$ssh_cmd"
+
+	if _wait_port_open; then
+		if [ "$reg_leaf_reissued" != 1 ]; then
+			# Quay: port opens immediately (nginx) but the backend may still be
+			# initializing.  Verify the health endpoint before declaring "running".
+			if [ "$vendor" = "quay" ] && ! _reg_quay_ready "$ssh_cmd" "$port"; then
+				if ! aba_wait_show "Waiting for Quay backend on $_where" 2 600 \
+					_wait_quay_ready; then
+					aba_abort "Failed to start $vendor registry on $_where — port $port listening but backend not ready after 600s"
+				fi
 			fi
+			aba_info "Registry on $_where is already running (port $port listening)"
+			return 0
 		fi
-		aba_info "Registry on $_where is already running (port $port listening)"
-		return 0
+		# The process is still serving the certificate we just replaced.
+		_verb="restart"
 	fi
 
-	aba_info "Starting $vendor registry on $_where ..."
+	if [ "$_verb" = "restart" ]; then
+		aba_info "Restarting $vendor registry on $_where to load the certificate for $reg_host ..."
+	else
+		aba_info "Starting $vendor registry on $_where ..."
+	fi
 
 	case "$vendor" in
 		docker)
-			_reg_host_run "$ssh_cmd" "podman start registry-${port} 2>/dev/null || podman start registry 2>/dev/null"
+			_reg_host_run "$ssh_cmd" "podman $_verb registry-${port} 2>/dev/null || podman $_verb registry 2>/dev/null"
 			;;
 		quay)
-			_reg_host_run "$ssh_cmd" "podman pod start quay-pod"
+			_reg_host_run "$ssh_cmd" "podman pod $_verb quay-pod"
 			;;
 		"$_OMR_VENDOR"|omr)
-			_reg_host_run "$ssh_cmd" "systemctl --user start quay.service 2>/dev/null || sudo systemctl start quay.service 2>/dev/null"
+			_reg_host_run "$ssh_cmd" "systemctl --user $_verb quay.service 2>/dev/null || sudo systemctl $_verb quay.service 2>/dev/null"
 			;;
 		*)
 			aba_abort "reg_start_vendor: unknown vendor '$vendor'"
@@ -2160,5 +2490,5 @@ reg_start_vendor() {
 		fi
 	fi
 
-	aba_info "$vendor registry started on $_where (port $port)"
+	aba_info "$vendor registry ${_verb}ed on $_where (port $port)"
 }

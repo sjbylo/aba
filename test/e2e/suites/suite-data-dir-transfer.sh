@@ -42,7 +42,7 @@ _ddt_copy_vendor() {
 	e2e_run "Stop $vendor before the copy" \
 		"aba -d $mirror stop"
 	e2e_run "Port $port is closed" \
-		"! ss -tlnp 2>/dev/null | grep -q ':${port} '"
+		"$(e2e_cmd_port_closed "$port")"
 
 	e2e_run_remote "Create mirror dir $mirror on disN" \
 		"cd ~/aba && aba mirror --name $mirror"
@@ -61,7 +61,7 @@ _ddt_copy_vendor() {
 	e2e_run "Start the connected $vendor registry after the copy" \
 		"aba -d $mirror start"
 	e2e_run "Port $port is open after start" \
-		"ss -tlnp 2>/dev/null | grep -q ':${port} '"
+		"$(e2e_cmd_port_open "$port")"
 
 	# Scenario B. day2 needs a cluster, and this suite does not install one.
 	e2e_run_remote "Stop the disconnected $vendor registry" \
@@ -159,7 +159,7 @@ e2e_run "Stop OMR before the copy" \
 	"aba -d $_MIRROR_NAME stop"
 
 e2e_run "Port $_PORT is closed" \
-	"! ss -tlnp 2>/dev/null | grep -q ':${_PORT} '"
+	"$(e2e_cmd_port_closed "$_PORT")"
 
 test_end
 fi
@@ -220,7 +220,7 @@ e2e_run "Start the connected registry after the copy" \
 	"aba -d $_MIRROR_NAME start"
 
 e2e_run "Port $_PORT is open after start" \
-	"ss -tlnp 2>/dev/null | grep -q ':${_PORT} '"
+	"$(e2e_cmd_port_open "$_PORT")"
 
 test_end
 fi

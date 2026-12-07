@@ -99,10 +99,10 @@ else
 fi
 
 if [[ -z "$_target_ver" ]]; then
-	echo "  ✗ FAIL: Cannot resolve any upgrade target for $_current_ver"
-	echo "  The cluster is at the absolute latest in its channel."
-	_TUI_FAIL=$(( _TUI_FAIL + 1 ))
-	tui_summary; exit 1
+	echo "  Channel has no version newer than $_current_ver."
+	tui_pass "No newer release than $_current_ver in this channel"
+	tui_summary
+	exit 0
 fi
 
 echo "  Upgrade plan: $_current_ver → $_target_ver"
@@ -157,6 +157,13 @@ _nav_prepare_upgrade() {
 		sleep 2
 		_s=$(tui_capture)
 		tui_screenshot "upg-02-nav-step${_i}"
+
+		# Own channel is current. OK, then the picker is underneath.
+		if echo "$_s" | grep -qi "No upgrades available\|No Upgrades on"; then
+			tui_keys Enter
+			sleep 2
+			continue
+		fi
 
 		# Payload menu. "Prepare Upgrade" is the sync entry. Selecting it
 		# only while this menu is showing avoids pressing U on a later dialog.

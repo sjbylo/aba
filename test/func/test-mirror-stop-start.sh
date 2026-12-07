@@ -49,8 +49,9 @@ source "$regcreds_dir/state.sh"
 echo "Registry: vendor=$reg_vendor host=$reg_host port=$reg_port"
 echo ""
 
+# A netavark published port has no listen socket. Connect, same as aba start/stop.
 _port_listening() {
-	ss -tlnp 2>/dev/null | grep -q ":${reg_port} "
+	timeout 3 bash -c "echo >/dev/tcp/127.0.0.1/${reg_port}" >/dev/null 2>&1
 }
 
 # --- Test 1: Stop the registry -----------------------------------------------

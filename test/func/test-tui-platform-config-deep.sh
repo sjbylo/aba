@@ -314,6 +314,9 @@ if echo "$_scr" | grep -qi "Mirror Required\|No mirror registry\|Install & Sync\
 			tui_keys Enter
 		elif echo "$_scr" | grep -qi "existing\|previous\|Use Existing\|New Cluster\|already installed"; then
 			tui_press_button "New Cluster" 2>/dev/null || tui_keys Enter
+		elif echo "$_scr" | grep -qi "Run Day-2 now"; then
+			# Enter is "Run Day-2 now". The cluster API is not up. Decline.
+			tui_press_button "Later" 2>/dev/null || { tui_keys Tab; sleep 0.3; tui_keys Enter; }
 		elif echo "$_scr" | grep -qi "Mirror Updated\|updated successfully"; then
 			tui_keys Enter
 		elif echo "$_scr" | grep -qi "Continue"; then

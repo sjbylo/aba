@@ -215,6 +215,20 @@ phase_setup() {
 	fi
 	[ "$ABORT" -eq 1 ] && return
 
+	# origin/$BRANCH is behind the checkout that launched this script.
+	# Overlay that checkout so the run tests the release candidate.
+	log "  Overlaying bastion checkout onto ~/aba ..."
+	_src=$(cd "$(dirname "$0")/../.." && pwd)
+	# No ssh -n: the archive is the remote tar's stdin.
+	if tar -C "$_src" -czf - scripts tui templates Makefile VERSION cli/Makefile catalogs CHANGELOG.md \
+		| ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ConnectTimeout=30 \
+			-o StrictHostKeyChecking=no -o LogLevel=ERROR "$HOST" 'cd ~/aba && tar xzf -'; then
+		_pass "Overlay bastion tree"
+	else
+		_abort "Overlay bastion tree" "copy to $HOST failed"
+		return
+	fi
+
 	log "  Running ./install ..."
 	run_critical "ABA install" \
 		"cd ~/aba && ./install"

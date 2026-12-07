@@ -11,6 +11,38 @@ echo "=== TUI Cluster Wizard Page Test ==="
 echo "  Host: $_TUI_HOST"
 echo ""
 
+# One Next, then wait. A second Next is sent only if the title never
+# changes. An extra Next queued early skips the page we are waiting for.
+_tui_next_until() {
+	local pattern="$1"
+	local attempt=0
+	local before scr title i
+	while [ "$attempt" -lt 3 ]; do
+		before=$(tui_dialog_title)
+		tui_press_button "Next" 2>/dev/null || { tui_keys Tab; sleep 0.3; tui_keys Enter; }
+		i=0
+		while [ "$i" -lt 12 ]; do
+			sleep 1
+			scr=$(tui_capture)
+			if echo "$scr" | grep -qi "Ports cannot be empty"; then
+				tui_keys Enter
+				sleep 1
+				return 1
+			fi
+			if echo "$scr" | grep -qi "$pattern"; then
+				return 0
+			fi
+			title=$(tui_dialog_title)
+			if [ -n "$before" ] && [ -n "$title" ] && [ "$title" != "$before" ]; then
+				return 1
+			fi
+			i=$(( i + 1 ))
+		done
+		attempt=$(( attempt + 1 ))
+	done
+	return 1
+}
+
 tui_deploy_code
 echo ""
 
@@ -91,7 +123,9 @@ if echo "$_scr" | grep -qi "Release Image Missing\|no release images\|release.*m
 		if echo "$_scr" | grep -qi "Cluster Name\|Base domain\|Cluster – Basics"; then
 			break
 		fi
-		if echo "$_scr" | grep -qi "Mirror Updated\|updated successfully"; then
+		if echo "$_scr" | grep -qi "Run Day-2 now"; then
+			tui_press_button "Later" 2>/dev/null || { tui_keys Tab; sleep 0.3; tui_keys Enter; }
+		elif echo "$_scr" | grep -qi "Mirror Updated\|updated successfully"; then
 			tui_keys Enter
 		fi
 		sleep 2
@@ -172,8 +206,7 @@ if echo "$_scr" | grep -qi "Cluster Name\|cluster type\|Domain\|Workers"; then
 	fi
 
 	# Press Next to go to Page 2
-	tui_press_button "Next" 2>/dev/null || { tui_keys Tab; sleep 0.3; tui_keys Enter; }
-	sleep 3
+	_tui_next_until "Machine network" || true
 else
 	echo "  ✗ FAIL: Basics page not visible"
 	_TUI_FAIL=$(( _TUI_FAIL + 1 ))
@@ -212,8 +245,7 @@ if echo "$_scr" | grep -qi "Network\|CIDR\|Subnet\|DNS\|Gateway\|API VIP\|Starti
 	done
 
 	# Press Next to go to Page 3
-	tui_press_button "Next" 2>/dev/null || { tui_keys Tab; sleep 0.3; tui_keys Enter; }
-	sleep 2
+	_tui_next_until "Cluster – Interfaces" || true
 else
 	echo "  ✗ FAIL: Network page unclear (may have auto-skipped)"
 	_TUI_FAIL=$(( _TUI_FAIL + 1 ))
@@ -227,7 +259,7 @@ echo "--- 4. Page 3: Interfaces ---"
 tui_screenshot "cp-04-iface"
 
 _scr=$(tui_capture)
-if echo "$_scr" | grep -qi "Interface\|Port\|MAC\|NIC\|ens\|enp"; then
+if echo "$_scr" | grep -qi "Ports:\|Image source\|Cluster – Interfaces"; then
 	tui_pass "Interfaces page appeared" "$_scr"
 	tui_assert_title "Interfaces" "Interfaces page title"
 
@@ -245,9 +277,9 @@ if echo "$_scr" | grep -qi "Interface\|Port\|MAC\|NIC\|ens\|enp"; then
 		echo "    [$key] $label"
 	done
 
-	# Press Next to go to Page 4 (VM resources, if virt platform)
-	tui_press_button "Next" 2>/dev/null || { tui_keys Tab; sleep 0.3; tui_keys Enter; }
-	sleep 2
+	# Next refuses an empty port list. Put a lab port in first.
+	tui_apply_lab_ports || true
+	_tui_next_until "VM Resources" || true
 else
 	echo "  ✗ FAIL: Interfaces page unclear"
 	_TUI_FAIL=$(( _TUI_FAIL + 1 ))
@@ -282,8 +314,7 @@ if echo "$_scr" | grep -qi "VM Resources\|CPU\|Memory\|Disk\|vCPU\|RAM"; then
 	done
 
 	# Press Next to go to review
-	tui_press_button "Next" 2>/dev/null || { tui_keys Tab; sleep 0.3; tui_keys Enter; }
-	sleep 2
+	_tui_next_until "Install Cluster" || true
 elif echo "$_scr" | grep -qi "Review\|Summary\|Install\|Confirm"; then
 	tui_pass "VM Resources page skipped (bare metal path)" "$_scr"
 fi

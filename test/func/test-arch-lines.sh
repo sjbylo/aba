@@ -523,15 +523,22 @@ else
 fi
 
 mkdir -p "$WORK/save/data"
+# The metadata heredoc moved inside the upgrade branch. Take the heredoc,
+# not a line range that used to sit at the old place.
+_meta_snippet=$(awk '
+	/cat > data\/aba-transfer-metadata.json/ {p=1; print; next}
+	p {print}
+	p && /^[[:space:]]*METADATA[[:space:]]*$/ {exit}
+' "$ROOT/scripts/reg-save.sh")
 (
 	cd "$WORK/save" || exit 1
 	unset ARCH
 	_bundle_ver=4.18.1 _bundle_chan=stable
-	eval "$(sed -n '241,248p' "$ROOT/scripts/reg-save.sh")"
+	eval "$_meta_snippet"
 	jq -r .architecture data/aba-transfer-metadata.json
 	jq -e 'has("digest_isc_sha256") | not' data/aba-transfer-metadata.json >/dev/null && echo no-digest-key
 	ARCH=ppc64le
-	eval "$(sed -n '241,248p' "$ROOT/scripts/reg-save.sh")"
+	eval "$_meta_snippet"
 	jq -r .architecture data/aba-transfer-metadata.json
 ) >"$WORK/meta.out" 2>/dev/null || true
 if grep -qx amd64 "$WORK/meta.out" && grep -qx ppc64le "$WORK/meta.out" && grep -qx no-digest-key "$WORK/meta.out"; then

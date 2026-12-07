@@ -48,6 +48,13 @@ sleep 5  # version lookup takes a moment
 tui_screenshot "pd-01-upgrade"
 
 _scr=$(tui_capture)
+# The fast channel can already be current. That hint sits in front of the picker.
+if echo "$_scr" | grep -qi "No upgrades available\|No Upgrades on"; then
+	tui_keys Enter
+	sleep 2
+	tui_screenshot "pd-01b-upgrade-picker"
+	_scr=$(tui_capture)
+fi
 if echo "$_scr" | grep -qi "Prepare Upgrade\|upgrade.*version\|target.*version\|Base version"; then
 	tui_pass "Prepare Upgrade picker appeared" "$_scr"
 
