@@ -20,10 +20,10 @@
 # =============================================================================
 
 # Semantic version (updated by build/release.sh at release time)
-ABA_VERSION=1.4.11
+ABA_VERSION=1.4.12
 
 # Build timestamp (updated by build/pre-commit-checks.sh)
-ABA_BUILD=20261203201834
+ABA_BUILD=20261207085030
 
 # Sanity check version and build timestamp at startup
 # FIXME: Can only use 'echo' here since can't locate the include_all.sh file yet

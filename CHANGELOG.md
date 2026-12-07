@@ -1,4 +1,11 @@
-## [Unreleased](https://github.com/sjbylo/aba/compare/v1.4.11...HEAD)
+## [Unreleased](https://github.com/sjbylo/aba/compare/v1.4.12...HEAD)
+
+---
+
+## [1.4.12](https://github.com/sjbylo/aba/releases/tag/v1.4.12) - 2026-12-07
+
+You can now easily stop/start & re-install a mirror on top of existing data dir, and aba now uses oc-mirror v2.1.0.
+
 
 ### Changed
 
