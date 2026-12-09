@@ -34,10 +34,10 @@ do
 	if govc folder.create "$vc_folder" >/dev/null 2>&1; then
 		for f in $folder_list
 		do
-			[ "$f" == "/" ] && aba_abort "Invalid folder name: '$msg_folder'" 
-			exec_cmd="govc folder.create \"$f\""
-			aba_debug "Running: $exec_cmd"
-			$exec_cmd
+			[ "$f" == "/" ] && aba_abort "Invalid folder name: '$msg_folder'"
+			# Do not store this in a string: the quotes would be part of the path govc receives.
+			aba_debug "Running: govc folder.create $f"
+			govc folder.create "$f"
 		done
 		[ $? -eq 0 ] && aba_info "Folder $f created!" || aba_info "Cannot create: '$f'"
 		break
