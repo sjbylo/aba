@@ -1976,9 +1976,15 @@ _operator_sets() {
 		fi
 	done
 
-	# Add operators from all checked sets (always, even if previously added)
-	local new_set
+	# Add operators from all checked sets (always, even if previously added).
+	# A set that was just turned on may name packages this version's catalogs
+	# do not have. Those stay out of the selection. Say so once, here.
+	local new_set _set_is_new _miss_text=""
+	local -a _set_miss=()
 	for new_set in "${!_newly_selected[@]}"; do
+		_set_is_new=1
+		[[ "${OP_SET_ADDED[$new_set]:-}" == "1" ]] && _set_is_new=0
+		_set_miss=()
 		local sf="$ABA_ROOT/templates/operator-set-$new_set"
 		if [[ -f "$sf" ]]; then
 			local line
@@ -1991,12 +1997,25 @@ _operator_sets() {
 				[[ -z "$line" ]] && continue
 				if awk -v name="$line" '$1 == name {found=1; exit} END {exit !found}' "$ABA_ROOT"/.index/*-index-v${version_short} 2>/dev/null; then
 					OP_BASKET["$line"]=1
+				elif [[ "$_set_is_new" -eq 1 ]]; then
+					_set_miss+=("$line")
 				fi
 			done < "$sf"
+		fi
+		if [[ "$_set_is_new" -eq 1 && ${#_set_miss[@]} -gt 0 ]]; then
+			_miss_text+="$new_set:\n"
+			local _m
+			for _m in "${_set_miss[@]}"; do
+				_miss_text+="  ${_m}\n"
+			done
 		fi
 		OP_SET_ADDED["$new_set"]=1
 		tui_log "Added operator set: $new_set"
 	done
+	if [[ -n "$_miss_text" ]]; then
+		dlg --backtitle "$(ui_backtitle)" --title "Operators Not in Catalog" \
+			--msgbox "These operators were not found in any ${version_short} catalog.\nThey will not be included in the image set for version ${version_short}.\n\n${_miss_text}" 0 0
+	fi
 	tui_log "After set selection — selection: ${#OP_BASKET[@]}, sets: ${!OP_SET_ADDED[*]}"
 }
 

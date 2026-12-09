@@ -95,6 +95,11 @@ _resolve_operators_json() {
 	# Track added operators for dedup
 	declare -A _added_ops
 	local _op_count=0
+	# One read of each catalog index. Lookup is then a hash, not a grep.
+	# First catalog in dist_catalogs wins (redhat, then certified, then community).
+	declare -A _idx_cat=()
+	declare -A _idx_channel=()
+	declare -A _idx_display=()
 
 	# Per-catalog package lists (arrays of JSON strings)
 	local _redhat_pkgs=()
@@ -109,7 +114,7 @@ _resolve_operators_json() {
 	fi
 
 	# Verify catalog index files exist
-	local _cat_errors=""
+	local _cat_errors="" _cat
 	for _cat in $(dist_catalogs); do
 		if [ ! -s "$ABA_ROOT/.index/${_cat}-index-v${catalog_ver}" ]; then
 			_cat_errors=1
@@ -126,10 +131,10 @@ _resolve_operators_json() {
 			"- Check access to registry is working: 'curl -IL http://registry.redhat.io/v2'"
 	fi
 
-	# Resolve a single operator: look up in index, add to the right catalog's package list
+	# Resolve a single operator: look up in the in-memory index, add to the right catalog's package list
 	_resolve_op() {
 		local _op="$1" _group_label="$2"
-		local _index_line _op_name _op_channel _op_display
+		local _found_cat _op_name _op_channel _op_display
 
 		# Skip duplicates
 		[ -n "${_added_ops[$_op]+x}" ] && {
@@ -137,23 +142,15 @@ _resolve_operators_json() {
 			return 0
 		}
 
-		# Find which catalog contains this operator (priority: redhat, certified, community)
-		local _found_cat=""
-		for _cat in $(dist_catalogs); do
-			if _index_line=$(grep "^$_op " "$ABA_ROOT/.index/${_cat}-index-v${catalog_ver}" 2>/dev/null); then
-				_found_cat="$_cat"
-				break
-			fi
-		done
-
+		_found_cat="${_idx_cat[$_op]:-}"   # ${var:-} is the value, or empty if that name was not stored
 		if [ -z "$_found_cat" ]; then
 			aba_warn "Operator '$_op' (from set '$_group_label') not found in any catalog for $(dist_display) $catalog_ver -- skipping" >&2
 			return 0
 		fi
 
-		_op_name=$(awk '{print $1}' <<< "$_index_line")
-		_op_channel=$(awk '{print $NF}' <<< "$_index_line")
-		_op_display=$(awk '{$1=""; $NF=""; gsub(/^ +| +$/, ""); print}' <<< "$_index_line")
+		_op_name=$_op
+		_op_channel=${_idx_channel[$_op]}
+		_op_display=${_idx_display[$_op]}
 
 		_added_ops["$_op"]=1
 		_op_count=$(( _op_count + 1 ))
@@ -177,20 +174,77 @@ _resolve_operators_json() {
 		esac
 	}
 
+	# Read each catalog once. A later lookup does not start grep or awk.
+	local _file _line _name _channel _display _n _i _op
+	local -a _f=() _op_names=()
+	for _cat in $(dist_catalogs); do
+		_file="$ABA_ROOT/.index/${_cat}-index-v${catalog_ver}"
+		[ -s "$_file" ] || continue
+		while IFS= read -r _line || [ -n "$_line" ]; do
+			[ -n "$_line" ] || continue
+			read -ra _f <<< "$_line"          # split the line into the array _f
+			_n=${#_f[@]}                   # ${#arr[@]} is how many words
+			[ "$_n" -ge 1 ] || continue
+			_name=${_f[0]}                 # ${_f[0]} is the first word
+			# An earlier catalog already owns this name.
+			[ -n "${_idx_cat[$_name]+x}" ] && continue   # ${var+x} is set when the key exists
+			_channel=${_f[$((_n - 1))]}    # last word
+			_display=""
+			if [ "$_n" -gt 2 ]; then
+				_display=${_f[1]}
+				_i=2
+				while [ "$_i" -lt $((_n - 1)) ]; do
+					_display+=" ${_f[_i]}"   # ${_f[i]} is word number i; += appends it
+					_i=$((_i + 1))
+				done
+			fi
+			_idx_cat[$_name]=$_cat
+			_idx_channel[$_name]=$_channel
+			_idx_display[$_name]=$_display
+		done < "$_file"
+	done
+
 	# Build source label for the info line
 	local _src_parts=""
 	[ "$op_sets" ] && _src_parts="op_sets: $op_sets"
 	[ "$ops" ] && _src_parts="${_src_parts:+$_src_parts, }ops: $ops"
 	aba_info "Adding operators to the image-set config file [$_src_parts] (catalog v$catalog_ver) ..." >&2
 
+	# Color the name list once. Stderr: stdout of this function is the JSON.
+	# Same test as echo_white, but fd 1 here is the JSON pipe, so test stderr.
+	local _color_names=0 _ncolors=0
+	if [ -z "${PLAIN_OUTPUT:-}" ] && [ -t 2 ]; then
+		_ncolors=$(tput colors 2>/dev/null || echo 0)
+		[ "${_ncolors:-0}" -ge 8 ] && _color_names=1
+	fi
+
 	# Process operator sets
+	local _set_name
 	for _set_name in $(echo "$op_sets" | tr "," " "); do
 		if [ -s "$ABA_ROOT/templates/operator-set-${_set_name}" ]; then
+			_op_names=()
+			while IFS= read -r _line || [ -n "$_line" ]; do
+				_line=${_line%%#*}         # ${var%%pat} drops from the first # to the end
+				_line="${_line#"${_line%%[![:space:]]*}"}"   # trim left
+				_line="${_line%"${_line##*[![:space:]]}"}"   # trim right
+				[ -n "$_line" ] || continue
+				_op_names+=("$_line")      # append one name
+			done < "$ABA_ROOT/templates/operator-set-${_set_name}"
+
 			aba_info -n "${_set_name}: " >&2
-			for _op in $(sed -e 's/#.*//' -e '/^\s*$/d' -e 's/^\s*//g' -e 's/\s*$//g' "$ABA_ROOT/templates/operator-set-${_set_name}"); do
-				echo_white -n "$_op " >&2
-				_resolve_op "$_op" "$_set_name"
-			done
+			if [ "${#_op_names[@]}" -gt 0 ]; then   # ${#arr[@]} is how many names
+				[ "$_color_names" -eq 1 ] && tput setaf 7 >&2
+				for _op in "${_op_names[@]}"; do
+					echo -n "$_op " >&2
+				done
+				[ "$_color_names" -eq 1 ] && tput sgr0 >&2
+			fi
+			echo >&2
+			if [ "${#_op_names[@]}" -gt 0 ]; then
+				for _op in "${_op_names[@]}"; do
+					_resolve_op "$_op" "$_set_name"
+				done
+			fi
 		else
 			aba_warn \
 				"Missing operator set file: 'templates/operator-set-${_set_name}'." \
@@ -200,15 +254,31 @@ _resolve_operators_json() {
 
 	# Process individual operators
 	if [ "$ops" ]; then
-		echo >&2
-		aba_info -n "misc: " >&2
-		for _op in $(echo "$ops" | tr "," " "); do
-			echo_white -n "$_op " >&2
-			_resolve_op "$_op" "misc"
+		_op_names=()
+		IFS=',' read -ra _f <<< "$ops"   # split the comma list into _f
+		for _op in "${_f[@]}"; do
+			_op="${_op#"${_op%%[![:space:]]*}"}"   # trim left
+			_op="${_op%"${_op##*[![:space:]]}"}"   # trim right
+			[ -n "$_op" ] || continue
+			_op_names+=("$_op")      # append one name
 		done
+
+		aba_info -n "misc: " >&2
+		if [ "${#_op_names[@]}" -gt 0 ]; then   # ${#arr[@]} is how many names
+			[ "$_color_names" -eq 1 ] && tput setaf 7 >&2
+			for _op in "${_op_names[@]}"; do
+				echo -n "$_op " >&2
+			done
+			[ "$_color_names" -eq 1 ] && tput sgr0 >&2
+		fi
+		echo >&2
+		if [ "${#_op_names[@]}" -gt 0 ]; then
+			for _op in "${_op_names[@]}"; do
+				_resolve_op "$_op" "misc"
+			done
+		fi
 	fi
 
-	echo >&2
 	aba_debug "Number of operators included: $_op_count" >&2
 
 	# Build the JSON array of catalog objects
