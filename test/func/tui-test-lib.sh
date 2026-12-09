@@ -1869,6 +1869,13 @@ tui_reset_named() {
 			tui_ensure_ip_free "$_ip" || echo "  Reset: $_ip still in use"
 		else
 			echo "  Reset: $_ip is free"
+			# aba delete aborts when cluster.conf is already gone, and the
+			# directory keeps .install-complete. The TUI then refuses the name.
+			# The VM is gone, so the leftover directory can go too.
+			if $_TUI_SSH "test -d ~/aba/$_name && test ! -f ~/aba/$_name/cluster.conf"; then
+				echo "  Reset: removing leftover ~/aba/$_name (no cluster.conf, $_ip free)"
+				$_TUI_SSH "rm -rf ~/aba/$_name"
+			fi
 		fi
 	done
 	_lab_starting_ip="$_save_ip"
@@ -1879,7 +1886,8 @@ tui_reset_named() {
 }
 
 # Delete every throwaway lab cluster (see tui_lab_cluster_ips) except keepers.
-# aba delete --force only. The TUI is not asked to delete leftovers.
+# aba delete --force. A directory with no cluster.conf is removed once its
+# lab IP is free. The TUI is not asked to delete leftovers.
 # sno4 is 10.0.1.204, which okd-vmw holds. Do not sweep that name.
 # Usage: tui_sweep_throwaway_clusters [keep_name ...]
 #   tui_sweep_throwaway_clusters sno          # free BM leftovers, keep sno
