@@ -1,0 +1,117 @@
+name: Update star-history PNG
+
+on:
+  schedule:
+    - cron: '17 3 * * *' # 03:17 UTC, 11:17 Singapore
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-chart:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Fetch GitHub star history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate --slurp \
+            "repos/${GITHUB_REPOSITORY}/stargazers/history?per_page=100" \
+            > star-history.json
+
+      - name: Install chart dependency
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-matplotlib
+
+      - name: Generate PNG with year labels
+        env:
+          MPLBACKEND: Agg
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from collections import defaultdict
+          from datetime import datetime, timedelta, timezone
+
+          import matplotlib.dates as mdates
+          import matplotlib.pyplot as plt
+
+          with open("star-history.json", encoding="utf-8") as f:
+              pages = json.load(f)
+
+          # Pages are newest-first. Fold them into one daily series.
+          weeks = [week for page in pages for week in page]
+          daily = defaultdict(int)
+          for week in weeks:
+              start = datetime.fromtimestamp(
+                  week["week"], tz=timezone.utc
+              ).date()
+              for offset, stars in enumerate(week["days"]):
+                  daily[start + timedelta(days=offset)] += stars
+
+          if not any(daily.values()):
+              raise SystemExit("star history has no stars")
+
+          today = datetime.now(timezone.utc).date()
+          first = next(day for day in sorted(daily) if daily[day])
+          dates = [day for day in sorted(daily) if first <= day <= today]
+          total = 0
+          cumulative = []
+          for day in dates:
+              total += daily[day]
+              cumulative.append(total)
+
+          fig, ax = plt.subplots(figsize=(14, 7), dpi=160)
+          ax.plot(dates, cumulative, color="#0969da", linewidth=2.5)
+          ax.fill_between(dates, cumulative, color="#0969da", alpha=0.12)
+
+          ax.set_title(
+              f"{os.environ['GITHUB_REPOSITORY']} — GitHub stars over time",
+              fontsize=18,
+              fontweight="bold",
+              loc="left",
+          )
+          ax.set_ylabel("Cumulative stars received")
+          # Year ticks stay inside the series, so a December point is not labeled as next year.
+          ax.set_xlim(dates[0], dates[-1])
+          year_ticks = []
+          for year in range(dates[0].year, dates[-1].year + 1):
+              tick = datetime(year, 1, 1).date()
+              if tick < dates[0]:
+                  tick = dates[0]
+              if tick not in year_ticks and tick <= dates[-1]:
+                  year_ticks.append(tick)
+          ax.set_xticks(year_ticks)
+          ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+          ax.xaxis.set_minor_locator(mdates.MonthLocator([1, 4, 7, 10]))
+          ax.grid(axis="y", alpha=0.25)
+          ax.spines[["top", "right"]].set_visible(False)
+          ax.annotate(
+              str(cumulative[-1]),
+              xy=(dates[-1], cumulative[-1]),
+              xytext=(-8, 8),
+              textcoords="offset points",
+              ha="right",
+              fontsize=12,
+              color="#0969da",
+              fontweight="bold",
+          )
+
+          fig.tight_layout()
+          fig.savefig("aba-star-history.png", dpi=200)
+          PY
+
+      - name: Replace chart on latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh release view \
+            --repo "${GITHUB_REPOSITORY}" \
+            --json tagName --jq '.tagName')"
+
+          gh release upload "${tag}" aba-star-history.png \
+            --clobber \
+            --repo "${GITHUB_REPOSITORY}"
