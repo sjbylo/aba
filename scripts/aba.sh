@@ -1662,7 +1662,7 @@ for i in imgs:
 				shift
 				exec $ABA_ROOT/scripts/cluster-import.sh "$@"
 				;;
-			tui|ssh|run|bundle|bundle-primed|info|login|shell|terminal|term|getco|unstick|day2|day2-ntp|day2-osus|day2-virt|upgrade|upgrade-mon|shutdown|startup|rescue|create|ls|start|stop|kill|poweroff|delete|refresh|upload|install|write-usb|deploy-primed|deploy|transfer-primed|transfer)
+			tui|ssh|run|bundle|bundle-primed|info|login|setpassword|shell|terminal|term|getco|unstick|day2|day2-ntp|day2-osus|day2-virt|upgrade|upgrade-mon|shutdown|startup|rescue|create|ls|start|stop|kill|poweroff|delete|refresh|upload|install|write-usb|deploy-primed|deploy|transfer-primed|transfer)
 					# These are processed directly in code below, bypassing Make
 					:
 					;;
@@ -1774,7 +1774,7 @@ if [ "$cur_target" ]; then
 	# A partial aba/<name> (directory there, cluster.conf gone) is restored
 	# in place from its backup. Restoring into a child would nest <name>/<name>.
 	case $cur_target in
-		info|login|shell|terminal|term|getco|unstick|day2|day2-ntp|day2-osus|day2-virt|upgrade|upgrade-mon|shutdown|startup|rescue|create|ls|kill|poweroff|delete|refresh|upload|write-usb|deploy-primed|deploy)
+		info|login|setpassword|shell|terminal|term|getco|unstick|day2|day2-ntp|day2-osus|day2-virt|upgrade|upgrade-mon|shutdown|startup|rescue|create|ls|kill|poweroff|delete|refresh|upload|write-usb|deploy-primed|deploy)
 			if [ ! -f cluster.conf ]; then
 				_cn=$(basename "$PWD")
 				_recreated=false
@@ -1885,6 +1885,15 @@ if [ "$cur_target" ]; then
 		;;
 		login)
 			$ABA_ROOT/scripts/show-cluster-login.sh
+			exit
+		;;
+		setpassword)
+			# A password on the command line would be ignored and left in the shell history.
+			if [ -n "${BUILD_COMMAND:-}" ]; then
+				aba_abort "setpassword reads the new password from standard input." \
+					"Pipe it in: printf '%s\n' '<password>' | aba -d <cluster> setpassword"
+			fi
+			$ABA_ROOT/scripts/cluster-set-password.sh
 			exit
 		;;
 		shell)

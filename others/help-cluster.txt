@@ -72,6 +72,7 @@ Related commands (run with --dir <cluster> or from inside the cluster directory)
   aba [-d <cluster>] terminal             # Interactive shell logged into the cluster (oc ready)
   aba [-d <cluster>] shell                # Output KUBECONFIG export (use: eval $(aba -d mycluster shell))
   aba [-d <cluster>] login                # Show cluster login credentials
+  aba [-d <cluster>] setpassword          # Set the kubeadmin password (read from stdin)
   aba [-d <cluster>] getco                # Show cluster version and operator status
   aba [-d <cluster>] shutdown [--wait]    # Gracefully shut down the cluster (any platform)
   aba [-d <cluster>] startup              # Gracefully start up the cluster (any platform; bare metal: asks to power on via bmc.conf)

@@ -43,6 +43,7 @@ plan_tests \
     "ABI config: diff against known-good examples" \
     "Make regen: install-config.yaml tracks image_source" \
     "SNO: install cluster" \
+    "SNO: kubeadmin password can be changed" \
     "SNO: verify operators from all catalogs" \
     "Day2: injects mirror creds when pull secret stripped" \
     "Import: multi-mirror day2 CA and CatalogSource naming" \
@@ -316,6 +317,18 @@ e2e_run "Apply day2 configuration" "aba --dir $SNO day2"
 
 e2e_run "Verify CatalogSources present after day2" \
     "aba --dir $SNO run --cmd 'oc get catalogsource -n openshift-marketplace --no-headers' | grep ."
+
+test_end
+
+# ============================================================================
+# 8b. Prove setpassword on the cluster that just installed.
+# The password is generated inside the script so it never appears in the
+# command that e2e_run writes to the log.
+# ============================================================================
+test_begin "SNO: kubeadmin password can be changed"
+
+e2e_run "Change kubeadmin password and log in with the new one" \
+    "test/e2e/scripts/verify-kubeadmin-password.sh $SNO"
 
 test_end
 

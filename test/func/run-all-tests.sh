@@ -180,6 +180,7 @@ unit_tests=(
 	test/func/test-install-stamp.sh
 	test/func/test-console-hosts.sh
 	test/func/test-cluster-info-card.sh
+	test/func/test-set-password.sh
 	test/func/test-install-guard-stale-vms.sh
 	test/func/test-cluster-clean-gate.sh
 	test/func/test-oc-mirror-url.sh
