@@ -646,10 +646,10 @@ Then continue from the [Load the images from disk into the mirror registry](#loa
 
 ## Data-Directory Transfer Workflow
 
-> **Note:** This is a new workflow that is currently being tested. Please report any issues.
-
 An alternative to `aba bundle` for air-gapped environments: instead of saving images to tar archives, copy the registry's **data directory** directly.
 This avoids the extra disk space requirements when using the oc-mirror workflow, which can be useful when the registry data is very large.
+
+Run the commands below from the aba repository. The `mirror` directory must already exist (`aba`, or `aba mirror --name mirror`).
 
 ### How it works
 
@@ -657,32 +657,45 @@ This avoids the extra disk space requirements when using the oc-mirror workflow,
 2. Stop the registry so the data directory is consistent (no writes during copy).
 3. Transfer the data directory and a small metadata directory to the disconnected side.
 4. Install (or restart) the registry on the disconnected side using the transferred data.
-5. Run `aba day2` against any existing and running clusters to configure OperatorHub, IDMS/ITMS, and release signatures.
+5. Run `aba day2` against any existing and running clusters to configure OperatorHub, IDMS/ITMS, release signatures, and registry CA trust.
 
 ### Scenario A: Fresh install on disconnected side
 
-When the disconnected side does **not** yet have a registry:
+Use this when the disconnected side has no registry yet.
+
+Use the **same vendor** on both sides. `reg_vendor=auto` installs Quay on x86_64 and Docker on ARM. Select OMR with `--vendor omr`. OMR v3 runs on RHEL 9 or RHEL 10. On RHEL 8 use `--vendor quay` or `--vendor docker`.
+
+`--data-dir` is the parent directory. The registry stores its files in a subdirectory of that parent:
+
+- Quay: `$data_dir/quay-install`
+- OMR: `$data_dir/omr`
+- Docker: `$data_dir/docker-reg`
+
+Copy the parent (the value of `--data-dir`), and pass that same parent on the disconnected side. With the default `data_dir=~`, a Quay registry's files are `~/quay-install` and an OMR registry's files are `~/omr`.
 
 ```bash
 # ── Connected side ──
-aba -d mirror install
+aba -d mirror install --vendor omr --data-dir ~/regdata
 aba -d mirror sync
 aba -d mirror stop                  # Quiesce registry for safe copy
 
 # Transfer to portable media:
-#   1. Registry data dir (e.g. ~/omr/)                         — large
-#   2. mirror/data/working-dir/cluster-resources/                   — ~20KB (needed for day2)
+#   1. ~/regdata/                                         — the data_dir parent (large)
+#   2. mirror/data/working-dir/cluster-resources/         — ~20KB (needed for day2)
 
 aba -d mirror start                 # Resume connected registry
 
 # ── Disconnected side ──
-# ABA already installed (via an earlier 'aba bundle' install)
-# Copy data dir from portable media to the disconnected host
+# ABA is already installed from a light bundle. That bundle must include the
+# registry installer under mirror/omr, mirror/quay, or mirror/docker, which
+# `aba -d mirror install` downloads on the connected side.
+# Copy ~/regdata from portable media to the same path on this host.
 
-# OMR v3 runs on RHEL 9 or RHEL 10. On RHEL 8 use --vendor quay or --vendor docker.
-aba -d mirror install --reg-host registry.disco.com --vendor omr --data-dir /path/to/data
+aba -d mirror install --reg-host registry.disco.com --vendor omr --data-dir ~/regdata
 
-# Copy cluster-resources into the ABA tree:
+# cluster-resources is not inside the registry data directory.
+# Create the destination first, from the aba repo root:
+mkdir -p mirror/data/working-dir
 cp -a /media/cluster-resources/ mirror/data/working-dir/cluster-resources/
 
 # Now cluster install + day2 work:
@@ -692,7 +705,7 @@ aba -d <cluster> day2
 
 ### Scenario B: Update an existing registry on disconnected side
 
-When the disconnected side **already has a running registry** (from an earlier bundle, data-dir transfer, or `aba load`):
+When the disconnected side **already has a running registry** (from an earlier bundle, data-dir transfer, or `aba load`). Stop it before replacing the data directory. Replace the same `--data-dir` parent, using the same vendor.
 
 ```bash
 # ── Connected side ──
@@ -700,25 +713,26 @@ aba -d mirror sync                  # Get latest images
 aba -d mirror stop
 
 # Transfer to portable media:
-#   1. Registry data dir
+#   1. The data_dir parent (for example ~/regdata/)
 #   2. mirror/data/working-dir/cluster-resources/
 
 aba -d mirror start
 
 # ── Disconnected side ──
 aba -d mirror stop                  # Quiesce existing registry
-# Replace data dir contents from portable media (cp or rsync)
-# Copy cluster-resources:
+# Replace the data_dir parent from portable media (cp or rsync)
+mkdir -p mirror/data/working-dir
 cp -a /media/cluster-resources/ mirror/data/working-dir/cluster-resources/
 aba -d mirror start                 # Restart with updated data
-aba -d <cluster> day2               # Apply updated IDMS/CatalogSource/signatures
+aba -d <cluster> day2               # Apply updated IDMS/CatalogSource/signatures and CA trust
 ```
 
 ### Important notes
 
 - **Stop before copying:** `aba -d mirror stop` ensures the data directory is consistent (no in-flight writes). `aba -d mirror start` brings it back afterward.
-- **Server certificate:** `aba install` and `aba start` reissue the server certificate for this host from the CA key in the data directory. The CA file is kept.
-- **cluster-resources is required for day2:** The `mirror/data/working-dir/cluster-resources/` directory (~20KB, 5 files) contains IDMS/ITMS, CatalogSource, and release signature manifests generated by oc-mirror. Without it, `aba day2` cannot configure the cluster.
+- **Same vendor, same parent:** The disconnected `aba install` or `aba start` must use the vendor and `--data-dir` parent that produced the copy.
+- **Server certificate:** `aba install` and `aba start` reissue the server certificate for this host from the CA in the data directory. The CA file is kept. `aba day2` updates the cluster's trust of that CA when the CA has changed.
+- **cluster-resources is required for day2:** The `mirror/data/working-dir/cluster-resources/` directory (~20KB, 5 files) contains IDMS/ITMS, CatalogSource, and release signature manifests generated by oc-mirror. It is not inside the registry data directory. `mirror/data/working-dir` has to exist before the `cp`. Without these files, `aba day2` cannot configure the cluster.
 - **Subsequent updates:** After the initial data-dir transfer, you can either repeat the data-dir transfer workflow or switch to the standard [save/transfer/load](#air-gapped-transfer) protocol.
 
 [Back to top](#quick-start)
