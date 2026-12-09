@@ -409,6 +409,36 @@ tui_pre_cleanup() {
 	echo "  Disk free after: ${_after} GB (freed ${_freed} GB)"
 }
 
+# Drop a leftover ocp_upgrade_to so Mirror Payload builds an imageset for
+# the configured release. A running TUI keeps the old value in its
+# environment after the line is gone, so this also stops that TUI.
+# The next start reads the file. A test that needs a target sets one
+# after this, then starts the TUI.
+# Pass an ssh command to clear another host's file and leave this
+# test's TUI running (disco-workflow clears conno before aba bundle).
+# Usage: tui_clear_upgrade_target
+#        tui_clear_upgrade_target "$_SSH_CONNO"
+tui_clear_upgrade_target() {
+	local _ssh="${1:-$_TUI_SSH}"
+	local _had
+	_had=$( $_ssh "grep -c '^ocp_upgrade_to=' ~/aba/mirror/mirror.conf 2>/dev/null || true" 2>/dev/null || echo 0)
+	_had=${_had//[^0-9]/}
+	: "${_had:=0}"
+	$_ssh "cd ~/aba && sed -i '/^ocp_upgrade_to=/d' mirror/mirror.conf" 2>/dev/null || true
+	if [[ "$_had" -eq 0 ]]; then
+		return 0
+	fi
+	echo "  Cleared leftover ocp_upgrade_to"
+	# $1 set: file-only clear on another host.
+	if [[ -n "${1:-}" ]]; then
+		return 0
+	fi
+	if tui_session_alive 2>/dev/null; then
+		echo "  Stopping TUI so it does not keep the old upgrade target"
+		tui_stop
+	fi
+}
+
 # --- Core helpers ---
 
 # Run an SSH command with retry.  On first failure, wait and retry once.
@@ -1318,6 +1348,20 @@ tui_ensure_mirror_installed() {
 		echo "  Start failed — reinstalling local registry..."
 	else
 		echo "  Mirror not installed — installing local registry via CLI (prereq)..."
+	fi
+	# `aba install` aborts when anything answers on :8443. Deleting the data
+	# directory does not stop that container. Uninstall through ABA first,
+	# while state.sh still names it.
+	if tui_mirror_listening; then
+		echo "  :8443 is in use and this mirror is not installed — aba uninstall"
+		if ! $_TUI_SSH "test -d ~/aba/mirror" 2>/dev/null; then
+			$_TUI_SSH "cd ~/aba && aba mirror --name mirror" 2>&1 | tail -20
+		fi
+		tui_reset_mirror
+	fi
+	if tui_mirror_listening; then
+		echo "  ✗ FAIL: :8443 is still in use after aba uninstall" >&2
+		return 1
 	fi
 	# Wipe leftovers a host wipe can leave behind (podman secrets, quay-install)
 	# that block `aba install` with "Stale registry state detected".

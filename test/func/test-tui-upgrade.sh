@@ -43,7 +43,7 @@ echo "--- 0. Verify cluster and resolve upgrade target ---"
 
 # A candidate left in mirror.conf makes the next save or bundle abort.
 # Drop it before the cluster check, so a missing cluster still clears it.
-$_TUI_SSH "cd ~/aba && sed -i '/^ocp_upgrade_to=/d' mirror/mirror.conf" 2>/dev/null || true
+tui_clear_upgrade_target
 
 _inst=$($_TUI_SSH "test -f ~/aba/$_CLUSTER/.install-complete && echo yes || echo no")
 if [[ "$_inst" != "yes" ]]; then
@@ -123,8 +123,7 @@ _upg_restore_ops() {
 		echo "  Restored ocp_channel=${_upg_channel_from}"
 		_upg_channel_from=""
 	fi
-	$_TUI_SSH "cd ~/aba && sed -i '/^ocp_upgrade_to=/d' mirror/mirror.conf" 2>/dev/null || true
-	echo "  Cleared ocp_upgrade_to"
+	tui_clear_upgrade_target
 }
 tui_set_aba_conf ops cincinnati-operator
 echo "  Set ops=cincinnati-operator so the sync mirrors the OSUS catalog"

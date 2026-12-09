@@ -74,6 +74,9 @@ else
 	fi
 	tui_pass "Conno mirror available"
 
+	# A leftover upgrade target makes save/bundle abort.
+	tui_clear_upgrade_target "$_SSH_CONNO"
+
 	# Create full bundle (includes save + packaging)
 	echo "  Creating bundle on conno (this takes 30-60 min for save)..."
 	echo "  Command: aba bundle --out $_BUNDLE_DEST --force"

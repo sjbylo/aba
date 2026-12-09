@@ -16,6 +16,7 @@ tui_deploy_code
 tui_pre_cleanup
 # Registry and image data gone, so this test installs and then syncs.
 tui_reset_mirror
+tui_clear_upgrade_target
 echo ""
 
 # Pre-check: pull secret

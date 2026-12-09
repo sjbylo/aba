@@ -80,6 +80,11 @@ export _TUI_LOCK_HELD=1
 # shellcheck disable=SC1091
 source test/func/tui-test-lib.sh
 
+# A leftover ocp_upgrade_to makes the first Mirror Payload imageset use a
+# candidate this suite did not choose. Drop it before any test launches
+# the TUI. The upgrade test sets its own target later.
+tui_clear_upgrade_target
+
 _tui_all_exit_sweep() {
 	if [[ "${TUI_SKIP_DELETE:-0}" == "1" ]]; then
 		echo "Suite EXIT: TUI_SKIP_DELETE=1 — leaving clusters"
