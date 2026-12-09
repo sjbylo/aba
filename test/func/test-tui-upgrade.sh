@@ -1,7 +1,8 @@
 #!/bin/bash
 # Test: TUI cluster upgrade — reuses the already-installed cluster
-# Resolves a valid upgrade target from the OCP release graph, syncs upgrade
-# images via TUI, runs day2 via TUI, then upgrades via TUI.
+# Target is a fast GA, the same rule as the e2e upgrade suite: the z-stream
+# when one exists, otherwise the next fast GA. Candidate releases are not
+# targets. Syncs that version via TUI, runs day2 via TUI, then upgrades.
 #
 # DESTRUCTIVE: modifies mirror.conf (ocp_upgrade_to), re-syncs mirror,
 # runs day2, and upgrades the cluster to a newer version.
@@ -40,6 +41,10 @@ echo ""
 # ============================================================================
 echo "--- 0. Verify cluster and resolve upgrade target ---"
 
+# A candidate left in mirror.conf makes the next save or bundle abort.
+# Drop it before the cluster check, so a missing cluster still clears it.
+$_TUI_SSH "cd ~/aba && sed -i '/^ocp_upgrade_to=/d' mirror/mirror.conf" 2>/dev/null || true
+
 _inst=$($_TUI_SSH "test -f ~/aba/$_CLUSTER/.install-complete && echo yes || echo no")
 if [[ "$_inst" != "yes" ]]; then
 	echo "  ✗ FAIL: Cluster '$_CLUSTER' is not installed. This test only upgrades an existing cluster."
@@ -61,49 +66,36 @@ echo "  Cluster running: $_current_ver"
 tui_pass "Cluster is installed and reachable"
 
 # ============================================================================
-# 1. Resolve upgrade target from the OCP release graph
+# 1. Resolve upgrade target on fast
 # ============================================================================
 echo ""
 echo "--- 1. Resolve upgrade target ---"
 
 _target_ver=""
 
-# Query the OCP channel for versions that $_current_ver can upgrade to
-echo "  Querying OCP release channel for upgrade targets..."
+# Same channel as the e2e upgrade suite. fetch_upgrade_targets on fast
+# prints the same-minor z-stream first, then the next minor's latest GA.
+# From the e2e install version that next line is the e2e upgrade target.
+# A version with -rc or -ec is not a target.
+echo "  Querying fast for a GA upgrade from $_current_ver..."
 _target_ver=$($_TUI_SSH "
-	cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh && . aba.conf
-	_channel=\${ocp_channel:-stable}
-	fetch_upgrade_targets '$_current_ver' \"\$_channel\" 2>/dev/null \
-		| awk '{print \$2}' | sort -rV | head -1
-" 2>/dev/null || true)
-
-if [[ -n "$_target_ver" ]]; then
-	echo "  Upgrade target from channel: $_target_ver"
-else
-	# Fallback: try the next z-stream
-	echo "  No target from upgrade graph — trying next z-stream..."
-	_major_minor=$(echo "$_current_ver" | cut -d. -f1,2)
-	_patch=$(echo "$_current_ver" | cut -d. -f3)
-	_next_patch=$(( _patch + 1 ))
-	_candidate="${_major_minor}.${_next_patch}"
-	_exists=$($_TUI_SSH "
-		cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh && . aba.conf
-		_channel=\${ocp_channel:-stable}
-		fetch_all_versions \"\$_channel\" '$_major_minor' 2>/dev/null \
-			| grep -qF '$_candidate' && echo yes || echo no
-	" 2>/dev/null || echo "no")
-	if [[ "$_exists" == "yes" ]]; then
-		_target_ver="$_candidate"
-		echo "  Next z-stream exists in channel: $_target_ver"
+	cd ~/aba && ABA_ROOT=\$HOME/aba source scripts/include_all.sh
+	_out=\$(fetch_upgrade_targets '$_current_ver' fast 2>/dev/null) || true
+	_pick=\$(printf '%s\n' \"\$_out\" | awk -F'\t' '\$1==\"zstream\" && \$2 ~ /^[0-9]+\\.[0-9]+\\.[0-9]+\$/ { print \$2; exit }')
+	if [ -z \"\$_pick\" ]; then
+		_pick=\$(printf '%s\n' \"\$_out\" | awk -F'\t' '\$2 ~ /^[0-9]+\\.[0-9]+\\.[0-9]+\$/ { print \$2; exit }')
 	fi
-fi
+	printf '%s\n' \"\$_pick\"
+" 2>/dev/null || true)
+_target_ver=$(printf '%s' "$_target_ver" | tr -d '[:space:]')
 
 if [[ -z "$_target_ver" ]]; then
-	echo "  Channel has no version newer than $_current_ver."
-	tui_pass "No newer release than $_current_ver in this channel"
+	echo "  Fast has no GA version newer than $_current_ver."
+	tui_pass "No newer fast GA than $_current_ver"
 	tui_summary
 	exit 0
 fi
+echo "  Upgrade target: $_target_ver on fast"
 
 echo "  Upgrade plan: $_current_ver → $_target_ver"
 tui_pass "Valid upgrade target resolved"
@@ -119,14 +111,36 @@ echo "--- 2. Sync upgrade images ($_target_ver) ---"
 # in cleanup. imagesetconf below reads aba.conf.
 _upg_ops=$(tui_get_aba_conf ops)
 _upg_ops_saved=yes
+_upg_channel_from=""
 _upg_restore_ops() {
-	[ "${_upg_ops_saved:-no}" = yes ] || return 0
-	tui_set_aba_conf ops "${_upg_ops}"
-	_upg_ops_saved=no
-	echo "  Restored ops=${_upg_ops:-<empty>}"
+	if [ "${_upg_ops_saved:-no}" = yes ]; then
+		tui_set_aba_conf ops "${_upg_ops}"
+		_upg_ops_saved=no
+		echo "  Restored ops=${_upg_ops:-<empty>}"
+	fi
+	if [ -n "${_upg_channel_from:-}" ]; then
+		tui_set_aba_conf ocp_channel "$_upg_channel_from"
+		echo "  Restored ocp_channel=${_upg_channel_from}"
+		_upg_channel_from=""
+	fi
+	$_TUI_SSH "cd ~/aba && sed -i '/^ocp_upgrade_to=/d' mirror/mirror.conf" 2>/dev/null || true
+	echo "  Cleared ocp_upgrade_to"
 }
 tui_set_aba_conf ops cincinnati-operator
 echo "  Set ops=cincinnati-operator so the sync mirrors the OSUS catalog"
+
+# The picker checks the path from aba.conf. That base has to be the cluster.
+_upg_channel_now=$(tui_get_aba_conf ocp_channel)
+if [[ "$_upg_channel_now" != "fast" ]]; then
+	_upg_channel_from="$_upg_channel_now"
+	tui_set_aba_conf ocp_channel fast
+	echo "  Channel set to fast (was ${_upg_channel_now:-<empty>})"
+fi
+_base_ver=$(tui_get_aba_conf ocp_version)
+if [[ -n "$_current_ver" && "$_base_ver" != "$_current_ver" ]]; then
+	tui_set_aba_conf ocp_version "$_current_ver"
+	echo "  Base version set to $_current_ver (was ${_base_ver:-<empty>})"
+fi
 
 # Set ocp_upgrade_to and force-regenerate imageset-config so sync includes the target
 $_TUI_SSH "cd ~/aba && aba -d mirror --upgrade-to $_target_ver && aba --force -d mirror imagesetconf" 2>&1 | tail -5
@@ -136,6 +150,9 @@ if [[ "$_upgrade_to" == "$_target_ver" ]]; then
 else
 	echo "  ✗ FAIL: Failed to set ocp_upgrade_to (got: $_upgrade_to)"
 	_TUI_FAIL=$(( _TUI_FAIL + 1 ))
+	_upg_restore_ops || true
+	tui_summary
+	exit 1
 fi
 
 # Sync upgrade images via TUI: Mirror Payload → Prepare Upgrade
@@ -173,22 +190,20 @@ _nav_prepare_upgrade() {
 			continue
 		fi
 
-		# Fast-channel version list. Item 2 is "Current target". The list
-		# has no Manual/Change-base text, so the Next branch below never saw it
-		# and the sync waiter sat on this menu.
-		if echo "$_s" | grep -qi "Select target upgrade version\|Current target"; then
-			tui_keys 2
-			sleep 0.3
-			tui_keys Enter
+		# The target is already in mirror.conf, so it is the default row.
+		# Next accepts that row. This screen also contains "Current target",
+		# so it must be handled before the bare list shortcut below.
+		if echo "$_s" | grep -qi "Manual entry\|Change base\|Change channel"; then
+			tui_press_button "Next" 2>/dev/null || tui_keys Enter
 			sleep 2
 			continue
 		fi
 
-		# Version picker: select target version then press Next
-		if echo "$_s" | grep -qi "$_target_ver.*Manual\|Manual.*entry\|Change base\|Change channel"; then
-			tui_select_item "$_target_ver" 2>/dev/null || tui_keys Enter
-			sleep 1
-			tui_press_button "Next" 2>/dev/null || tui_keys Enter
+		# Version list with no Next/Change-base row. Item 2 is the target.
+		if echo "$_s" | grep -qi "Select target upgrade version\|Current target"; then
+			tui_keys 2
+			sleep 0.3
+			tui_keys Enter
 			sleep 2
 			continue
 		fi
@@ -584,9 +599,8 @@ fi
 echo ""
 echo "--- 6. Cleanup ---"
 
-# Remove upgrade target from mirror.conf
-$_TUI_SSH "cd ~/aba && sed -i '/^ocp_upgrade_to=/d' mirror/mirror.conf 2>/dev/null" || true
-echo "  Cleared ocp_upgrade_to from mirror.conf"
+# Drops ocp_upgrade_to as well, so a later save or bundle does not
+# inherit this run's target.
 _upg_restore_ops || true
 
 tui_cleanup
