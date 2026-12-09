@@ -13,7 +13,9 @@
 _TUI_HOST="${TUI_TEST_HOST:-conno.example.com}"
 _TUI_SESSION="${TUI_TEST_SESSION:-tui-test}"
 _TUI_SSH_CFG="$HOME/.aba/ssh.conf"
-_TUI_SSH="ssh -F $_TUI_SSH_CFG $_TUI_HOST"
+# On the command line so a torn ssh.conf cannot ask the tty to accept a host key.
+_TUI_SSH_BATCH="-o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+_TUI_SSH="ssh -F $_TUI_SSH_CFG $_TUI_SSH_BATCH $_TUI_HOST"
 _TUI_PASS=0
 _TUI_FAIL=0
 _TUI_WIDTH="${TUI_WIDTH:-160}"
@@ -265,6 +267,8 @@ _tui_capture_interval_secs() {
 
 _tui_capture_stop() {
 	if [[ -n "${_TUI_CAPTURE_PID:-}" ]]; then
+		# The shell defers TERM until its foreground ssh exits. Kill that ssh first.
+		pkill -TERM -P "$_TUI_CAPTURE_PID" 2>/dev/null || true
 		kill "$_TUI_CAPTURE_PID" 2>/dev/null || true
 		wait "$_TUI_CAPTURE_PID" 2>/dev/null || true
 		_TUI_CAPTURE_PID=""
@@ -286,7 +290,7 @@ _tui_save_color_copy() {
 	local dest
 	dest="$(dirname "$plain")/color/$(basename "$plain")"
 	mkdir -p "$(dirname "$dest")"
-	if ssh -F "$cfg" -o ConnectTimeout=5 "$host" \
+	if timeout 20 ssh -n -F "$cfg" $_TUI_SSH_BATCH -o ConnectTimeout=5 "$host" \
 		"tmux capture-pane -t $session -e -p" >"$dest" 2>/dev/null \
 		&& ! _tui_pane_blank "$dest"; then
 		return 0
@@ -308,7 +312,7 @@ _tui_capture_loop() {
 		[[ -n "$now" && "$now" == "$born" ]] || break
 		tmp=$(mktemp "${dir}/.frame.XXXXXX" 2>/dev/null) || { sleep "$interval"; continue; }
 		# No retry sleep here. A missing tmux session is just "nothing to keep".
-		if ! ssh -F "$cfg" -o ConnectTimeout=5 "$host" \
+		if ! timeout 20 ssh -n -F "$cfg" $_TUI_SSH_BATCH -o ConnectTimeout=5 "$host" \
 			"tmux capture-pane -t $session -p" >"$tmp" 2>/dev/null \
 			|| ! [[ -s "$tmp" ]]; then
 			rm -f "$tmp"
@@ -356,7 +360,8 @@ _tui_capture_start() {
 	_tui_capture_stop
 	# 9>&- so this loop does not inherit the flock. The parent exits
 	# before the loop notices, and the next test would otherwise see the lock.
-	_tui_capture_loop "$$" "$interval" "$_TUI_RUN_DIR" "$_TUI_HOST" "$_TUI_SESSION" "$_TUI_SSH_CFG" 9>&- &
+	# stdout stays off the suite pipe. A stuck capture must not hold that pipe open.
+	_tui_capture_loop "$$" "$interval" "$_TUI_RUN_DIR" "$_TUI_HOST" "$_TUI_SESSION" "$_TUI_SSH_CFG" 9>&- >/dev/null 2>&1 &
 	_TUI_CAPTURE_PID=$!
 	echo "  Screen capture every ${interval}s → $_TUI_RUN_DIR/ (identical and blank frames dropped)"
 }

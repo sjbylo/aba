@@ -143,8 +143,9 @@ sleep 3
 tui_assert_appears "Test Progress\|progress\|Install packages" "Progress dialog appeared" 10
 tui_screenshot "pi-a1-progress"
 
-# A2: Wait for completion (all steps done)
-tui_assert_appears "All steps completed\|Succeeded\|Done\|Output" "Progress completed" 30
+# A2: Wait for the success dialog. "Succeeded" is already on the live gauge
+# while a later step is still running, and that used to count as completion.
+if tui_assert_appears "All steps completed" "Progress completed" 30; then
 tui_screenshot "pi-a2-completed"
 
 _scr=$(tui_capture)
@@ -217,6 +218,7 @@ tui_assert_contains "Done\|All steps" "Back at success dialog after pager"
 # A9: Dismiss with Done
 tui_keys Enter
 sleep 2
+fi
 
 # ============================================================================
 # Test B: Failed progress — error path

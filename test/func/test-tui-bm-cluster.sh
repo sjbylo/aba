@@ -155,6 +155,12 @@ _bm_set_cluster_name() {
 	# The next step sends T. That key must not land in the name field.
 	for _try in 1 2 3; do
 		_scr=$(tui_capture)
+		# This yesno is --defaultno: Enter selects Back and the name never sticks.
+		if echo "$_scr" | grep -qi "Continue anyway"; then
+			tui_confirm_yes
+			sleep 0.8
+			continue
+		fi
 		if ! echo "$_scr" | grep -qi "Enter cluster name\|invalid cluster name" \
 			&& tui_cluster_name_is "$name" "$_scr"; then
 			return 0
