@@ -75,18 +75,50 @@ suite_reapply_config() {
 }
 
 # --- suite_cleanup_oc_mirror_cache [--remote] --------------------------------
-# Remove oc-mirror caches from /root and /home, plus stale temp dirs in /var/tmp.
+# Remove oc-mirror caches under /root and /home, plus stale temp dirs in /var/tmp.
 # Pass --remote to also clean disN.
+# A find that starts at /home walks podman overlay. A layer that disappears
+# during that walk makes find exit 1. List the cache dirs first (skip .local
+# and .cache), then delete the list. rm of a path that is already gone succeeds.
 suite_cleanup_oc_mirror_cache() {
-	e2e_run "Remove oc-mirror caches (conN)" \
-		"sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror -prune -exec rm -rf {} +; sudo find /root /home -path '*/aba/*' -type d -name .oc-mirror -prune -exec rm -rf {} +"
-	e2e_run "Remove oc-mirror temp dirs (conN)" \
-		"find /var/tmp -maxdepth 1 -type d -name 'container_images_storage*' -exec rm -rf {} +"
+	local caches tmp
+	caches=$(cat <<'EOF'
+sudo bash -c '
+set -e
+list=$(mktemp)
+aba=$(mktemp)
+trap "rm -f \"$list\" \"$aba\"" EXIT
+for home in /root /home/*; do
+	[ -d "$home" ] || continue
+	find "$home" -ignore_readdir_race -maxdepth 3 \( -name .local -o -name .cache \) -prune -o -type d -name .oc-mirror -prune -print0 >> "$list"
+	find "$home" -ignore_readdir_race -maxdepth 3 \( -name .local -o -name .cache \) -prune -o -type d -name aba -prune -print0 > "$aba"
+	while IFS= read -r -d "" dir; do
+		find "$dir" -ignore_readdir_race -type d -name .oc-mirror -prune -print0 >> "$list"
+	done < "$aba"
+done
+if [ -s "$list" ]; then
+	xargs -0 rm -rf < "$list"
+fi
+'
+EOF
+)
+	tmp=$(cat <<'EOF'
+bash -c '
+set -e
+list=$(mktemp)
+trap "rm -f \"$list\"" EXIT
+find /var/tmp -maxdepth 1 -ignore_readdir_race -type d -name "container_images_storage*" -print0 > "$list"
+if [ -s "$list" ]; then
+	xargs -0 rm -rf < "$list"
+fi
+'
+EOF
+)
+	e2e_run "Remove oc-mirror caches (conN)" "$caches"
+	e2e_run "Remove oc-mirror temp dirs (conN)" "$tmp"
 	if [ "${1:-}" = "--remote" ]; then
-		e2e_run_remote -q "Remove oc-mirror caches (disN)" \
-			"sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror -prune -exec rm -rf {} +; sudo find /root /home -path '*/aba/*' -type d -name .oc-mirror -prune -exec rm -rf {} +"
-		e2e_run_remote -q "Remove oc-mirror temp dirs (disN)" \
-			"find /var/tmp -maxdepth 1 -type d -name 'container_images_storage*' -exec rm -rf {} +"
+		e2e_run_remote -q "Remove oc-mirror caches (disN)" "$caches"
+		e2e_run_remote -q "Remove oc-mirror temp dirs (disN)" "$tmp"
 	fi
 }
 

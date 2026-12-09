@@ -77,10 +77,7 @@ test_begin "Setup: install aba and configure"
 
 e2e_install_aba
 
-e2e_run "Remove oc-mirror caches (conN)" \
-    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror -prune -exec rm -rf {} +; sudo find /root /home -path '*/aba/*' -type d -name .oc-mirror -prune -exec rm -rf {} +"
-e2e_run_remote -q "Remove oc-mirror caches (disN)" \
-    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror -prune -exec rm -rf {} +; sudo find /root /home -path '*/aba/*' -type d -name .oc-mirror -prune -exec rm -rf {} +"
+suite_cleanup_oc_mirror_cache --remote
 
 # Use fast channel for cross-minor upgrade testing.
 # We configure with --version p (N-1), then compute N-2 in the next step
