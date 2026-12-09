@@ -150,18 +150,43 @@ _bm_wait_agent() {
 
 _bm_set_cluster_name() {
 	local name="$1"
-	_scr=$(tui_capture)
-	# Exact field match — "Cluster name:.*sno" must not match sno4
-	if tui_cluster_name_is "$name" "$_scr"; then
-		return 0
-	fi
-	tui_keys N; sleep 0.4
-	tui_keys Enter; sleep 0.8
-	tui_keys C-u; sleep 0.2
-	$_TUI_SSH "tmux send-keys -t $_TUI_SESSION -l '$name'" 2>/dev/null
-	sleep 0.3
-	tui_keys Enter
-	tui_wait_gone "Enter cluster name" 8 || sleep 1
+	local _try _scr
+	# Return only when Basics shows this name and the input box is gone.
+	# The next step sends T. That key must not land in the name field.
+	for _try in 1 2 3; do
+		_scr=$(tui_capture)
+		if ! echo "$_scr" | grep -qi "Enter cluster name\|invalid cluster name" \
+			&& tui_cluster_name_is "$name" "$_scr"; then
+			return 0
+		fi
+		if echo "$_scr" | grep -qi "invalid cluster name"; then
+			tui_keys Enter
+			sleep 0.6
+			_scr=$(tui_capture)
+		fi
+		if ! echo "$_scr" | grep -qi "Enter cluster name"; then
+			tui_keys N; sleep 0.4
+			tui_keys Enter; sleep 0.8
+		fi
+		tui_keys C-u; sleep 0.2
+		$_TUI_SSH "tmux send-keys -t $_TUI_SESSION -l '$name'" 2>/dev/null
+		sleep 0.4
+		tui_keys Enter
+		if ! tui_wait_gone "Enter cluster name" 8; then
+			tui_keys Enter
+			tui_wait_gone "Enter cluster name" 5 || true
+		fi
+		_scr=$(tui_capture)
+		if echo "$_scr" | grep -qi "invalid cluster name"; then
+			tui_keys Enter
+			sleep 0.6
+			continue
+		fi
+		if tui_cluster_name_is "$name" "$_scr"; then
+			return 0
+		fi
+	done
+	return 1
 }
 
 # One unique MAC per line. prefix is the third octet (1a compact, 2a standard).
@@ -187,7 +212,12 @@ _bm_type_gates() {
 	}
 	_open_install
 	tui_wait_for "Basics\|Cluster Name\|Name" 10
-	_bm_set_cluster_name "$name"
+	if ! _bm_set_cluster_name "$name"; then
+		echo "  ✗ FAIL: $name was not set before choosing the type"
+		_TUI_FAIL=$(( _TUI_FAIL + 1 ))
+		tui_screenshot "bm-${name}-name"
+		return 0
+	fi
 	if tui_force_type "$_lab_type"; then
 		tui_pass "$name type is $_lab_type"
 	else
@@ -386,7 +416,12 @@ _bm_fix_in_wizard() {
 	echo "--- $name: correct $need MACs in the wizard, then build the ISO ---"
 	_open_install
 	tui_wait_for "Basics\|Cluster Name\|Name" 15
-	_bm_set_cluster_name "$name"
+	if ! _bm_set_cluster_name "$name"; then
+		echo "  ✗ FAIL: $name was not set before the MAC list"
+		_TUI_FAIL=$(( _TUI_FAIL + 1 ))
+		tui_screenshot "bm-${name}-name-fix"
+		return 0
+	fi
 	tui_press_button "Next" || tui_keys Tab Enter
 	sleep 2
 	tui_wait_for "Network\|Machine\|Starting" 15

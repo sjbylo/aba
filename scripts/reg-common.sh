@@ -1471,9 +1471,10 @@ reg_omr_install_or_recover() {
 	}
 
 	# --- inner: one install attempt (fresh vs reinstall by admin-password) ---
+	# Certificate prep stays outside this function. It aborts, and the caller
+	# captures this function's output. An abort in here would exit before that
+	# output is shown.
 	_reg_omr_do_install() {
-		reg_ensure_server_leaf "$_OMR_VENDOR" "$ssh_cmd"
-		_reg_omr_save_ca
 		# One pair of flags for the fresh install and the keep-data install.
 		local _tls="-ssl-cert $reg_root/ssl.cert -ssl-key $reg_root/ssl.key"
 		if [ -n "$ssh_cmd" ]; then
@@ -1575,6 +1576,15 @@ reg_omr_install_or_recover() {
 		_reg_omr_restore_ca
 		_reg_wait_port_bindable
 		sleep 2
+		_reg_omr_run_logged_install
+	}
+
+	# Prep aborts on its own. It stays outside the captured install so that
+	# text reaches the terminal. The capture is only the mirror-registry
+	# transcript, which is printed afterwards for the health-check check.
+	_reg_omr_run_logged_install() {
+		reg_ensure_server_leaf "$_OMR_VENDOR" "$ssh_cmd"
+		_reg_omr_save_ca
 		set +e
 		_reg_omr_do_install >"$_log" 2>&1
 		_rc=$?
@@ -1583,12 +1593,7 @@ reg_omr_install_or_recover() {
 		cat "$_log"
 	}
 
-	set +e
-	_reg_omr_do_install >"$_log" 2>&1
-	_rc=$?
-	set -e
-	_reg_omr_restore_ca
-	cat "$_log"
+	_reg_omr_run_logged_install
 
 	if [ "$_rc" -eq 0 ]; then
 		_reg_omr_drop_ca_stash
@@ -2474,15 +2479,19 @@ reg_start_vendor() {
 			;;
 	esac
 
-	# Wait for port to come up (registry may need a moment)
-	if ! aba_wait_show "Waiting for port $port on $_where" 1 15 \
+	# podman pod start can return while Quay's port is still refusing.
+	# The backend wait never runs if this wait gives up. 60s covers a
+	# stop/start on a busy host. Docker and OMR keep the 15s wait.
+	_port_wait=15
+	[ "$vendor" = "quay" ] && _port_wait=60
+	if ! aba_wait_show "Waiting for port $port on $_where" 1 "$_port_wait" \
 		_wait_port_open; then
-		aba_abort "Failed to start $vendor registry on $_where — port $port not listening after 15s"
+		aba_abort "Failed to start $vendor registry on $_where — port $port not listening after ${_port_wait}s"
 	fi
 
-	# Quay uses nginx in front of quay-app; the port opens immediately (nginx)
-	# but the backend needs time to initialize.  Wait for a non-502 response.
-	# Quay can take 2-4 minutes to fully start (database init, migrations).
+	# Quay's nginx accepts connections before quay-app is ready.
+	# Wait for /v2/ to return 200 or 401. Quay can take 2-4 minutes
+	# (database init, migrations).
 	if [ "$vendor" = "quay" ]; then
 		if ! aba_wait_show "Waiting for Quay backend on $_where" 2 600 \
 			_wait_quay_ready; then

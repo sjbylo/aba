@@ -6849,6 +6849,8 @@ check_release_image() {
 	local _authfile="${regcreds_dir}/pull-secret-mirror.json"
 	local _cacert="${regcreds_dir}/rootCA.pem"
 	local _repo="${reg_path#/}/openshift/release-images"   # strip leading slash from registry path
+	# The manifest verify asked for. Callers print this on success and on a miss.
+	_release_repo="${_repo}:${_tag}"
 	local _v2_url="https://$reg_host:$reg_port/v2/"
 	local _manifest_url="https://$reg_host:$reg_port/v2/$_repo/manifests/$_tag"
 	local _accept="Accept: application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json"

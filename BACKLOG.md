@@ -4360,3 +4360,21 @@ Scope is this checkout. Do not search the hypervisor for VMs that have no direct
 
 **Reproducer:** In a checkout whose `mirror/` directory has no `mirror.conf`: `aba -d mirror --upgrade-to 5.0.1 save`. The command aborts with `No mirror.conf found` before `save` starts.
 
+---
+
+## #B131: day2 applies oc-mirror manifests that still name the registry they were synced to
+
+**Severity:** MEDIUM
+**Status:** Planned
+**Added:** 2026-12-08
+
+**Problem:** After a data-directory transfer, or any move that changes the registry hostname or port, `aba day2` applies the IDMS, ITMS, CatalogSource, and UpdateService files from `mirror/data/working-dir/cluster-resources/` as oc-mirror wrote them. Those files name the host and port from the sync. The cluster is then told to pull from that old address, while the blobs are served at the address in the current `mirror.conf`. The repository path (for example `ocp4/openshift4`) is the name stored in the registry and has to stay.
+
+**Root cause:** oc-mirror writes the destination `reg_host:reg_port` into `mirrors:`, `spec.image`, `graphDataImage`, and `releases`. `scripts/day2.sh` applies those files with `oc apply` and does not compare them to `mirror.conf`. Release-signature ConfigMaps do not carry the registry address. `source:` lines name the upstream registry (quay.io, registry.redhat.io) and must be left alone. Shipping the files inside the mirror (#B88) delivers them to another host. It does not change the address written into them.
+
+**Proposed fix:** Before `day2` applies those manifests, rewrite only the mirror authority (`host:port`) to `reg_host` and `reg_port` from the mirror `day2` is using. Leave the repository path, every `source:` value, and the signature ConfigMaps unchanged. Rewrite a temporary copy, apply that, and write the same text back so the next `day2` matches. One host:port appears in a normal oc-mirror set. If a file names two different mirror authorities, abort instead of guessing. A func test can start from a fixture whose mirrors say `registry.example.com:8443` and whose `mirror.conf` says `registry.other.example.com:9443`, and assert that `source:` and the signature file are untouched.
+
+**Workaround:** Edit the mirror `host:port` in the IDMS, ITMS, CatalogSource, and UpdateService files so it matches `mirror.conf`. Do not edit `source:` lines or the signature files. Keep `reg_path` equal to the path used when the images were synced.
+
+**Reproducer:** Sync to `registry.example.com:8443` with `reg_path=/ocp4/openshift4`. Copy the data directory and `cluster-resources/` to a host whose `mirror.conf` uses another hostname or port and the same `reg_path`. Run `aba day2`. The applied ImageDigestMirrorSet and CatalogSource still contain `registry.example.com:8443`.
+

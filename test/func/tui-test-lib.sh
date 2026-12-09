@@ -1380,16 +1380,21 @@ tui_ensure_ip_free() {
 tui_force_type() {
 	local want="${1:-sno}"
 	local _scr _try
-	_scr=$(tui_capture)
-	echo "$_scr" | grep -qiE "Type:[[:space:]]*${want}\\b" && return 0
-	for _try in 1 2 3 4 5 6; do
+	# T is the type hotkey. It is also a character. Send it only when the
+	# Basics page is showing Type. An open name box would store compactT.
+	for _try in 1 2 3 4 5 6 7 8 9 10 11 12; do
+		_scr=$(tui_capture)
+		echo "$_scr" | grep -qiE "Type:[[:space:]]*${want}\\b" && return 0
+		if echo "$_scr" | grep -qi "Enter cluster name\|invalid cluster name"; then
+			sleep 0.5
+			continue
+		fi
+		if ! echo "$_scr" | grep -qi "Type:"; then
+			sleep 0.5
+			continue
+		fi
 		tui_keys T; sleep 0.4
 		tui_keys Enter; sleep 0.8
-		_scr=$(tui_capture)
-		if echo "$_scr" | grep -qiE "Type:[[:space:]]*${want}\\b"; then
-			echo "  Type set to $want (attempt $_try)"
-			return 0
-		fi
 	done
 	return 1
 }
