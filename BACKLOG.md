@@ -4378,3 +4378,68 @@ Scope is this checkout. Do not search the hypervisor for VMs that have no direct
 
 **Reproducer:** Sync to `registry.example.com:8443` with `reg_path=/ocp4/openshift4`. Copy the data directory and `cluster-resources/` to a host whose `mirror.conf` uses another hostname or port and the same `reg_path`. Run `aba day2`. The applied ImageDigestMirrorSet and CatalogSource still contain `registry.example.com:8443`.
 
+---
+
+## #B132: Cluster network stays in cluster.conf; aba.conf keeps the host default
+
+**Severity:** LOW
+**Status:** Decision
+**Label:** dogfood
+**Added:** 2026-12-09
+
+**Problem:** On a bastion with two NICs, `aba setup dns --bastion-ip <lab-address>` stores that address as `dns_servers`, then writes the mirror A record as the address on the other NIC. The cluster records (`api` and `*.apps`) use the addresses in that cluster's `cluster.conf`. It looks as if the TUI forgot to update `aba.conf`: the install network was written only into `<cluster>/cluster.conf`, and `aba.conf` still has the network and gateway auto-detected from the host (the NIC that owns the default route).
+
+**Root cause:** The TUI writes `machine_network` and `next_hop_address` into the cluster directory's `cluster.conf`. It does not copy those values back into `aba.conf`. `aba.conf` keeps the host auto-detect. `scripts/infra-dns.sh add-mirror` does not read `--bastion-ip` or `cluster.conf`. It calls `_pick_install_iface`, which prefers the interface that reaches `next_hop_address` in `aba.conf`, then an address inside `machine_network` there, then the default-route interface. `--bastion-ip` is written only to `dns_servers`.
+
+**Proposed fix:** No change. This split is correct. `aba.conf` is the host default. Each `cluster.conf` is that cluster's network. Do not make the TUI write the cluster network into `aba.conf`. Do not "fix" the mirror A record by copying `cluster.conf` over `aba.conf`.
+
+**Workaround:** Before `aba setup dns`, set `machine_network` and `next_hop_address` in `aba.conf` to the network the nodes use, when the mirror name should resolve to that NIC. Otherwise edit the mirror address in the dnsmasq snippet after setup. `dns_servers` can stay on the address passed to `--bastion-ip`.
+
+---
+
+## #B133: Say when the mirror name and `--bastion-ip` are on different CIDRs
+
+**Severity:** MEDIUM
+**Status:** Planned
+**Label:** dogfood
+**Added:** 2026-12-09
+
+**Problem:** On a bastion with two NICs, `aba setup dns --bastion-ip <lab-address>` prints that address as `dns_servers`, then prints the mirror hostname pointing at the other NIC. Both lines look like success. The lab address is on the network the nodes use (for example `198.51.100.10/20`). The mirror address is on the NIC that owns the default route (for example `192.0.2.22/24`, gateway `192.0.2.1`). Cluster `api` and `*.apps` records use `<cluster>/cluster.conf` and can be on the lab CIDR at the same time. Nothing in the output says these three addresses were chosen from three different places, so the mirror name is the one that looks wrong only after reading the dnsmasq file.
+
+**Root cause:** See #B132. The file split is correct and stays: `aba.conf` keeps the host auto-detect (`machine_network` and `next_hop_address` on the default-route CIDR), and the TUI writes the install network only into that cluster's `cluster.conf`. `add-mirror` then follows `aba.conf` through `_pick_install_iface` and writes that NIC's address. `--bastion-ip` is stored only as `dns_servers`. The command never compares the two, so a CIDR mix-up is silent.
+
+**Proposed fix:** Do not change where the values are stored, and do not copy `cluster.conf` into `aba.conf` (#B132). When `aba setup dns` writes the mirror record, and that address is not the `--bastion-ip` just stored (or is outside that address's prefix), print one warning before the success line:
+
+- `dns_servers` and which flag or detection set it
+- the mirror name, the address, the interface, and the `aba.conf` field that selected it (`next_hop_address` or `machine_network`)
+- that `<cluster>/cluster.conf` is not read for this record
+
+Ask before writing the mirror record when the two addresses differ, unless `-y` was passed. With `-y`, still print the warning. Same warning if `add-mirror` runs later from the mirror install and `dns_servers` is already on another CIDR.
+
+**Workaround:** The #B132 workaround. After setup, compare `dns_servers` in `aba.conf` with the address in the mirror dnsmasq snippet.
+
+**Reproducer:** Host with `198.51.100.10/20` on one NIC and `192.0.2.22/24` on the NIC whose gateway is the default route. `aba.conf` has `machine_network=192.0.2.0/24` and `next_hop_address=192.0.2.1`. A cluster directory has a different `machine_network` in its own `cluster.conf`. Mirror is already installed. Run `aba setup dns --bastion-ip 198.51.100.10`. `dns_servers` becomes `198.51.100.10`. The mirror snippet maps the registry hostname to `192.0.2.22`.
+
+---
+
+## #B134: Warn when cluster DNS is not this bastion's auto-DNS
+
+**Severity:** MEDIUM
+**Status:** Planned
+**Label:** dogfood
+**Added:** 2026-12-09
+
+**Problem:** After `aba setup dns`, this bastion is the DNS server that holds the cluster and mirror records. In the TUI network dialog the DNS field was filled with a different resolver (an upstream server on another network). The dialog accepts any IP list. The cluster is then installed using that other resolver, so the nodes never see the `api`, `*.apps`, and mirror names dnsmasq is serving on this host.
+
+**Root cause:** `tui/v2/tui-cluster.sh` asks for comma-separated DNS IPs and checks only that they are IP addresses. It does not look at the auto-DNS marker `/etc/dnsmasq.d/aba-upstream.conf`. The address the nodes should use is the bastion address stored in `aba.conf` as `dns_servers` by `tools/setup-dns.sh`. A value typed from another lab is stored into `<cluster>/cluster.conf` with no comparison.
+
+**Proposed fix:** When the marker exists, compare the DNS list the user is about to save with `dns_servers` from `aba.conf`. If any address differs, warn in the TUI before the value is kept: this host is the auto-DNS server, the entered address is not it, and cluster nodes will not see the names ABA adds here. Offer the `aba.conf` address as the one to use, and still allow the other address if the user confirms. Do the same check on the CLI when `dns_servers` is written to `cluster.conf`. Do not warn when the marker is absent. Do not change #B132 or #B133: this check is only "is the cluster using this bastion's dnsmasq?"
+
+**Alternative:** When the marker exists, do not ask. Set the cluster `dns_servers` to the auto-DNS address in `aba.conf` and refuse a different value in the TUI and on the CLI until auto-DNS is removed. The field is shown, not edited. This avoids the wrong-resolver install entirely. It is stricter than the warning: a cluster on this bastion cannot be pointed at any other DNS while dnsmasq is the one serving `api`, apps, and the mirror names. The warning leaves an override. The lock does not.
+
+**Alternative — fix detection:** `get_dns_servers` reads the host resolver (the NIC's DNS, then `resolv.conf`). After `aba setup dns` that resolver is either the upstream forwarder or `127.0.0.1`. Nodes cannot use the bastion's loopback, and the upstream server does not have the `api`, apps, and mirror names. When the marker exists, detection should return the bastion address `setup-dns.sh` stored, and skip the host resolver. `scripts/create-cluster-conf.sh` only fills `dns_servers` when the field is empty, so this changes the default, not a value already saved. It does not stop the TUI from accepting a different address afterwards. On the run that motivated this item, `aba setup dns` had already written the bastion address into `aba.conf`, and the dialog was then given another resolver. Detection was not the step that went wrong. Use this so an empty field cannot be filled with the upstream or with `127.0.0.1`. Use the warning or the lock so a typed address cannot replace it. The three ideas are not exclusive.
+
+**Workaround:** In the TUI DNS field, enter the bastion address that `aba setup dns` wrote to `dns_servers` in `aba.conf`, not an upstream resolver from another network.
+
+**Reproducer:** Run `aba setup dns` so `/etc/dnsmasq.d/aba-upstream.conf` exists and `aba.conf` has `dns_servers=198.51.100.10`. In the TUI cluster network dialog, set DNS servers to `203.0.113.8`. The dialog accepts it. `<cluster>/cluster.conf` gets `dns_servers=203.0.113.8`. No warning mentions auto-DNS.
+
