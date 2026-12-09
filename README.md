@@ -2626,6 +2626,8 @@ Issues and discussions that led to improvements.
 
 Thanks to numerous others too, for reports, questions, and ideas.
 
+[Repo stars over time](docs/stars.md)
+
 [Back to top](#quick-start)
 
 ---
