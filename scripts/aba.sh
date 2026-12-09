@@ -37,14 +37,19 @@ ARCH=$(uname -m)
 
 uname -o | grep -q "^Darwin$" && echo "Run aba on RHEL, Fedora or even in a CentOS Stream container. Most tested is RHEL 9 (no oc-mirror for Mac OS!)." >&2 && exit 1
 
-# Handle --aba-version early (before sudo check)
-if [ "$1" = "--aba-version" -o "$1" = "version" ]; then
+# --aba-version, version, and -v/--version with no value. A value after
+# -v/--version is the OpenShift release and is parsed later.
+_aba_print_version() {
+	local ver git_branch git_commit
 	ver=$(cat "$(dirname "$(readlink -f "$0")")/../VERSION" 2>/dev/null)
 	echo "aba${ver:+ v$ver} version $ABA_VERSION (build $ABA_BUILD)"
 	git_branch=$(git branch --show-current 2>/dev/null)
 	git_commit=$(git rev-parse --short HEAD 2>/dev/null)
 	[ "$git_branch" -a "$git_commit" ] && echo "Git: $git_branch @ $git_commit"
 	exit 0
+}
+if [ "$1" = "--aba-version" -o "$1" = "version" ] || { [ $# -eq 1 ] && [ "$1" = "-v" -o "$1" = "--version" ]; }; then
+	_aba_print_version
 fi
 
 SUDO=
@@ -591,6 +596,12 @@ _aba_reject_locked_mirror_field() {
 		"To change it, ${_how}"
 }
 
+# Creating mirror.conf validates aba.conf. aba.sh has no set -e, so a failed
+# make must exit here. Otherwise the command continues and the same check runs again.
+_aba_make_mirror_conf() {
+	make -sC "$WORK_DIR" mirror.conf force=yes || exit $?
+}
+
 # Required mirror.conf value. $1 flag, $2 raw value, $3 key, $4 validator, $5 abort text.
 _aba_set_mirror_conf() {
 	local _flag="$1" _val="$2" _key="$3" _check="$4" _err="$5"
@@ -601,7 +612,7 @@ _aba_set_mirror_conf() {
 		reg_vendor|reg_port) _aba_reject_locked_mirror_field "$_flag" "$_key" "$_val" ;;
 	esac
 	# force skips the editor prompt when mirror.conf is created.
-	make -sC $WORK_DIR mirror.conf force=yes
+	_aba_make_mirror_conf
 	replace-value-conf -n "$_key" -v "$_val" -f $WORK_DIR/mirror.conf
 }
 
@@ -1047,10 +1058,9 @@ for i in imgs:
 		shift 2
 	elif [ "$1" = "--version" -o "$1" = "-v" ]; then
 		opt=$1
-		# No argument → show ABA version (standard CLI convention)
+		# No argument → same text as --aba-version (aba -c fast -v).
 		if [[ -z "${2+x}" ]]; then
-			echo "aba $ABA_VERSION"
-			exit 0
+			_aba_print_version
 		fi
 		arg=$2
 		ver=$arg
@@ -1132,7 +1142,7 @@ for i in imgs:
 		# save does not install a registry. Create the config file in a mirror
 		# directory. A cluster directory uses the symlink, or still needs one.
 		if [ ! -f "$WORK_DIR/mirror.conf" ] && grep -q "Mirror Makefile" "$WORK_DIR/Makefile" 2>/dev/null; then
-			make -sC "$WORK_DIR" mirror.conf force=yes
+			_aba_make_mirror_conf
 		fi
 		[ ! -f "$WORK_DIR/mirror.conf" ] && \
 			aba_abort "No mirror.conf found. Run from a mirror or cluster directory: aba -d <mirror|cluster> $opt ..."
@@ -1189,7 +1199,7 @@ for i in imgs:
 			fi
 		fi
 		# force will skip over asking to edit the conf file
-		make -sC $WORK_DIR mirror.conf force=yes
+		_aba_make_mirror_conf
 		replace-value-conf -n reg_host -v "$2" -f $WORK_DIR/mirror.conf
 		shift 2
 	elif [ "$1" = "--reg-ssh-key" -o "$1" = "-k" ]; then
@@ -1202,7 +1212,7 @@ for i in imgs:
 			aba_abort "invalid SSH key path '$reg_ssh_key' — must be an absolute path (starting with '/' or '~')"
 		fi
 		# force will skip over asking to edit the conf file
-		make -sC $WORK_DIR mirror.conf force=yes
+		_aba_make_mirror_conf
 		replace-value-conf -n reg_ssh_key -v "$reg_ssh_key" -f $WORK_DIR/mirror.conf
 		shift
 	elif [ "$1" = "--reg-ssh-user" -o "$1" = "-U" ]; then
@@ -1215,7 +1225,7 @@ for i in imgs:
 			aba_abort "invalid SSH username '$reg_ssh_user_val' — must start with a letter or underscore, followed by alphanumeric, dots, hyphens, or underscores"
 		fi
 		# force will skip over asking to edit the conf file
-		make -sC $WORK_DIR mirror.conf force=yes
+		_aba_make_mirror_conf
 		replace-value-conf -n reg_ssh_user -v "$reg_ssh_user_val" -f $WORK_DIR/mirror.conf
 		shift
 	elif [ "$1" = "--data-dir" ]; then
@@ -1246,7 +1256,7 @@ for i in imgs:
 					"Password must be at least 8 characters with no whitespace and not include: \"'\`\$"
 		fi
 		# force will skip over asking to edit the conf file
-		make -sC $WORK_DIR mirror.conf force=yes
+		_aba_make_mirror_conf
 		replace-value-conf -n reg_pw -v "'$reg_pw_value'" -f $WORK_DIR/mirror.conf
 		shift 2
 	elif [ "$1" = "--reg-path" ]; then
@@ -1256,7 +1266,7 @@ for i in imgs:
 		[[ "$_rp" =~ ^/ ]] || _rp="/$_rp"
 		_reg_path_abort_if_slash "$_rp"
 		# force will skip over asking to edit the conf file
-		make -sC $WORK_DIR mirror.conf force=yes
+		_aba_make_mirror_conf
 		replace-value-conf -n reg_path -v "$_rp" -f $WORK_DIR/mirror.conf
 		shift 2
 	elif [ "$1" = "--pull-secret-mirror" ]; then

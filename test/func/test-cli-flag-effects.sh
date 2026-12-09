@@ -230,10 +230,10 @@ if _run "--aba-version" --aba-version; then
 fi
 
 if _run "-v alone" -v; then
-	if grep -q "aba $ABA_VER" "$WORK/out"; then
-		_pass "-v alone prints aba $ABA_VER"
+	if grep -q "version $ABA_VER" "$WORK/out"; then
+		_pass "-v alone prints version $ABA_VER"
 	else
-		_fail "-v alone output did not contain aba $ABA_VER"
+		_fail "-v alone output did not contain version $ABA_VER"
 	fi
 	_unchanged "-v alone"
 fi

@@ -838,8 +838,10 @@ verify-aba-conf() {
 
 	local ret=0
 
-	dist_version_is_valid "$ocp_version" "$ocp_channel" || { echo_red "Error: ocp_version incorrectly set or missing in aba.conf.  Run aba or aba --help" >&2; ret=1; }
-	dist_channel_is_valid "$ocp_channel" || { echo_red "Error: ocp_channel incorrectly set or missing in aba.conf.  Run aba or aba --help" >&2; ret=1; }
+	# Do not substitute stable/latest. Latest differs by channel, and save
+	# records the choice in the mirror. See devel/01-SPEC.md (ocp_version semantics).
+	dist_version_is_valid "$ocp_version" "$ocp_channel" || { echo_red "Error: ocp_version is missing or invalid in aba.conf. Set it with --version <x.y.z> or -v latest|previous." >&2; ret=1; }
+	dist_channel_is_valid "$ocp_channel" || { echo_red "Error: ocp_channel is missing or invalid in aba.conf. Set it with --channel <stable|fast|candidate> or use -c." >&2; ret=1; }
 	echo "$platform"    | grep -q -E "^(bm|vmw|kvm)$" || { echo_red "Error: platform incorrectly set or missing in aba.conf: [$platform]" >&2; ret=1; }
 	case "${distribution:-ocp}" in
 		ocp|okd) ;;

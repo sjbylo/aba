@@ -156,6 +156,18 @@ mirror (e.g. `verify-release-image.sh`) use `mirror_ocp_version` from
 `state.sh`. Scripts that determine what to download or extract use
 `ocp_version` from `aba.conf`.
 
+A missing channel or version is an error. Do not fill in stable and latest.
+Latest is the newest build on one channel: fast can be a newer minor than
+stable, and candidate can be a release candidate. `save` writes that release
+into the mirror as intent and then as `mirror_ocp_version`, including the
+repository path major. An air-gapped host installs whatever was in the tar
+and cannot look the choice up again. The same command next week can resolve
+to a different build. A blank version is also an existing tree whose lines
+were cleared, so a silent latest would aim the next save at a different
+minor from the cluster that is already running. Interactive `aba` may offer
+stable and latest as prompt defaults; it still waits for Enter. OKD has no
+fast channel, so a hardcoded OpenShift default is the wrong rule there too.
+
 ### Cluster deletion (`aba delete`)
 
 Destroys cluster VMs and runs `make clean` to remove all generated artifacts

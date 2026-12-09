@@ -39,7 +39,7 @@ fi
 
 # 32 hex chars. od/tr avoids a SIGPIPE from head closing /dev/urandom.
 newpw=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-[ "${#newpw}" -eq 32 ] || { echo "could not generate a password" >&2; exit 1; }  # ${#var} is how many characters
+[ "${#newpw}" -eq 32 ] || { echo "could not generate a password" >&2; exit 1; }
 [ "$newpw" != "$oldpw" ] || { echo "generated password matched the existing one" >&2; exit 1; }
 
 work=$(mktemp -d)

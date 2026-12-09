@@ -47,6 +47,11 @@ if [[ "$_have_all" == true ]]; then
 		for _ver in "${_versions_to_wait[@]}"; do
 			download_all_catalogs "$_ver" >/dev/null 2>&1 || true
 		done
+		# The refresh keeps running. The image set writer does not open the
+		# indexes when operators are excluded, or when ops and op_sets are empty.
+		if [ -n "${excl_operators:-}" ] || { [ -z "${ops:-}" ] && [ -z "${op_sets:-}" ]; }; then
+			exit 0
+		fi
 	else
 		# No internet — existing catalogs are all we have
 		aba_success "All operator catalogs ready for $(dist_display) ${_versions_to_wait[*]} (cached)"

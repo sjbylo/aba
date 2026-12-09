@@ -142,7 +142,7 @@ _resolve_operators_json() {
 			return 0
 		}
 
-		_found_cat="${_idx_cat[$_op]:-}"   # ${var:-} is the value, or empty if that name was not stored
+		_found_cat="${_idx_cat[$_op]:-}"
 		if [ -z "$_found_cat" ]; then
 			aba_warn "Operator '$_op' (from set '$_group_label') not found in any catalog for $(dist_display) $catalog_ver -- skipping" >&2
 			return 0
@@ -183,9 +183,9 @@ _resolve_operators_json() {
 		while IFS= read -r _line || [ -n "$_line" ]; do
 			[ -n "$_line" ] || continue
 			read -ra _f <<< "$_line"          # split the line into the array _f
-			_n=${#_f[@]}                   # ${#arr[@]} is how many words
+			_n=${#_f[@]}
 			[ "$_n" -ge 1 ] || continue
-			_name=${_f[0]}                 # ${_f[0]} is the first word
+			_name=${_f[0]}
 			# An earlier catalog already owns this name.
 			[ -n "${_idx_cat[$_name]+x}" ] && continue   # ${var+x} is set when the key exists
 			_channel=${_f[$((_n - 1))]}    # last word
@@ -194,7 +194,7 @@ _resolve_operators_json() {
 				_display=${_f[1]}
 				_i=2
 				while [ "$_i" -lt $((_n - 1)) ]; do
-					_display+=" ${_f[_i]}"   # ${_f[i]} is word number i; += appends it
+					_display+=" ${_f[_i]}"
 					_i=$((_i + 1))
 				done
 			fi
@@ -207,7 +207,7 @@ _resolve_operators_json() {
 	# Build source label for the info line
 	local _src_parts=""
 	[ "$op_sets" ] && _src_parts="op_sets: $op_sets"
-	[ "$ops" ] && _src_parts="${_src_parts:+$_src_parts, }ops: $ops"
+	[ "$ops" ] && _src_parts="${_src_parts:+$_src_parts, }ops: $ops"   # ${var:+text} inserts text only when var is non-empty
 	aba_info "Adding operators to the image-set config file [$_src_parts] (catalog v$catalog_ver) ..." >&2
 
 	# Color the name list once. Stderr: stdout of this function is the JSON.
@@ -228,11 +228,11 @@ _resolve_operators_json() {
 				_line="${_line#"${_line%%[![:space:]]*}"}"   # trim left
 				_line="${_line%"${_line##*[![:space:]]}"}"   # trim right
 				[ -n "$_line" ] || continue
-				_op_names+=("$_line")      # append one name
+				_op_names+=("$_line")
 			done < "$ABA_ROOT/templates/operator-set-${_set_name}"
 
 			aba_info -n "${_set_name}: " >&2
-			if [ "${#_op_names[@]}" -gt 0 ]; then   # ${#arr[@]} is how many names
+			if [ "${#_op_names[@]}" -gt 0 ]; then
 				[ "$_color_names" -eq 1 ] && tput setaf 7 >&2
 				for _op in "${_op_names[@]}"; do
 					echo -n "$_op " >&2
@@ -260,11 +260,11 @@ _resolve_operators_json() {
 			_op="${_op#"${_op%%[![:space:]]*}"}"   # trim left
 			_op="${_op%"${_op##*[![:space:]]}"}"   # trim right
 			[ -n "$_op" ] || continue
-			_op_names+=("$_op")      # append one name
+			_op_names+=("$_op")
 		done
 
 		aba_info -n "misc: " >&2
-		if [ "${#_op_names[@]}" -gt 0 ]; then   # ${#arr[@]} is how many names
+		if [ "${#_op_names[@]}" -gt 0 ]; then
 			[ "$_color_names" -eq 1 ] && tput setaf 7 >&2
 			for _op in "${_op_names[@]}"; do
 				echo -n "$_op " >&2

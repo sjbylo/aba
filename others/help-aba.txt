@@ -77,7 +77,7 @@ Options:
   -D, --debug                           # Increase output
   -q, --quiet                           # Less output
       --info                            # Increase output (default)
-      --aba-version                     # Show aba version and build information
+      --aba-version, -v                 # Show aba version and build information (-v alone)
 
 Usage:
   aba <command> [options]
