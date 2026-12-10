@@ -2497,14 +2497,15 @@ _state_override_mirror() {
 	# mirror_ocp_version and mirror_ocp_upgrade_from are the mirror-fact equivalents:
 	# they track what's actually in the mirror registry (set by reg-sync.sh / reg-load.sh).
 	local _status="reg_host reg_port reg_path reg_root reg_user reg_pw mirror_ocp_version mirror_ocp_upgrade_from last_action last_action_at"
-	local _field _sval _cval _drifted="" _change
+	local _field _sval _cval _drifted="" _change _vdrift="" _cmd
 
 	source "$_state"
 
 	for _field in $_status; do
 		_sval="${!_field:-}"
 		[ -z "$_sval" ] && continue
-		_cval=$(grep "^${_field}=" mirror.conf 2>/dev/null | head -1 | cut -d= -f2- | sed "s/^'\(.*\)'.*/\1/; t; s/^\"\(.*\)\".*/\1/; t; s/[[:space:]]#.*//; s/[[:space:]]*$//")
+		# A key absent from mirror.conf fails the grep; under set -eo pipefail that would end normalize.
+		_cval=$(grep "^${_field}=" mirror.conf 2>/dev/null | head -1 | cut -d= -f2- | sed "s/^'\(.*\)'.*/\1/; t; s/^\"\(.*\)\".*/\1/; t; s/[[:space:]]#.*//; s/[[:space:]]*$//") || true
 		if [ "$_cval" ] && [ "$_cval" != "$_sval" ]; then
 			if [[ "$_field" == "reg_pw" ]]; then
 				_drifted="${_drifted:+$_drifted, }${_field}=*** (installed: ***)"
@@ -2515,18 +2516,42 @@ _state_override_mirror() {
 		echo "export ${_field}='${_sval}'"
 	done
 
-	# Show drift warning once per aba invocation (file flag using parent PID)
-	if [ -n "$_drifted" ] && [ ! -f "$ABA_TMP/drift.$$" ]; then
+	# reg_vendor is compared, not overridden: install still dispatches on mirror.conf and keeps
+	# the running registry. auto, existing and unknown values are left to reg-install.sh.
+	# Read state.sh itself: a legacy state.sh without reg_vendor must not pick up the caller's value.
+	_cval=$(fetch_value reg_vendor mirror.conf) || true
+	_sval=$(fetch_value reg_vendor "$_state") || true
+	case "$_cval" in
+		quay|docker|"$_OMR_VENDOR")
+			[ -n "$_sval" ] && [ "$_sval" != existing ] && [ "$_sval" != "$_cval" ] && _vdrift=1 ;;
+	esac
+
+	# Show drift warnings once per shell process (file flag using $$)
+	if { [ -n "$_drifted" ] || [ -n "$_vdrift" ]; } && [ ! -f "$ABA_TMP/drift.$$" ]; then
 		touch "$ABA_TMP/drift.$$"
-		# uninstall refuses reg_vendor=existing. unregister is the command that drops it.
-		if grep -qx 'reg_vendor=existing' "$_state"; then
-			_change="To change, run '$(aba_cmd unregister)' first, then edit mirror.conf."
-		else
-			_change="To change, run '$(aba_cmd uninstall)' first, then edit mirror.conf."
+		if [ -n "$_drifted" ]; then
+			# uninstall refuses reg_vendor=existing. unregister is the command that drops it.
+			if grep -qx 'reg_vendor=existing' "$_state"; then
+				_change="To change, run '$(aba_cmd unregister)' first, then edit mirror.conf."
+			else
+				_change="To change, run '$(aba_cmd uninstall)' first, then edit mirror.conf."
+			fi
+			aba_warn \
+				"mirror.conf differs from installed registry: $_drifted" \
+				"Using installed values. $_change"
 		fi
-		aba_warn \
-			"mirror.conf differs from installed registry: $_drifted" \
-			"Using installed values. $_change"
+		if [ -n "$_vdrift" ]; then
+			# From a cluster dir aba_cmd would name the cluster. The absolute mirror path works anywhere.
+			if [ -L mirror.conf ]; then
+				_cmd=$(_aba_cmd_line "$(dirname "$(readlink -f mirror.conf)")" uninstall)
+			else
+				_cmd=$(aba_cmd uninstall)
+			fi
+			aba_warn \
+				"The registry ABA set up is '$_sval', but mirror.conf says reg_vendor=$_cval." \
+				"To replace it, run '$_cmd', then run the install again." \
+				"Then sync or load the images again."
+		fi
 	fi
 }
 

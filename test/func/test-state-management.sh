@@ -90,6 +90,95 @@ else
 	test_fail "Unexpected warning when config matches state: $(cat "$_stderr_file2")"
 fi
 
+# 3e-3j: reg_vendor drift. Each case writes mirror.conf and state.sh, then runs normalize in $1
+# with set -eo pipefail and source <(...), as mirror-status.sh does. Prints reg_vendor and
+# last_action (the last state field exported; empty if normalize stopped early).
+# Optional $4 sets ABA_TARGET_DIR (as after aba -d); otherwise it is unset.
+_vendor_err="/tmp/_e2e_drift_stderr_vendor.txt"
+_run_vendor_case() {
+	local _dir="$1" _conf="$2" _state="$3" _target="${4:-}"
+	printf '%s\n' "$_conf" > "$_test_mirror_dir/mirror.conf"
+	printf '%s\n' "$_state" > "$_test_mirror_state/state.sh"
+	(cd "$_dir" && bash -c "set -eo pipefail; unset ABA_TARGET_DIR; ${_target:+export ABA_TARGET_DIR=$_target;} source $REPO_ROOT/scripts/include_all.sh noerr; source <(normalize-mirror-conf); echo \"\$reg_vendor \${last_action:-}\"" 2>"$_vendor_err")
+}
+# last_action is in a real state.sh but not in mirror.conf.
+_installed_docker='reg_status=installed
+reg_host=original.example.com
+reg_port=5000
+reg_vendor=docker
+last_action=install'
+
+# 3e: an indented reg_vendor=quay over an installed docker registry warns, names the uninstall command, keeps mirror.conf's vendor
+_out=$(_run_vendor_case "$_test_mirror_dir" '  reg_vendor=quay' "$_installed_docker")
+if grep -q "registry ABA set up is 'docker', but mirror.conf says reg_vendor=quay" "$_vendor_err" \
+	&& grep -q "To replace it, run 'aba uninstall'" "$_vendor_err" \
+	&& ! grep -q "Using installed values" "$_vendor_err" && [ "$_out" = "quay install" ]; then
+	test_pass "Vendor drift warns with the uninstall command and keeps mirror.conf's vendor"
+else
+	test_fail "Vendor drift: reg_vendor='$_out', stderr: $(cat "$_vendor_err")"
+fi
+
+# 3e2: after aba -d <mirror> (ABA_TARGET_DIR set) the hint names the mirror dir
+_run_vendor_case "$_test_mirror_dir" 'reg_vendor=quay' "$_installed_docker" _test-drift-mirror >/dev/null
+if grep -q "To replace it, run 'aba -d _test-drift-mirror uninstall'" "$_vendor_err"; then
+	test_pass "Vendor drift hint after aba -d names the mirror dir"
+else
+	test_fail "Vendor drift hint after aba -d: $(cat "$_vendor_err")"
+fi
+
+# 3f: auto and an unknown vendor are left to reg-install.sh, no vendor warning
+for _v in auto quya; do
+	_out=$(_run_vendor_case "$_test_mirror_dir" "reg_vendor=$_v" "$_installed_docker")
+	if [ "$_out" = "$_v install" ] && [ ! -s "$_vendor_err" ]; then
+		test_pass "No vendor warning for reg_vendor=$_v"
+	else
+		test_fail "reg_vendor=$_v: output '$_out', stderr: $(cat "$_vendor_err")"
+	fi
+done
+
+# 3g: a registered registry (existing) gets no vendor warning
+if _run_vendor_case "$_test_mirror_dir" 'reg_vendor=quay' 'reg_status=installed
+reg_vendor=existing' >/dev/null && [ ! -s "$_vendor_err" ]; then
+	test_pass "No vendor warning for a registered registry"
+else
+	test_fail "Unexpected vendor warning for a registered registry: $(cat "$_vendor_err")"
+fi
+
+# 3h: an interrupted install (installing) still warns: a healthy resume would install the new vendor
+_run_vendor_case "$_test_mirror_dir" 'reg_vendor=quay' 'reg_status=installing
+reg_vendor=docker' >/dev/null
+if grep -q "registry ABA set up is 'docker'" "$_vendor_err"; then
+	test_pass "Vendor warning for an interrupted install"
+else
+	test_fail "Expected vendor warning for an interrupted install: $(cat "$_vendor_err")"
+fi
+
+# 3i: from a cluster dir (mirror.conf is a symlink) the hint names the mirror by absolute path
+_test_vendor_cluster=$(mktemp -d) || exit 1
+if ! ln -s "$_test_mirror_dir/mirror.conf" "$_test_vendor_cluster/mirror.conf"; then
+	test_fail "Cannot create the cluster mirror.conf link"
+elif [ -L "$_test_vendor_cluster/mirror.conf" ]; then
+	_run_vendor_case "$_test_vendor_cluster" 'reg_vendor=quay' "$_installed_docker" >/dev/null
+	if grep -q "run 'aba -d $(cd "$_test_mirror_dir" && pwd -P) uninstall'" "$_vendor_err"; then
+		test_pass "Cluster dir hint names the mirror dir"
+	else
+		test_fail "Cluster dir hint: $(cat "$_vendor_err")"
+	fi
+else
+	# Git Bash without native symlinks copies the file instead.
+	echo "SKIP: 3i needs real symlinks (ln -s made a copy on this host)"
+fi
+rm -rf "$_test_vendor_cluster"
+
+# 3j: host drift and vendor drift together print both warnings
+_run_vendor_case "$_test_mirror_dir" 'reg_host=drifted.example.com
+reg_vendor=quay' "$_installed_docker" >/dev/null
+if grep -q "reg_host=drifted.example.com" "$_vendor_err" && grep -q "registry ABA set up is 'docker'" "$_vendor_err"; then
+	test_pass "Host drift and vendor drift both warn"
+else
+	test_fail "Expected host and vendor warnings: $(cat "$_vendor_err")"
+fi
+
 rm -rf "$_test_mirror_dir" "$_test_mirror_state"
 
 # ─────────────────────────────────────────────────────────────────────────────
