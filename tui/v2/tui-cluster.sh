@@ -1500,8 +1500,10 @@ ${_conn_help}
 				_new_macs=$(macs_canonicalize_text "$raw")
 				_rpt=$(macs_report --text "$raw" --type "$cl_type" --workers "${cl_workers:-2}" --ports "$cl_ports")
 				if printf '%s\n' "$_rpt" | grep -qE 'ERROR:|WARN:|NOT READY'; then
+					# dialog turns real newlines into spaces unless --cr-wrap.
 					if ! dlg --backtitle "$(ui_backtitle)" --title "$TUI2_TITLE_CLUSTER_MAC_ADDRS" \
 						--yes-label "$TUI2_BTN_SAVE_ANYWAY" --no-label "$TUI2_BTN_CANCEL" \
+						--cr-wrap \
 						--yesno "$(printf '%s\n\nSave this list anyway?' "$_rpt")" 0 0; then
 						rm -f "$_mac_edit"
 						continue
