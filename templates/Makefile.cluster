@@ -41,7 +41,7 @@ else
 	hv_conf_dep =
 endif
 
-TARGET_DEPENDENCIES = check $(ABA_ROOT)/aba.conf iso .vms-stopped .iso-uploaded .vms-ready .bm-bmc-boot-done .agent-wait-done .install-complete
+TARGET_DEPENDENCIES = check $(ABA_ROOT)/aba.conf iso .install-started .vms-stopped .iso-uploaded .vms-ready .bm-bmc-boot-done .agent-wait-done .install-complete
 BOOTSTRAP_PRE_DEPS = check $(ABA_ROOT)/aba.conf iso .vms-stopped .iso-uploaded .vms-ready .bm-bmc-boot-done
 
 .PHONY: install
@@ -251,6 +251,11 @@ refresh: $(hv_conf_dep) upload  ## Delete & re-create the VMs. Useful to redeplo
 	$(SCRIPTS)/wait-agent-up.sh
 	@touch .agent-wait-done
 
+# Detection probes only when this exists. `aba iso` does not create it.
+# An interrupted `aba mon` leaves it so the cluster can still be detected.
+.install-started: iso
+	@touch .install-started
+
 .install-complete: .agent-wait-done
 	$(SCRIPTS)/monitor-install.sh
 	@touch .install-complete
@@ -262,6 +267,7 @@ agent:
 
 .PHONY: mon
 mon:  ## Monitor for 'install complete' the agent-based installation of OpenShift.
+	@touch .install-started
 	$(SCRIPTS)/monitor-install.sh
 	@touch .install-complete
 

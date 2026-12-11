@@ -144,9 +144,9 @@ $_SSH_DISCO "
   # Remove ABA installation and state
   rm -rf ~/aba
   rm -rf ~/.aba
-  # oc-mirror cache is ~65G. Leaving it makes tar xf run out of space
-  # after .bundle is written, so the quay installer never lands.
-  rm -rf ~/.oc-mirror
+  # Keep ~/.oc-mirror unless free space is below ~143G.
+  _kb=\$(df --output=avail /|tail -1|tr -d ' ')
+  [ \"\$_kb\" -lt 150000000 ] && rm -rf ~/.oc-mirror
 
   # Remove config files (NOT the .test or .bak copies)
   rm -f ~/.vmware.conf ~/.pull-secret.json

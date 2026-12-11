@@ -62,11 +62,8 @@ aba_progress "START|access"
 
 aba_info "Accessing the cluster ..."
 
-# Resolve kubeconfig if not already set
-if [ ! "$KUBECONFIG" ]; then
-	_kc=$(cluster_kubeconfig 2>/dev/null)
-	[ -n "$_kc" ] && export KUBECONFIG="$_kc"
-fi
+# Private copy. The login below must not rewrite the install kubeconfig.
+use_cluster_auth || { aba_progress "FAIL|access"; aba_abort "kubeconfig not found for this cluster"; }
 
 # Fast fail if cluster API is unreachable
 cluster_api_reachable "$KUBECONFIG" || { aba_progress "FAIL|access"; aba_abort "Cluster API is not reachable. Is the cluster running?"; }

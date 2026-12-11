@@ -41,11 +41,9 @@ command -v htpasswd >/dev/null || aba_abort "htpasswd is required to set the kub
 
 ensure_oc >&2
 
-_kc=$(cluster_kubeconfig 2>/dev/null) || _kc=""
-[ -z "$_kc" ] && _kc="$PWD/iso-agent-based/auth/kubeconfig"
-[ -f "$_kc" ] || aba_abort "Cluster not installed. Run 'aba install' to install the cluster or 'aba iso' to create the iso boot image."
+use_cluster_auth || aba_abort "Cluster not installed. Run 'aba install' to install the cluster or 'aba iso' to create the iso boot image."
 
-cluster_api_reachable "$_kc" || aba_abort "Cluster API is not reachable. Is the cluster running?"
+cluster_api_reachable "$KUBECONFIG" || aba_abort "Cluster API is not reachable. Is the cluster running?"
 
 # htpasswd -i reads the password from stdin. -B is bcrypt, -C 10 is the cost
 # OpenShift uses, and the empty username matches the kubeadmin secret.
@@ -61,7 +59,7 @@ _b64=$(printf '%s' "$_hash" | base64 -w 0) || aba_abort "Could not encode the pa
 [ -n "$_b64" ] || aba_abort "Could not encode the password hash."
 
 _patch="[{\"op\":\"replace\",\"path\":\"/data/kubeadmin\",\"value\":\"${_b64}\"}]"
-if ! oc --kubeconfig "$_kc" patch secret -n kube-system kubeadmin --type json -p "$_patch" >/dev/null; then
+if ! oc --kubeconfig "$KUBECONFIG" patch secret -n kube-system kubeadmin --type json -p "$_patch" >/dev/null; then
 	aba_abort "Could not update the kubeadmin secret."
 fi
 

@@ -2354,18 +2354,19 @@ _day2_run_osus() {
 		return 1
 	fi
 
-	# Pre-check: warn if Cincinnati operator is not available on the cluster
-	local _kc
-	_kc=$(cd "$ABA_ROOT/$SELECTED_CLUSTER" && source <(normalize-cluster-conf) 2>/dev/null && cluster_kubeconfig 2>/dev/null) || _kc=""
-	if [[ -n "$_kc" && -f "$_kc" ]]; then
-		if ! timeout 5 env KUBECONFIG="$_kc" oc get packagemanifest cincinnati-operator \
-				>/dev/null 2>&1; then
-			dlg --backtitle "$(ui_backtitle)" --title "$TUI2_TITLE_CLUSTER_OSUS_WARN" \
-				--yes-label "$TUI2_BTN_CONTINUE" \
-				--no-label "$TUI2_BTN_CANCEL" \
-				--yesno "$TUI2_MSG_OSUS_WARNING" 0 0
-			[[ $? -ne 0 ]] && return 0
-		fi
+	# Pre-check: warn if Cincinnati operator is not available on the cluster.
+	# No kubeconfig: nothing to check. oc runs against a private copy.
+	if ! (
+		cd "$ABA_ROOT/$SELECTED_CLUSTER" || exit 0
+		source <(normalize-cluster-conf) 2>/dev/null || true
+		use_cluster_auth || exit 0
+		timeout 5 oc get packagemanifest cincinnati-operator >/dev/null 2>&1
+	); then
+		dlg --backtitle "$(ui_backtitle)" --title "$TUI2_TITLE_CLUSTER_OSUS_WARN" \
+			--yes-label "$TUI2_BTN_CONTINUE" \
+			--no-label "$TUI2_BTN_CANCEL" \
+			--yesno "$TUI2_MSG_OSUS_WARNING" 0 0
+		[[ $? -ne 0 ]] && return 0
 	fi
 
 	local _cmd="aba --dir $SELECTED_CLUSTER day2-osus"
@@ -2381,18 +2382,19 @@ _day2_run_virt() {
 		return 1
 	fi
 
-	# Pre-check: warn if kubevirt-hyperconverged operator is not available on the cluster
-	local _kc
-	_kc=$(cd "$ABA_ROOT/$SELECTED_CLUSTER" && source <(normalize-cluster-conf) 2>/dev/null && cluster_kubeconfig 2>/dev/null) || _kc=""
-	if [[ -n "$_kc" && -f "$_kc" ]]; then
-		if ! timeout 5 env KUBECONFIG="$_kc" oc get packagemanifest kubevirt-hyperconverged \
-				>/dev/null 2>&1; then
-			dlg --backtitle "$(ui_backtitle)" --title "$TUI2_TITLE_DAY2_VIRT" \
-				--yes-label "$TUI2_BTN_CONTINUE" \
-				--no-label "$TUI2_BTN_CANCEL" \
-				--yesno "The 'kubevirt-hyperconverged' operator is not available on the cluster.\n\nOpenShift Virtualization must be mirrored and available before configuring boot sources.\n\nContinue anyway?" 0 0
-			[[ $? -ne 0 ]] && return 0
-		fi
+	# Pre-check: warn if kubevirt-hyperconverged is not available on the cluster.
+	# No kubeconfig: nothing to check. oc runs against a private copy.
+	if ! (
+		cd "$ABA_ROOT/$SELECTED_CLUSTER" || exit 0
+		source <(normalize-cluster-conf) 2>/dev/null || true
+		use_cluster_auth || exit 0
+		timeout 5 oc get packagemanifest kubevirt-hyperconverged >/dev/null 2>&1
+	); then
+		dlg --backtitle "$(ui_backtitle)" --title "$TUI2_TITLE_DAY2_VIRT" \
+			--yes-label "$TUI2_BTN_CONTINUE" \
+			--no-label "$TUI2_BTN_CANCEL" \
+			--yesno "The 'kubevirt-hyperconverged' operator is not available on the cluster.\n\nOpenShift Virtualization must be mirrored and available before configuring boot sources.\n\nContinue anyway?" 0 0
+		[[ $? -ne 0 ]] && return 0
 	fi
 
 	local _cmd="aba --dir $SELECTED_CLUSTER day2-virt"
@@ -2420,23 +2422,36 @@ _day2_status() {
 	output_file=$(mktemp)
 
 	local kc
-	kc=$(cd "$ABA_ROOT/$cl_dir" && source <(normalize-cluster-conf) 2>/dev/null && cluster_kubeconfig 2>/dev/null) || kc=""
-	[ -z "$kc" ] && kc="$ABA_ROOT/$cl_dir/iso-agent-based/auth/kubeconfig"
+	kc=$(
+		cd "$ABA_ROOT/$cl_dir" || exit 0
+		source <(normalize-cluster-conf) 2>/dev/null || true
+		# Hidden copy. --keep is the cluster file aba shell shows; do not
+		# take that file and delete it when this dialog closes.
+		# The private file is removed here: this subshell may already have
+		# an EXIT trap, and use_cluster_auth will not replace that trap.
+		use_cluster_auth >/dev/null || exit 0
+		_handoff=$(mktemp "$HOME/.aba/tmp/kubeconfig.XXXXXX")
+		cp -p "$KUBECONFIG" "$_handoff"
+		chmod 600 "$_handoff"
+		rm -f "$KUBECONFIG"
+		printf '%s\n' "$_handoff"
+	)
 
-	# Quick TCP probe of the API server before running oc commands (avoids minutes of timeouts)
-	local _api_host _api_port _api_up=true
-	_api_host=$(KUBECONFIG="$kc" kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null \
-		| sed 's|https\?://||; s|/.*||')
-	if [[ "$_api_host" == *:* ]]; then
-		_api_port="${_api_host##*:}"               # extract port (host:6443 → 6443)
-		_api_host="${_api_host%%:*}"               # extract host (host:6443 → host)
+	# No file: do not fall through to the shell's default kubeconfig.
+	# The host is only for the unreachable message. Reachability is the shared probe.
+	local _api_host="" _api_port="" _api_up=true
+	if [[ ! -s "$kc" ]]; then
+		_api_up=false
 	else
-		_api_port="6443"                           # default API port
-	fi
-	if [[ -n "$_api_host" ]]; then
-		if ! timeout 3 bash -c "echo >/dev/tcp/$_api_host/${_api_port:-6443}" 2>/dev/null; then
-			_api_up=false
+		_api_host=$(KUBECONFIG="$kc" oc config view --minify -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null \
+			| sed 's|https\?://||; s|/.*||')
+		if [[ "$_api_host" == *:* ]]; then
+			_api_port="${_api_host##*:}"               # extract port (host:6443 → 6443)
+			_api_host="${_api_host%%:*}"               # extract host (host:6443 → host)
+		else
+			_api_port="6443"                           # default API port
 		fi
+		cluster_api_reachable "$kc" || _api_up=false
 	fi
 
 	trap : INT
@@ -2444,8 +2459,12 @@ _day2_status() {
 	if [[ "$_api_up" == "false" ]]; then
 		echo "═══ Cluster API Unreachable ($cl_display) ═══"
 		echo ""
-		echo "Cannot connect to API server at ${_api_host}:${_api_port:-6443}"
-		echo "The cluster may be shut down or the network is unreachable."
+		if [[ ! -s "$kc" ]]; then
+			echo "No kubeconfig for this cluster."
+		else
+			echo "Cannot connect to API server at ${_api_host}:${_api_port:-6443}"
+			echo "The cluster may be shut down or the network is unreachable."
+		fi
 		echo ""
 	else
 		echo "═══ Cluster Operators ($cl_display) ═══"
@@ -2481,6 +2500,7 @@ _day2_status() {
 		--exit-label "$TUI2_BTN_BACK" \
 		--textbox "$output_file" 0 0
 	rm -f "$output_file"
+	[[ -n "$kc" && -f "$kc" ]] && rm -f "$kc"
 }
 
 # --- Cluster Login Terminal ---
@@ -2606,10 +2626,12 @@ _upgrade_preflight_check() {
 	local _adm_out _kc
 
 	dlg --backtitle "$(ui_backtitle)" --infobox "\nChecking upgrade prerequisites..." 0 0
-	_adm_out=$(cd "$ABA_ROOT/$cluster_dir" && \
-		source <(normalize-cluster-conf) 2>/dev/null && \
-		_kc=$(cluster_kubeconfig 2>/dev/null) && \
-		oc --kubeconfig "$_kc" adm upgrade 2>&1) || true
+	_adm_out=$(
+		cd "$ABA_ROOT/$cluster_dir" || exit 0
+		source <(normalize-cluster-conf) 2>/dev/null || true
+		use_cluster_auth || exit 0
+		oc adm upgrade 2>&1
+	) || true
 
 	if echo "$_adm_out" | grep -q "Upgradeable=False"; then
 		local _wrapped _header _text

@@ -177,6 +177,7 @@ unit_tests=(
 	test/func/test-cli-disk-hint-bond-mode-image-set.sh
 	test/func/test-write-usb-override.sh
 	test/func/test-auth-backup.sh
+	test/func/test-cluster-auth.sh
 	test/func/test-install-stamp.sh
 	test/func/test-console-hosts.sh
 	test/func/test-cluster-info-card.sh

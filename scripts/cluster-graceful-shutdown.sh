@@ -24,15 +24,12 @@ source <(normalize-cluster-conf)
 verify-aba-conf || { aba_progress "FAIL|sd_preflight"; aba_progress "ERROR|$_ABA_CONF_ERR"; aba_abort "$_ABA_CONF_ERR"; }
 verify-cluster-conf || { aba_progress "FAIL|sd_preflight"; aba_progress "ERROR|Cluster configuration invalid"; exit 1; }
 
-# Resolve kubeconfig (prefer externalized state, fall back to local)
-_kc=$(cluster_kubeconfig)
-if [ -z "$_kc" ]; then
+if ! use_cluster_auth; then
 	aba_progress "FAIL|sd_preflight"
 	aba_progress "ERROR|Cannot find kubeconfig"
 	aba_progress "NEXT|Expected at ~/.aba/clusters/<name>/kubeconfig or iso-agent-based/auth/kubeconfig"
 	aba_abort "Cannot find kubeconfig for this cluster!"
 fi
-export KUBECONFIG="$_kc"
 
 #aba_info "Ensuring CLI binaries are installed"
 "$ABA_ROOT/scripts/cli-install-all.sh" --wait oc
@@ -67,7 +64,7 @@ if ! _oc_err=$($OC whoami 2>&1 >/dev/null); then
 	aba_progress "ERROR|Cannot authenticate to the cluster"
 	[ -n "$_oc_err" ] && aba_progress "DETAIL|$_oc_err"
 	aba_progress "DETAIL|KUBECONFIG=$KUBECONFIG"
-	aba_progress "NEXT|Check if cluster certificates have expired"
+	aba_progress "NEXT|The admin certificate in the cluster kubeconfig was not accepted"
 	aba_progress "NEXT|Try 'aba login' or check cluster health"
 	exit 1
 fi

@@ -1810,32 +1810,20 @@ if [ "$cur_target" ]; then
 			;;
 	esac
 
-	# Command succeeded, so the cluster is clearly installed — create the marker
-	_post_check_install() {
-		if [[ ! -f .install-complete ]]; then
-			touch .install-complete
-			[[ ! -L clusterstate ]] && ( externalize_cluster_state ) 2>/dev/null || true
-			aba_debug "Created .install-complete marker (post-command)."
-		fi
-	}
-
-	# Auto-detect install completion for commands that operate on installed clusters
+	# Auto-detect install completion. An ISO with no .install-started is not probed.
 	case $cur_target in
 		day2|day2-ntp|day2-osus|day2-virt|upgrade|upgrade-mon|shutdown|startup|rescue|unstick)
-			_cn=$(basename "$PWD")
-			_bd=$(grep '^base_domain=' cluster.conf 2>/dev/null | head -1 | cut -d= -f2 | sed 's/[[:space:]]*#.*//' | xargs)
-			_kc=$(cluster_kubeconfig "$_cn" "$_bd" 2>/dev/null)
-			if [[ ! -f .install-complete && -n "$_kc" ]]; then
+			if cluster_install_pending "$PWD"; then
 				for _aci_try in 1 2 3; do
 					auto_complete_install "$PWD" 2>/dev/null || true
 					[[ -f .install-complete ]] && break
 					[[ $_aci_try -lt 3 ]] && sleep 5
 				done
-			fi
-			# If still not marked after auto-detect, warn and ask
-			if [[ ! -f .install-complete && -n "$_kc" ]]; then
-				aba_warn "Cluster has not completed installation."
-				ask "Cluster has not completed installation, continue anyway" || exit 1
+				# Still installing. Ask before talking to a cluster that is not ready.
+				if [[ ! -f .install-complete ]]; then
+					aba_warn "Cluster has not completed installation."
+					ask "Cluster has not completed installation, continue anyway" || exit 1
+				fi
 			fi
 			;;
 	esac
@@ -1908,21 +1896,25 @@ if [ "$cur_target" ]; then
 		;;
 		shell)
 			source <(normalize-cluster-conf)
-			_kc=$(cluster_kubeconfig 2>/dev/null)
-			[ -z "$_kc" ] && _kc="$PWD/iso-agent-based/auth/kubeconfig"
-			echo "export KUBECONFIG=$_kc"
+			# iso-agent-based/kubeconfig in this cluster directory, overwritten
+			# each time. The user can open that path. It is not auth/kubeconfig
+			# or auth.backup: an expiring token must not become their current
+			# context. ~/.aba/tmp is an ABA working area and is not shown.
+			# --no-api: the admin certificate is already in that file. Reaching
+			# the API is aba startup's retry, once the machines are on.
+			use_cluster_auth --keep --no-api || aba_abort "No kubeconfig found. Is the cluster installed?"
+			printf 'export KUBECONFIG=%q\n' "$KUBECONFIG"
 			exit
 		;;
 	terminal|term)
 		exec $ABA_ROOT/scripts/cluster-terminal.sh
 	;;
-	getco)
+		getco)
 			ensure_oc
 			source <(normalize-cluster-conf)
-			_kc=$(cluster_kubeconfig 2>/dev/null)
-			[ -z "$_kc" ] && _kc="$PWD/iso-agent-based/auth/kubeconfig"
-			cluster_api_reachable "$_kc" || aba_abort "Cluster API is not reachable. Is the cluster running?"
-			OC="oc --kubeconfig $_kc"
+			use_cluster_auth || aba_abort "No kubeconfig found. Is the cluster installed?"
+			cluster_api_reachable "$KUBECONFIG" || aba_abort "Cluster API is not reachable. Is the cluster running?"
+			OC="oc --kubeconfig $KUBECONFIG"
 			aba_debug "Running: $OC get clusterversion"
 			$OC get clusterversion
 			echo
@@ -1945,25 +1937,25 @@ if [ "$cur_target" ]; then
 		day2)
 			_rc=0
 			$ABA_ROOT/scripts/day2.sh || _rc=$?
-			[ "$_rc" -eq 0 ] && _post_check_install
+			[ "$_rc" -eq 0 ] && auto_complete_install "$PWD"
 			exit $_rc
 		;;
 		day2-ntp)
 			_rc=0
 			$ABA_ROOT/scripts/day2-config-ntp.sh || _rc=$?
-			[ "$_rc" -eq 0 ] && _post_check_install
+			[ "$_rc" -eq 0 ] && auto_complete_install "$PWD"
 			exit $_rc
 		;;
 		day2-osus)
 			_rc=0
 			$ABA_ROOT/scripts/day2-config-osus.sh || _rc=$?
-			[ "$_rc" -eq 0 ] && _post_check_install
+			[ "$_rc" -eq 0 ] && auto_complete_install "$PWD"
 			exit $_rc
 		;;
 		day2-virt)
 			_rc=0
 			$ABA_ROOT/scripts/day2-config-virt.sh || _rc=$?
-			[ "$_rc" -eq 0 ] && _post_check_install
+			[ "$_rc" -eq 0 ] && auto_complete_install "$PWD"
 			exit $_rc
 		;;
 		upgrade)
@@ -1976,7 +1968,7 @@ if [ "$cur_target" ]; then
 			[ "$upgrade_allow_not_recommended" ] && upgrade_args+=($upgrade_allow_not_recommended)
 			_rc=0
 			$ABA_ROOT/scripts/cluster-upgrade.sh "${upgrade_args[@]}" || _rc=$?
-			[ "$_rc" -eq 0 ] && _post_check_install
+			[ "$_rc" -eq 0 ] && auto_complete_install "$PWD"
 
 			# --wait: keep monitoring until the upgrade completes
 			if [ "$upgrade_wait" ] && [ "$_rc" -eq 0 ]; then

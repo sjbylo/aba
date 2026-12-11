@@ -401,6 +401,7 @@ tui_pre_cleanup() {
 	$_TUI_SSH "podman image prune -af 2>/dev/null" >/dev/null 2>&1 || true
 
 	# 2. Keep ~/.oc-mirror — it's a download cache that reduces network traffic.
+	#    tui_reclaim_test_artifacts removes it only when free space is still short.
 
 	# 3. Mirror tar archives — only delete if already loaded into the registry.
 	#    Check: .oc-mirror-exit-code == 0 means the last sync/load succeeded,
@@ -427,6 +428,43 @@ tui_pre_cleanup() {
 	_after=$(( _after / 1024 / 1024 ))  # GB
 	local _freed=$(( _after - _before ))
 	echo "  Disk free after: ${_after} GB (freed ${_freed} GB)"
+}
+
+# After mirror registries and throwaway clusters are gone, drop large test
+# leftovers on one lab host. Podman images that no container still uses, the
+# disco bundle tar, and oc-mirror's working-dir. ~/.oc-mirror stays unless
+# free space is still under min_gb (default 40). That directory is the
+# download cache; deleting it makes the next save pull the payload again.
+# Usage: tui_reclaim_test_artifacts [host] [min_free_gb]
+tui_reclaim_test_artifacts() {
+	local _host="${1:-$_TUI_HOST}" _min_gb="${2:-40}" _ssh
+	_ssh="ssh -F $_TUI_SSH_CFG $_TUI_SSH_BATCH $_host"
+	echo "  Reclaiming large test files on $_host..."
+	$_ssh "bash -s -- ${_min_gb}" <<'EOS'
+min_gb="$1"
+podman image prune -af >/dev/null 2>&1 || true
+podman system prune -f >/dev/null 2>&1 || true
+rm -f /tmp/disco-test-bundle.tar /tmp/aba-backup-*.tar
+rm -rf "$HOME/aba/mirror/data/working-dir" \
+	"$HOME/aba/mirror/oc-mirror-workspace" \
+	"$HOME/oc-mirror-workspace"
+kb=$(df --output=avail / 2>/dev/null | tail -1 | tr -d ' ')
+case "$kb" in
+''|*[!0-9]*)
+	echo "  Keeping ~/.oc-mirror (could not read free space)"
+	;;
+*)
+	need=$(( min_gb * 1024 * 1024 ))
+	if [ "$kb" -lt "$need" ]; then
+		echo "  Free ${kb}K is under ${need}K; removing ~/.oc-mirror"
+		rm -rf "$HOME/.oc-mirror"
+	else
+		echo "  Keeping ~/.oc-mirror (free ${kb}K, floor ${need}K)"
+	fi
+	;;
+esac
+EOS
+	return 0
 }
 
 # Drop a leftover ocp_upgrade_to so Mirror Payload builds an imageset for

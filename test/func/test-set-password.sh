@@ -40,19 +40,26 @@ EOF
 chmod 755 "$bindir/oc"
 
 python3 - "$work/port" <<'PY' &
-import socket, sys
+import socket, sys, time
 path = sys.argv[1]
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("127.0.0.1", 0))
-s.listen(1)
+s.listen(5)
 open(path, "w").write(str(s.getsockname()[1]))
-s.settimeout(20)
-try:
-    c, _ = s.accept()
-    c.close()
-except OSError:
-    pass
+# use_cluster_auth probes the API, then setpassword probes again.
+got = 0
+s.settimeout(15)
+while got < 4:
+    try:
+        c, _ = s.accept()
+        c.close()
+        got += 1
+        s.settimeout(1)
+    except socket.timeout:
+        break
+    except OSError:
+        break
 PY
 listener=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do

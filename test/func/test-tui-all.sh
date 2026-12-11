@@ -227,6 +227,11 @@ echo "========================================"
 trap - EXIT
 if [[ "${TUI_SKIP_DELETE:-0}" != "1" ]]; then
 	tui_sweep_throwaway_clusters || true
+	# Lib was sourced before this helper existed. Load that function only.
+	if eval "$(sed -n '/^tui_reclaim_test_artifacts()/,/^}$/p' test/func/tui-test-lib.sh)"; then
+		tui_reclaim_test_artifacts "${_TUI_HOST}" 40 || true
+		tui_reclaim_test_artifacts disco.example.com 40 || true
+	fi
 fi
 
 [[ $_total_fail -eq 0 ]]

@@ -1059,15 +1059,14 @@ list_installed_clusters() {
 	done
 }
 
-# List clusters that have kubeconfig but no .install-complete (candidates for auto-detection).
-# Skips clusters that are known to be shut down (.shutdown.log exists).
+# List clusters whose install was launched and is not marked complete.
+# An ISO with no .install-started is not a candidate. Shut-down clusters are skipped.
 list_undetected_clusters() {
 	local dir
 	for dir in $(list_cluster_dirs); do
-		if [[ ! -f "$ABA_ROOT/$dir/.install-complete" && -f "$ABA_ROOT/$dir/iso-agent-based/auth/kubeconfig" ]]; then
-			[[ -f "$ABA_ROOT/$dir/.shutdown.log" ]] && continue
-			echo "$dir"
-		fi
+		cluster_install_pending "$ABA_ROOT/$dir" || continue
+		[[ -f "$ABA_ROOT/$dir/.shutdown.log" ]] && continue
+		echo "$dir"
 	done
 }
 

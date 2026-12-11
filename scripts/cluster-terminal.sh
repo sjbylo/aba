@@ -13,18 +13,13 @@ source <(normalize-cluster-conf)
 
 ensure_oc
 
-# Resolve kubeconfig
-_kc=$(cluster_kubeconfig 2>/dev/null)
-[ -z "$_kc" ] && _kc="$PWD/iso-agent-based/auth/kubeconfig"
-[ ! -f "$_kc" ] && aba_abort "No kubeconfig found. Is the cluster installed?"
+# Same cluster file aba shell prints. oc login must not rewrite the
+# install kubeconfig. Do not delete this file when the terminal exits.
+use_cluster_auth --keep || aba_abort "No kubeconfig found. Is the cluster installed?"
+_tmp_kc="$KUBECONFIG"
 
 # Cluster display name
 _cl_display="${cluster_name}.${base_domain}"
-
-# Use a throwaway copy so oc-login tokens don't contaminate the original kubeconfig
-_tmp_kc=$(mktemp /tmp/.aba-kubeconfig-XXXXXX)
-cp "$_kc" "$_tmp_kc"
-export KUBECONFIG="$_tmp_kc"
 
 echo "═══════════════════════════════════════════════════════════════"
 echo "  Cluster Terminal: $_cl_display"
@@ -53,7 +48,6 @@ if [ "$_login_ok" != "true" ]; then
 	else
 		echo
 		aba_info "Error: Could not connect to cluster. The cluster may be shut down or still starting up."
-		rm -f "$_tmp_kc"
 		exit 1
 	fi
 fi
@@ -68,6 +62,6 @@ _oc_ns() { oc config view --minify -o jsonpath='{..namespace}' 2>/dev/null; }
 source <(oc completion bash 2>/dev/null) 2>/dev/null
 RCEOF
 echo "PS1='[$_cl_display|\$(_oc_ns)] "'\$ '"'" >> "$_rcfile"
-echo "trap 'rm -f $_rcfile $_tmp_kc' EXIT" >> "$_rcfile"
+echo "trap 'rm -f $_rcfile' EXIT" >> "$_rcfile"
 
 exec bash --rcfile "$_rcfile" -i

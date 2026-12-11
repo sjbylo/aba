@@ -778,9 +778,26 @@ cluster_not_progressing() {
 	[ "$_cv_progressing" = "False" ]
 }
 
+# Install was launched (aba install or aba mon) and has not been marked done.
+# A directory that only has an ISO has no .install-started, so it is not pending.
+# Usage: cluster_install_pending [dir]
+cluster_install_pending() {
+	local _dir="${1:-$PWD}"
+	[[ -f "$_dir/.install-started" && ! -f "$_dir/.install-complete" ]]
+}
+
+# The previous ISO's kubeconfig is a different generation. The live
+# auth.backup is the unmodified file from the image just built and stays.
+# Missing files are a no-op. Does not externalize and does not touch markers.
+remove_previous_iso_kubeconfig() {
+	local _assets="${ASSETS_DIR:-iso-agent-based}"
+	rm -f "$_assets.backup/auth/kubeconfig" "$_assets.backup/auth.backup/kubeconfig"
+}
+
 # Auto-detect that a cluster install has completed.
-# If kubeconfig exists but .install-complete is missing, probe the cluster API.
-# If the cluster is ready, create the marker and externalize state.
+# Probes only when .install-started exists and .install-complete does not.
+# If the cluster is ready, create the marker, drop the previous ISO kubeconfig,
+# and externalize state.
 # Usage: auto_complete_install <cluster-dir>  (absolute or relative to ABA_ROOT)
 auto_complete_install() {
 	local dir="${1:?usage: auto_complete_install <dir>}"
@@ -795,38 +812,36 @@ auto_complete_install() {
 
 	# Already completed — nothing to do
 	[[ -f "$abs_dir/.install-complete" ]] && return 0
+	# No install was launched. Do not probe.
+	cluster_install_pending "$abs_dir" || return 1
 
-	# Find kubeconfig — check externalized state first, then local path
-	local kc
-	kc=$(cd "$abs_dir" && cluster_kubeconfig 2>/dev/null) || true
-	[[ -z "$kc" ]] && kc="$abs_dir/iso-agent-based/auth/kubeconfig"
-	[[ -f "$kc" ]] || return 1
-
-	# Probe the cluster with a short timeout
+	local _prev_pwd="$PWD"
 	local saved_kc="${KUBECONFIG:-}"
-	export KUBECONFIG="$kc"
-
+	local _aci_rc=1
+	cd "$abs_dir" || return 1
+	if use_cluster_auth; then
 	# Quick connectivity check — bail fast if API is unreachable
-	oc version --request-timeout=5s >/dev/null 2>&1 || {
-		[[ -n "$saved_kc" ]] && export KUBECONFIG="$saved_kc" || unset KUBECONFIG
-		return 1
-	}
-
-	if cluster_is_ready; then
+		if oc version --request-timeout=5s >/dev/null 2>&1 && cluster_is_ready; then
 		touch "$abs_dir/.install-complete"
-		aba_info "Cluster install completed — created .install-complete marker."
+			aba_info "Detected cluster install completed"
+			aba_debug "Detected cluster install completed — created .install-complete marker."
+			remove_previous_iso_kubeconfig
 		# Externalize state if not already done
 		if [[ ! -L "$abs_dir/clusterstate" ]]; then
-			( cd "$abs_dir" && externalize_cluster_state ) || true
+				externalize_cluster_state || true
 		fi
+			_aci_rc=0
+		fi
+		release_cluster_auth
 	fi
 
-	# Restore KUBECONFIG
 	if [[ -n "$saved_kc" ]]; then
 		export KUBECONFIG="$saved_kc"
 	else
 		unset KUBECONFIG
 	fi
+	cd "$_prev_pwd" || true
+	return $_aci_rc
 }
 
 verify-aba-conf() {
@@ -2042,6 +2057,122 @@ cluster_kubeconfig() {
 	fi
 }
 
+# Copy a kubeconfig to ~/.aba/tmp (mode 700 dir, 600 file) and print the path.
+# oc must not be pointed at the stored file: oc login rewrites current-context.
+cluster_auth_private_copy() {
+	local _src="${1:?}"
+	local _dir="$HOME/.aba/tmp" _dest
+	mkdir -p "$_dir"
+	chmod 700 "$_dir"
+	_dest=$(mktemp "$_dir/kubeconfig.XXXXXX")
+	cp -p "$_src" "$_dest"
+	chmod 600 "$_dest"
+	printf '%s\n' "$_dest"
+}
+
+# Select the installer client certificate on a working copy. A kube:admin
+# token may still be in the file. It is no longer the context oc uses.
+_aba_auth_use_admin() {
+	local _kc="$1"
+	if KUBECONFIG="$_kc" oc config get-contexts -o name 2>/dev/null | grep -qx admin; then
+		KUBECONFIG="$_kc" oc config use-context admin >/dev/null 2>&1 || true
+	fi
+}
+
+# Working copy only. If the API is up and the admin certificate is rejected,
+# replace the copy from auth.backup once. A down API is left unchanged:
+# aba startup arms the copy before power-on and calls this again once the
+# API answers. The stored files are not modified.
+_aba_auth_try_backup() {
+	local _dest="$1" _backup
+	cluster_api_reachable "$_dest" || return 0
+	if KUBECONFIG="$_dest" oc whoami --request-timeout=10s >/dev/null 2>&1; then
+		return 0
+	fi
+	_backup="iso-agent-based/auth.backup/kubeconfig"
+	[ -f "$_backup" ] || return 0
+	cp -p "$_backup" "$_dest"
+	chmod 600 "$_dest"
+	_aba_auth_use_admin "$_dest"
+	KUBECONFIG="$_dest" oc whoami --request-timeout=10s >/dev/null 2>&1 || true
+	return 0
+}
+
+# Remove the working kubeconfig created by use_cluster_auth.
+release_cluster_auth() {
+	if [ -n "${_ABA_AUTH_KC:-}" ]; then
+		rm -f "$_ABA_AUTH_KC"
+		unset _ABA_AUTH_KC
+	fi
+}
+
+# use_cluster_auth arms this only when the caller has no EXIT trap yet.
+# The path is fixed in the trap. A later --keep file in this process is a
+# different path and must survive aba shell. cluster-startup.sh replaces the
+# trap and calls release_cluster_auth itself.
+_aba_auth_arm_cleanup() {
+	local _path="$1" _quoted
+	[ -n "$(trap -p EXIT)" ] && return 0
+	_quoted=$(printf '%q' "$_path")
+	trap "rm -f $_quoted" EXIT
+}
+
+# Working kubeconfig for oc. Exports KUBECONFIG to a copy.
+# Stored files (iso auth, auth.backup, ~/.aba/clusters) are never passed to oc.
+# Selecting admin, or a later oc login, writes the file KUBECONFIG names and
+# can make an expiring token the current context. The stored files stay clean.
+# If the API is up and the admin certificate is rejected, try auth.backup.
+# If the API is down, do not try the backup. aba startup retries after power-on.
+# --keep overwrites iso-agent-based/kubeconfig in the cluster directory and
+# leaves it. That is the path aba shell prints. A random file under ~/.aba/tmp
+# is an ABA working area, not a path to hand to the user. Hidden callers
+# still use that area and remove the file on exit.
+# --no-api skips the reachability check and the auth.backup swap. aba shell
+# uses it: the installer kubeconfig with the admin context selected is the
+# file to print, and that does not need the cluster to be up.
+# Usage: use_cluster_auth [--keep] [--no-api] [name [domain]]
+# Returns 1 when no stored kubeconfig exists.
+use_cluster_auth() {
+	local _keep=0 _try_backup=1
+	while true; do
+		case "${1:-}" in
+			--keep) _keep=1; shift ;;
+			--no-api) _try_backup=0; shift ;;
+			*) break ;;
+		esac
+	done
+
+	local _src="" _dest=""
+	# Local file wins even when the caller has no cluster name yet.
+	# cluster_kubeconfig still requires a name before it looks at the state dir.
+	if [ -f iso-agent-based/auth/kubeconfig ]; then
+		_src="$PWD/iso-agent-based/auth/kubeconfig"
+	else
+		_src=$(cluster_kubeconfig "$@") || return 1
+	fi
+	[ -n "$_src" ] && [ -f "$_src" ] || return 1
+
+	ensure_oc
+	if [ "$_keep" -eq 1 ]; then
+		# Same path every time, next to the install tree, not the stored auth file.
+		mkdir -p iso-agent-based
+		_dest="$PWD/iso-agent-based/kubeconfig"
+		cp -p "$_src" "$_dest"
+		chmod 600 "$_dest"
+	else
+		_dest=$(cluster_auth_private_copy "$_src")
+	fi
+	_aba_auth_use_admin "$_dest"
+	# Same file the caller will use. Startup retries this after power-on.
+	# aba shell passes --no-api and skips it.
+	[ "$_try_backup" -eq 1 ] && _aba_auth_try_backup "$_dest"
+
+	export KUBECONFIG="$_dest"
+	_ABA_AUTH_KC="$_dest"
+	[ "$_keep" -eq 0 ] && _aba_auth_arm_cleanup "$_dest"
+	return 0
+}
+
 # Check if a cluster has externalized state (installed at least once)
 cluster_is_installed() {
 	local _sd
@@ -2214,7 +2345,7 @@ externalize_cluster_state() {
 
 	# Backup marker/flag files
 	local _flag
-	for _flag in .install-complete .init .preflight-done .vms-stopped .iso-uploaded .vms-ready .bm-bmc-boot-done .agent-wait-done .bootstrap-complete; do
+	for _flag in .install-complete .install-started .init .preflight-done .vms-stopped .iso-uploaded .vms-ready .bm-bmc-boot-done .agent-wait-done .bootstrap-complete; do
 		[ -f "$_flag" ] && cp -p "$_flag" "$_state_dir/backup/"
 	done
 
@@ -2441,7 +2572,7 @@ show_cluster_summary() {
 	if [ "${installed_from:-}" = "imported" ]; then
 		aba_success "Cluster imported successfully!"
 	else
-		aba_success "Cluster installed successfully!"
+	aba_success "Cluster installed successfully!"
 	fi
 	show_cluster_card
 }
@@ -2510,7 +2641,7 @@ _state_override_mirror() {
 			if [[ "$_field" == "reg_pw" ]]; then
 				_drifted="${_drifted:+$_drifted, }${_field}=*** (installed: ***)"
 			else
-				_drifted="${_drifted:+$_drifted, }${_field}=${_cval} (installed: ${_sval})"
+			_drifted="${_drifted:+$_drifted, }${_field}=${_cval} (installed: ${_sval})"
 			fi
 		fi
 		echo "export ${_field}='${_sval}'"
@@ -2536,8 +2667,8 @@ _state_override_mirror() {
 			else
 				_change="To change, run '$(aba_cmd uninstall)' first, then edit mirror.conf."
 			fi
-			aba_warn \
-				"mirror.conf differs from installed registry: $_drifted" \
+		aba_warn \
+			"mirror.conf differs from installed registry: $_drifted" \
 				"Using installed values. $_change"
 		fi
 		if [ -n "$_vdrift" ]; then
@@ -2676,21 +2807,21 @@ verify-cluster-conf() {
 					fi
 				done
 			else
-				if ! ip_in_cidr "$starting_ip" "$machine_network" "$prefix_length"; then
-					echo_red "Error: starting_ip ($starting_ip) is outside the machine_network ($machine_network/$prefix_length). $cidr_range" >&2
-					ret=1
-				fi
+			if ! ip_in_cidr "$starting_ip" "$machine_network" "$prefix_length"; then
+				echo_red "Error: starting_ip ($starting_ip) is outside the machine_network ($machine_network/$prefix_length). $cidr_range" >&2
+				ret=1
+			fi
 
-				# Validate all nodes fit within the CIDR
-				local total_nodes=$(( num_masters + num_workers ))
-				if (( total_nodes > 0 )); then
-					local start_int=$(ip_to_int "$starting_ip")
-					local last_node_int=$(( start_int + total_nodes - 1 ))
-					local last_node_ip=$(int_to_ip $last_node_int)
-					if ! ip_in_cidr "$last_node_ip" "$machine_network" "$prefix_length"; then
-						echo_red "Error: not all $total_nodes nodes fit in machine_network ($machine_network/$prefix_length)." \
-							"Last node IP would be $last_node_ip. $cidr_range" >&2
-						ret=1
+			# Validate all nodes fit within the CIDR
+			local total_nodes=$(( num_masters + num_workers ))
+			if (( total_nodes > 0 )); then
+				local start_int=$(ip_to_int "$starting_ip")
+				local last_node_int=$(( start_int + total_nodes - 1 ))
+				local last_node_ip=$(int_to_ip $last_node_int)
+				if ! ip_in_cidr "$last_node_ip" "$machine_network" "$prefix_length"; then
+					echo_red "Error: not all $total_nodes nodes fit in machine_network ($machine_network/$prefix_length)." \
+						"Last node IP would be $last_node_ip. $cidr_range" >&2
+					ret=1
 					fi
 				fi
 			fi
@@ -3608,9 +3739,9 @@ _cdn_tip_version() {
 		latest_ver="$(_cdn_version_for_major "$(_cdn_release_txt_version "$cache_file")" "$major")"
 		if [[ -n "$latest_ver" ]]; then
 			echo "$latest_ver"
-			return 0
+				return 0
+			fi
 		fi
-	fi
 
 	# Floating tip empty or wrong major → highest channel-MAJOR.Y under this tree.
 	_cdn_scoped_tip_version "$channel" "$major"
@@ -3643,7 +3774,7 @@ _channel_prev_minor() {
 	prev="$(_prev_minor "$minor")"
 	if [[ -n "$prev" ]]; then
 		echo "$prev"
-		return 0
+	return 0
 	fi
 
 	maj="${minor%%.*}"
@@ -3905,7 +4036,7 @@ _ocp_fetch_latest_version() {
 		offer="$(_candidate_offer | sed -n '1p' || true)"
 		if _is_version_string "$offer"; then
 			echo "$offer"
-			return 0
+	return 0
 		fi
 	fi
 
@@ -4846,9 +4977,9 @@ _pick_install_iface() {
 
 	# 1) User override
 	if [[ -n "${ABA_INSTALL_IFACE:-}" ]] && _is_usable_iface "$ABA_INSTALL_IFACE"; then
-		echo "$ABA_INSTALL_IFACE"
-		return 0
-	fi
+			echo "$ABA_INSTALL_IFACE"
+			return 0
+		fi
 
 	# Cluster-net hints: shell vars, else aba.conf (add-mirror only loads mirror.conf)
 	_nh="${next_hop_address:-}"
@@ -5462,7 +5593,30 @@ run_once() {
 
 	# --- GLOBAL FAILED-ONLY CLEAN ---
 	if [[ "$global_failed_clean" == true ]]; then
-		local d id exitf lockf rc
+		local d id exitf lockf rc _fc_bad=0 _fc_d _fc_list
+		# aba calls this on every start. A successful exit file and a
+		# directory that only has logs are already settled. Flocking each
+		# of those in this shell is most of the wait. One grep finds a
+		# failed exit. A pid or lock with no exit file is a job that died
+		# or is still running, and that still takes the full scan below.
+		# grep -L exits 0 even when every file matches, so the exit code
+		# cannot be the test. A printed name is a failed task.
+		_fc_list=$(grep -L -x '0' "$WORK_DIR"/*/exit 2>/dev/null || true)
+		if [ -n "$_fc_list" ]; then
+			_fc_bad=1
+		else
+			shopt -s nullglob
+			for _fc_d in "$WORK_DIR"/*/; do
+				if [[ ! -f "$_fc_d/exit" && ( -f "$_fc_d/pid" || -f "$_fc_d/lock" ) ]]; then
+					_fc_bad=1
+					break
+				fi
+			done
+			shopt -u nullglob
+		fi
+		if [ "$_fc_bad" -eq 0 ]; then
+			return 0
+		fi
 		shopt -s nullglob
 		for d in "$WORK_DIR"/*/; do
 			id="$(basename "$d")"
@@ -5714,7 +5868,7 @@ run_once() {
 		done
 
 		aba_debug "run_once: starting task '$work_id': ${command[*]}"
-
+		
 		# Save command in two formats:
 		# 1. cmd.sh - Machine-readable (declare -p) for reliable re-execution
 		#    Preserves exact array structure including spaces, quotes, special chars
@@ -5722,11 +5876,11 @@ run_once() {
 		declare -p command > "$id_dir/cmd.sh"
 		printf '%s ' "${command[@]}" > "$cmd_file"
 		echo >> "$cmd_file"  # trailing newline
-
+		
 		# Save current working directory for re-execution (self-healing validation)
 		# Commands with relative paths need the same CWD to work correctly
 		pwd > "$id_dir/cwd"
-
+		
 		# Backward compatibility: create symlink for old scripts that reference 'log'
 		ln -sf log.out "$id_dir/log" 2>/dev/null || true
 
@@ -5763,7 +5917,7 @@ run_once() {
 			setsid "${command[@]}" 9>&- 2> >(tee -a "$log_err_file" >> "$log_out_file") >> "$log_out_file" &
 			local _job_pid=$!
 			echo "$_job_pid" >"$pid_file"
-			chmod 644 "$pid_file"  # Make PID file readable so run_once -w can display it
+		chmod 644 "$pid_file"  # Make PID file readable so run_once -w can display it
 			# STARTED after job_pid is known — double-start races show distinct pids
 			_log_history "STARTED caller_pid=$_caller_pid waiter_pid=$_waiter_pid job_pid=$_job_pid cmd=\"$_cmd_line\""
 			wait "$_job_pid"
@@ -6116,7 +6270,7 @@ wait_for_all_catalogs() {
 
 	# Indexes exist only so ABA can write the ImageSet file.
 	aba_isc_is_user_managed "$(_aba_isc_file)" && return 0
-
+	
 	if [[ -z "$version_short" ]]; then
 		echo_red "[ABA] Error: wait_for_all_catalogs requires version (e.g., 4.19)" >&2
 		return 1
@@ -6370,7 +6524,7 @@ _run_oc_mirror_with_retry() {
 			aba_info "Attempt ($try/$try_tot). [timeout=${image_timeout}, parallel=${parallel_images}]"
 		else
 			aba_info -n "Attempt ($try/$try_tot) using oc-mirror $(oc_mirror_version)."
-			[ $try_tot -le 1 ] && echo_white " Set number of retries with 'aba -d mirror $action --retry <count>'" || echo
+		[ $try_tot -le 1 ] && echo_white " Set number of retries with 'aba -d mirror $action --retry <count>'" || echo
 		fi
 		aba_info "Running: $cmd"
 
@@ -7397,8 +7551,8 @@ ensure_vmware_conf() {
 		echo "[ABA] vmware.conf initialized"
 		return 0
 	fi
-	ensure_govc
-	make -s vmw
+		ensure_govc
+		make -s vmw
 	[ -f vmware.conf ]
 }
 
@@ -7540,10 +7694,10 @@ check_internet_connectivity() {
 	ERROR_DETAILS=""
 	for site in $(dist_probe_sites); do
 		if ! run_once -w -q -S -i "${prefix}:check:${site}"; then
-			[[ -n "$FAILED_SITES" ]] && FAILED_SITES="$FAILED_SITES, "
+		[[ -n "$FAILED_SITES" ]] && FAILED_SITES="$FAILED_SITES, "
 			FAILED_SITES="${FAILED_SITES}${site}"
 			err_msg=$(run_once -e -i "${prefix}:check:${site}" | head -1)
-			[[ -z "$err_msg" ]] && err_msg="Connection failed"
+		[[ -z "$err_msg" ]] && err_msg="Connection failed"
 			[[ -n "$ERROR_DETAILS" ]] && ERROR_DETAILS="$ERROR_DETAILS"$'\n'
 			ERROR_DETAILS="${ERROR_DETAILS}  ${site}: $err_msg"
 		fi

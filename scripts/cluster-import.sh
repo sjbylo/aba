@@ -189,8 +189,13 @@ if [ -d "$_state_dir" ]; then
 	if [ -n "$_existing_dir" ]; then
 		_existing_kc="$_state_dir/kubeconfig"
 		_kc_stale=false
-		if [ -f "$_existing_kc" ] && ! oc --kubeconfig "$_existing_kc" whoami --request-timeout=10s &>/dev/null; then
-			_kc_stale=true
+		if [ -f "$_existing_kc" ]; then
+			# whoami must not rewrite the stored kubeconfig.
+			_work_kc=$(cluster_auth_private_copy "$_existing_kc")
+			if ! oc --kubeconfig "$_work_kc" whoami --request-timeout=10s &>/dev/null; then
+				_kc_stale=true
+			fi
+			rm -f "$_work_kc"
 		fi
 
 		if [ "$_kc_stale" = false ]; then
@@ -333,6 +338,7 @@ echo "$_starting_ip" > iso-agent-based/rendezvousIP
 
 # Mark as installed (cluster already exists)
 touch .install-complete
+remove_previous_iso_kubeconfig
 
 aba_info "Cluster '$_cluster_name' imported into $_dir_name/"
 

@@ -117,21 +117,18 @@ if [ "$_live" = "true" ] && [ ${#_clusters[@]} -gt 0 ]; then
 				exit 0
 			fi
 
-			_kc=""
-			# Check for kubeconfig inside the cluster dir
-			if [ -f "$_dir/iso-agent-based/auth/kubeconfig" ]; then
-				_kc="$(cd "$_dir" && pwd)/iso-agent-based/auth/kubeconfig"
-			elif [ -n "$_cname" ] && [ -n "$_bdomain" ]; then
-				_kc=$(cluster_kubeconfig "$_cname" "$_bdomain" 2>/dev/null) || true
-			fi
-			if [ -z "$_kc" ] || [ ! -f "$_kc" ]; then
+			cd "$_dir" || {
+				echo "unknown|" > "$_tmpdir/$(basename "$_dir")"
+				exit 0
+			}
+			if ! use_cluster_auth "$_cname" "$_bdomain"; then
 				echo "unknown|" > "$_tmpdir/$(basename "$_dir")"
 				exit 0
 			fi
 
-			# Use the correct cluster context from the kubeconfig
-			_server=$(KUBECONFIG="$_kc" oc config view --minify -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null) || true
-			_cv_json=$(KUBECONFIG="$_kc" oc get clusterversion version -o json --request-timeout=5s ${_server:+--server="$_server"} 2>/dev/null) || {
+			# Admin certificate on the private copy. --server keeps the query on this cluster.
+			_server=$(oc config view --minify -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null) || true
+			_cv_json=$(oc get clusterversion version -o json --request-timeout=5s ${_server:+--server="$_server"} 2>/dev/null) || {
 				echo "unreachable|" > "$_tmpdir/$(basename "$_dir")"
 				exit 0
 			}
