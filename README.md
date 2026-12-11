@@ -1873,7 +1873,7 @@ After configuring these prerequisites, run `aba` (or `abatui`) to start the work
 | `aba info`                      | Display kubeadmin password and cluster information            |
 | `aba terminal`                  | Interactive shell logged into the cluster (oc ready, bash completion) |
 | `aba login`                     | Display `oc login` command. Use: `. <(aba login)`             |
-| `aba setpassword`               | Set the kubeadmin password. The new password is read from stdin. |
+| `aba setpassword`               | Set the kubeadmin password (at least 23 characters, read from stdin). |
 | `aba shell`                     | Display kubeconfig export. Use: `. <(aba shell)`              |
 | `aba day2`                      | Integrate mirror into OpenShift (IDMS, catalogs, signatures)  |
 | `aba day2-ntp`                  | Configure cluster NTP                                         |

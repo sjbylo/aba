@@ -130,7 +130,9 @@ echo "$_rpt" | grep -q 'present, READY' && ! echo "$_rpt" | grep -q 'READY (' \
 
 printf 'aa:bb:cc:dd:ee:01\naa:bb:cc:dd:ee:02\n' > "$_td/macs-partial.conf"
 _rpt=$(macs_report --file "$_td/macs-partial.conf" --type compact --ports ens1f0 --agent "$_td/no-agent.yaml")
-echo "$_rpt" | grep -q 'PARTIAL' && echo "$_rpt" | grep -q 'WARN: too few' \
+echo "$_rpt" | grep -q 'PARTIAL (2 of 3)' && echo "$_rpt" | grep -q 'WARN: too few — have 2, need 3' \
+	&& echo "$_rpt" | grep -qx '  missing slots are xx:xx:xx:xx:xx:xx' \
+	&& ! echo "$_rpt" | grep -q 'node(s)' \
 	&& _pass "macs_report: too few is a warning (partial list still used)" || _fail "macs_report: too few (got: $_rpt)"
 
 printf 'aa:bb:cc:dd:ee:01\naa:bb:cc:dd:ee:01\naa:bb:cc:dd:ee:02\n' > "$_td/macs-dup.conf"

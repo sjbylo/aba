@@ -18,7 +18,7 @@ source <(normalize-cluster-conf)
 # stays on stderr so a captured stdout cannot contain the password.
 _pw=
 if [ -t 0 ]; then
-	printf 'Password: ' >&2
+	printf 'Password (at least 23 characters): ' >&2
 	IFS= read -rs _pw || true
 	printf '\n' >&2
 else
@@ -27,6 +27,13 @@ fi
 if [ -z "$_pw" ]; then
 	aba_abort "No password on standard input." \
 		"Pipe the new password, for example: printf '%s\n' '<password>' | aba -d <cluster> setpassword"
+fi
+# library-go bootstrapauthenticator minPasswordLen. Count bytes, as Go's len does.
+# A shorter password is stored, then oc login fails with HTTP 500.
+_pw_len=$(printf '%s' "$_pw" | wc -c)
+_pw_len=${_pw_len// /}
+if [ "$_pw_len" -lt 23 ]; then
+	aba_abort "kubeadmin password must be at least 23 characters long."
 fi
 
 command -v htpasswd >/dev/null || aba_abort "htpasswd is required to set the kubeadmin password." \

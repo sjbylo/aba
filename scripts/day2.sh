@@ -560,6 +560,21 @@ if [ -d "$working_dir/cluster-resources" ]; then
 		_cs_family_minors[$cs_name]+=" ${_cs_minor[$f]}"
 	done
 
+	# Name of the CatalogSource that already serves this image.
+	# Prefer the name this run would apply. A version-suffixed catalog
+	# (redhat-operators-v4-21) is not the one dedup treats as serving it.
+	_cs_serving_name() {
+		local want_name="$1" image="$2" existing="$3"
+		local name img serving=""
+		while IFS='|' read -r name img; do
+			[ "$img" = "$image" ] || continue
+			[[ "$name" =~ ^(redhat|certified|community)-operators-v[0-9]+-[0-9]+(-.+)?$ ]] && continue
+			serving="$name"
+			[ "$name" = "$want_name" ] && break
+		done <<< "$existing"
+		printf '%s\n' "$serving"
+	}
+
 	for f in $cs_file_list
 	do
 		if [ ! -s "$f" ]; then
@@ -613,6 +628,13 @@ if [ -d "$working_dir/cluster-resources" ]; then
 		_cs_file_image=$(awk '/image:/{print $2; exit}' "$f")
 		if [ ! "$_cs_multi_version" ] && [ "$_cs_file_image" ] && echo "$_existing_cs_images" | grep -qxF "$_cs_file_image"; then
 			aba_info "CatalogSource image already served by an existing CatalogSource, skipping: $cs_name"
+			# A retry after a failed READY wait must not return success while
+			# the catalog pod is still crashlooping. Wait for the object that
+			# already serves this image.
+			_serving=$(_cs_serving_name "$cs_name" "$_cs_file_image" "$_existing_cs")
+			if [ -n "$_serving" ]; then
+				cs_applied+=("$_serving")
+			fi
 			continue
 		fi
 		_cs_applied+=("$cs_name|$_cs_file_image")
@@ -662,7 +684,8 @@ if [ -d "$working_dir/cluster-resources" ]; then
 	}
 
 	for cs_name in "${_cs_wait_order[@]}"; do
-		# Skip catalogs that were not applied in this run
+		# cs_applied holds catalogs applied this run and catalogs already
+		# serving this mirror's image. Both have to reach READY.
 		_applied=false
 		for _a in "${cs_applied[@]}"; do
 			[[ "$_a" == "$cs_name" ]] && _applied=true && break

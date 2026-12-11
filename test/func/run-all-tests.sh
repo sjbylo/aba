@@ -241,6 +241,7 @@ unit_tests=(
 	test/func/test-day2-connected-cluster.sh
 	test/func/test-day2-waves.sh
 	test/func/test-day2-wait-gate-abort.sh
+	test/func/test-day2-catalog-retry-wait.sh
 	test/func/test-upgrade-cv-reread.sh
 	test/func/test-operator-sets.sh
 	test/func/test-catalog-index-format.sh

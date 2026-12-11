@@ -136,6 +136,20 @@ else
 	_fail "empty stdin is refused (rc=$empty_rc)"
 fi
 
+# OpenShift kubeadmin rejects under 23 bytes. Must not reach the cluster.
+shortpw='abcdefghij1234567890ab'
+rm -f "$OC_PATCH"
+set +e
+short_out=$(cd "$cluster" && printf '%s' "$shortpw" | "$ABA_ROOT/scripts/cluster-set-password.sh" 2>&1)
+short_rc=$?
+set -e
+if [ "$short_rc" -ne 0 ] && printf '%s\n' "$short_out" | grep -q 'at least 23 characters' \
+	&& ! printf '%s\n' "$short_out" | grep -qF -- "$shortpw" && [ ! -s "$OC_PATCH" ]; then
+	_pass "password under 23 characters is refused"
+else
+	_fail "password under 23 characters is refused (rc=$short_rc)"
+fi
+
 if grep -q 'cluster-set-password.sh' scripts/aba.sh \
 	&& grep -q 'setpassword)' scripts/aba.sh; then
 	_pass "aba dispatches setpassword"

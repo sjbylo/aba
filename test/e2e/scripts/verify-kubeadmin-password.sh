@@ -80,7 +80,11 @@ server=$(oc --kubeconfig "$kc" config view --minify -o jsonpath='{.clusters[0].c
 newkc="$work/new.kubeconfig"
 oc login "$server" --username=kubeadmin --password="$newpw" --insecure-skip-tls-verify=true --kubeconfig="$newkc" >/dev/null
 who=$(oc --kubeconfig "$newkc" whoami)
-[ "$who" = "kubeadmin" ] || { echo "oc whoami after login returned '$who'" >&2; exit 1; }
+# oc login names this user kube:admin. Older clients print kubeadmin.
+case "$who" in
+	kubeadmin|kube:admin) ;;
+	*) echo "oc whoami after login returned '$who'" >&2; exit 1 ;;
+esac
 
 oldkc="$work/old.kubeconfig"
 login_err="$work/old-login.err"

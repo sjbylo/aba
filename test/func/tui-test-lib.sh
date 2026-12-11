@@ -140,6 +140,14 @@ tui_apply_lab_network() {
 	local pane
 	pane=$(tui_capture)
 
+	# Mirror Configuration also has a Hostname field. Typing gateway/DNS
+	# hotkeys there wrote 10.0.0.1P into that field on the disco run.
+	if ! echo "$pane" | grep -qi "Networking"; then
+		echo "  ✗ FAIL: not on the Networking page — not typing network fields"
+		_TUI_FAIL=$(( _TUI_FAIL + 1 ))
+		return 1
+	fi
+
 	if ! echo "$pane" | grep -qE "Machine network:[[:space:]]*${TUI_LAB_MACHINE_NETWORK}"; then
 		echo "  Setting machine network to ${TUI_LAB_MACHINE_NETWORK}"
 		tui_set_net_field M "$TUI_LAB_MACHINE_NETWORK"
@@ -205,6 +213,13 @@ tui_apply_lab_network() {
 tui_apply_lab_ports() {
 	local pane
 	pane=$(tui_capture)
+	# "Port" is also the mirror-config shortcut. Only the Interfaces page
+	# may receive the P key.
+	if ! echo "$pane" | grep -qi "Interfaces"; then
+		echo "  ✗ FAIL: not on the Interfaces page — not typing ports"
+		_TUI_FAIL=$(( _TUI_FAIL + 1 ))
+		return 1
+	fi
 	if echo "$pane" | grep -qE "Ports:[[:space:]]*${TUI_LAB_PORTS}"; then
 		return 0
 	fi
@@ -663,16 +678,33 @@ tui_button_count() {
 	tui_buttons | wc -l
 }
 
+# Dialog paints the focused button white on red. The plain capture drops that
+# color, which is why a Tab count from button 0 hits Back when focus is still
+# on the menu list. Returns the focused label, or 1 when no button is focused.
+_tui_focused_button() {
+	local raw
+	raw=$($_TUI_SSH "tmux capture-pane -t $_TUI_SESSION -e -p" 2>/dev/null) || return 1
+	printf '%s\n' "$raw" | python3 -c '
+import re, sys
+raw = sys.stdin.read()
+pat = re.compile(r"(?:\x1b\[1m\x1b\[37m\x1b\[41m|\x1b\[1;37;41m)<\s*([^>]+?)\s*>")
+m = pat.search(raw)
+if not m:
+    sys.exit(1)
+print(m.group(1).strip())
+'
+}
+
 # Navigate to a specific button by label and press Enter.
-# Assumes focus starts on the first button (OK/Select/Continue).
-# Do NOT use this when focus is on a checklist/form list — Tab first, or use
-# tui_checklist_apply. Usage: tui_press_button "Help"
+# A highlighted button is tabbed until it is the target. When focus is still
+# on the menu list, one Tab lands on the first button and the same walk continues.
+# Usage: tui_press_button "Help"
 tui_press_button() {
 	local target="$1"
 	local -a btns
-	mapfile -t btns < <(tui_buttons)
 	local idx=-1
-	local i
+	local i n=0 focused
+	mapfile -t btns < <(tui_buttons)
 	for i in "${!btns[@]}"; do
 		if [[ "${btns[$i]}" == *"$target"* ]]; then
 			idx=$i
@@ -683,11 +715,68 @@ tui_press_button() {
 		echo "  WARNING: button '$target' not found on screen (buttons: ${btns[*]})" >&2
 		return 1
 	fi
+	focused=$(_tui_focused_button 2>/dev/null || true)
+	if [[ -z "$focused" ]] && tui_menu_items | grep -q .; then
+		tui_keys Tab
+		sleep 0.2
+		focused=$(_tui_focused_button 2>/dev/null || true)
+	fi
+	if [[ -n "$focused" ]]; then
+		while [[ "$focused" != *"$target"* ]]; do
+			n=$(( n + 1 ))
+			if [[ $n -gt ${#btns[@]} ]]; then
+				echo "  WARNING: could not focus button '$target' (on '$focused')" >&2
+				return 1
+			fi
+			tui_keys Tab
+			sleep 0.2
+			focused=$(_tui_focused_button 2>/dev/null || true)
+			if [[ -z "$focused" ]]; then
+				echo "  WARNING: lost button focus looking for '$target'" >&2
+				return 1
+			fi
+		done
+		tui_keys Enter
+		return 0
+	fi
+	# Color did not show a focused button and there is no menu list.
 	for (( i=0; i<idx; i++ )); do
 		tui_keys Tab
 		sleep 0.2
 	done
 	tui_keys Enter
+}
+
+# Wait until a dialog button is on screen. The command log quotes the same
+# question, including "(y/n)", and that is not the button. Close that log
+# and keep waiting. Do not open Live Output from here.
+# Usage: tui_wait_button "No" 180
+tui_wait_button() {
+	local target="$1"
+	local timeout="${2:-60}"
+	local i _scr
+	for (( i=0; i<timeout; i++ )); do
+		_scr=$(tui_capture) || true
+		if printf '%s\n' "$_scr" | grep -q "ABA Live Output\|Press Space to return\|(y/n)"; then
+			tui_keys Space
+			sleep 1
+			continue
+		fi
+		if tui_buttons | grep -Fxiqx "$target"; then
+			return 0
+		fi
+		sleep 1
+	done
+	tui_screenshot "WAIT-BUTTON-$(date +%H%M%S)"
+	return 1
+}
+
+# A child read or a finished command log still owns the keyboard.
+# Escape from here is typed into that prompt.
+_tui_prompt_blocks_menu() {
+	local _scr
+	_scr=$(tui_capture) || return 1
+	printf '%s\n' "$_scr" | grep -q "(y/n)\|Press Space to return\|Command finished"
 }
 
 # Apply a dialog checklist when focus is on the list.
@@ -811,7 +900,19 @@ tui_wait_isc_done() {
 		return 0
 	fi
 
-	if ! echo "$_scr" | grep -qi "Generating\|generating\|Please wait"; then
+	# The infobox is painted after the menu key. The first capture is often
+	# still the menu. Returning there let the payload asserts score a blank
+	# screen while generation was still running.
+	local _saw=0
+	for (( i=0; i<30; i++ )); do
+		_scr=$(tui_capture)
+		if echo "$_scr" | grep -qi "Generating\|generating\|Please wait"; then
+			_saw=1
+			break
+		fi
+		sleep 0.5
+	done
+	if [[ "$_saw" -eq 0 ]]; then
 		return 0
 	fi
 	echo "  (waiting for ISC generation to complete...)"
@@ -1472,6 +1573,9 @@ tui_leave_on_menu() {
 	if ! tui_session_alive 2>/dev/null; then
 		return 0
 	fi
+	if _tui_prompt_blocks_menu; then
+		return 1
+	fi
 	tui_dismiss_result 2>/dev/null || true
 	# Escape/back until Actions, without confirming exit
 	if ! tui_back_to "Actions" 15; then
@@ -1636,6 +1740,13 @@ tui_cleanup() {
 	if ! tui_session_alive 2>/dev/null; then
 		tui_pass "Cleanup complete (no TUI session — next test will launch)"
 		return 0
+	fi
+
+	if _tui_prompt_blocks_menu; then
+		echo "  ✗ FAIL: TUI is on a prompt, not the main menu"
+		_TUI_FAIL=$(( _TUI_FAIL + 1 ))
+		tui_screenshot "CLEANUP-PROMPT-$(date +%H%M%S)"
+		return 1
 	fi
 
 	if tui_leave_on_menu && tui_on_main_menu; then

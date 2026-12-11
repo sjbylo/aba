@@ -144,6 +144,9 @@ $_SSH_DISCO "
   # Remove ABA installation and state
   rm -rf ~/aba
   rm -rf ~/.aba
+  # oc-mirror cache is ~65G. Leaving it makes tar xf run out of space
+  # after .bundle is written, so the quay installer never lands.
+  rm -rf ~/.oc-mirror
 
   # Remove config files (NOT the .test or .bak copies)
   rm -f ~/.vmware.conf ~/.pull-secret.json
@@ -180,16 +183,16 @@ else
 	exit 1
 fi
 
-# Unpack bundle
+# Unpack bundle. .bundle is a small early file; a full disk still leaves
+# it while the quay installer (later in the archive) is missing.
 echo "  Unpacking bundle on disco..."
-$_SSH_DISCO "cd ~ && tar xf $_BUNDLE_ON_DISCO" 2>&1
-if $_SSH_DISCO "test -f ~/aba/.bundle && test -f ~/aba/install"; then
-	tui_pass "Bundle unpacked (.bundle marker present)"
+if $_SSH_DISCO "cd ~ && tar xf $_BUNDLE_ON_DISCO && test -f ~/aba/.bundle && test -f ~/aba/install && test -s ~/aba/mirror/quay/mirror-registry-amd64.tar.gz"; then
+	tui_pass "Bundle unpacked (quay installer present)"
 	# Drop the transferred tar immediately — load needs that disk (~46G).
 	$_SSH_DISCO "rm -f $_BUNDLE_ON_DISCO" 2>/dev/null || true
 	echo "  Freed disco disk after unpack (removed $_BUNDLE_ON_DISCO)"
 else
-	echo "  ✗ FAIL: Bundle unpack failed (no .bundle or install)"
+	echo "  ✗ FAIL: Bundle unpack failed (missing .bundle, install, or quay installer)"
 	_TUI_FAIL=$(( _TUI_FAIL + 1 ))
 	tui_summary
 	exit 1
@@ -315,17 +318,17 @@ while true; do
 	fi
 
 	# Mirror install location dialog — select "Install locally"
-	# Hotkey 1 then Enter (Enter alone can no-op if focus is on buttons).
 	if echo "$_scr" | grep -qi "Install locally\|Install on remote"; then
 		tui_screenshot "disco-wf-gate-mirror-location"
-		tui_keys 1; sleep 0.3; tui_keys Enter; sleep 3
+		tui_select_item "Install locally"
+		sleep 3
 		continue
 	fi
 
-	# Mirror config review — press Next
-	if echo "$_scr" | grep -qi "Hostname\|Image path\|Vendor\|Data dir" && echo "$_scr" | grep -qi "Next"; then
+	# Mirror config review. Focus may be on the list or on Select.
+	if echo "$_scr" | grep -qi "Hostname\|Image path\|Vendor\|Data dir" && echo "$_scr" | grep -qi "Next\|Continue"; then
 		tui_screenshot "disco-wf-gate-mirror-config"
-		tui_press_button "Next" 2>/dev/null || tui_keys Enter
+		tui_press_button "Next" || tui_press_button "Continue"
 		sleep 3
 		continue
 	fi
@@ -419,6 +422,14 @@ else
 		sleep 3
 		tui_screenshot "disco-wf-04-reg-install"
 		_scr=$(tui_capture)
+		if echo "$_scr" | grep -qi "Install locally"; then
+			tui_select_item "Install locally"
+			sleep 3
+		fi
+		_scr=$(tui_capture)
+		if echo "$_scr" | grep -qi "Hostname" && echo "$_scr" | grep -qi "Next\|Continue"; then
+			tui_press_button "Next" || tui_press_button "Continue"
+		fi
 		if echo "$_scr" | grep -qi "Terminal\|Execution"; then
 			tui_screenshot "disco-wf-04-reg-exec-mode"
 			tui_keys Enter; sleep 2
@@ -449,9 +460,28 @@ _loaded=no
 		sleep 5
 		tui_screenshot "disco-wf-04c-load-dialog"
 		_scr=$(tui_capture)
-		if echo "$_scr" | grep -qi "Confirm\|Load\|OCP\|Continue\|Yes"; then
+		if tui_buttons | grep -Fxiqx "Continue"; then
 			tui_screenshot "disco-wf-04c-load-confirm"
-			tui_keys Enter; sleep 3
+			tui_press_button "Continue"
+			sleep 3
+		elif tui_buttons | grep -Fxiqx "Yes"; then
+			tui_screenshot "disco-wf-04c-load-confirm"
+			tui_press_button "Yes"
+			# Yes opens Mirror Configuration. Continue is the button that
+			# starts the load. Returning here left Select focused.
+			local _i
+			for (( _i=0; _i<40; _i++ )); do
+				_scr=$(tui_capture)
+				if echo "$_scr" | grep -qE '[0-9]+%|In Progress|All steps completed'; then
+					break
+				fi
+				if echo "$_scr" | grep -qi "Hostname" && tui_buttons | grep -Eqi '^(Continue|Next)$'; then
+					tui_screenshot "disco-wf-04c-load-form"
+					tui_press_button "Continue" || tui_press_button "Next"
+					break
+				fi
+				sleep 1
+			done
 		fi
 		_scr=$(tui_capture)
 		if echo "$_scr" | grep -qi "Terminal\|Execution"; then
@@ -515,18 +545,24 @@ tui_screenshot "disco-wf-05b-basics"
 tui_assert_contains "Cluster name\|cluster name\|name" "Cluster name field"
 tui_assert_contains "Type\|type\|sno\|compact\|standard" "Cluster type field"
 
-# Set cluster name — open inputbox, type name, confirm
-tui_select_item "Cluster name\|name" 2>/dev/null || true
-sleep 1
-tui_screenshot "disco-wf-05b-name-input"
-tui_keys C-u; sleep 0.3
-$_SSH_DISCO "tmux send-keys -t $_TUI_SESSION -l '$_CLUSTER'" 2>/dev/null
-sleep 0.5
-tui_keys Enter
-tui_wait_gone "DNS label" 10
-sleep 1
-tui_screenshot "disco-wf-05b-name-set"
-echo "  Set cluster name to: $_CLUSTER"
+# Set cluster name — open inputbox, type name, confirm.
+# Only on Cluster Basics. The mirror form's Hostname field is not this page.
+if tui_dialog_title | grep -qi "Basics"; then
+	tui_select_item "Cluster name\|name" 2>/dev/null || true
+	sleep 1
+	tui_screenshot "disco-wf-05b-name-input"
+	tui_keys C-u; sleep 0.3
+	$_SSH_DISCO "tmux send-keys -t $_TUI_SESSION -l '$_CLUSTER'" 2>/dev/null
+	sleep 0.5
+	tui_keys Enter
+	tui_wait_gone "DNS label" 10
+	sleep 1
+	tui_screenshot "disco-wf-05b-name-set"
+	echo "  Set cluster name to: $_CLUSTER"
+else
+	echo "  ✗ FAIL: not on Cluster Basics — not typing a cluster name"
+	_TUI_FAIL=$(( _TUI_FAIL + 1 ))
+fi
 
 if tui_force_type "$_lab_type"; then
 	tui_pass "Cluster type is $_lab_type"
@@ -589,22 +625,28 @@ tui_screenshot "disco-wf-05f-review"
 tui_assert_contains "$_CLUSTER" "Review shows cluster name"
 tui_assert_contains "Install\|install" "Install button present"
 
-# Press Install
+# Press Install only on the review page. Enter on the mirror form
+# opens Hostname and the 60 min wait then sits on that input.
 echo ""
 echo "--- 5g. Install cluster ---"
-tui_keys Enter
-sleep 3
-tui_screenshot "disco-wf-05g-install-start"
+if tui_dialog_title | grep -qiE "Review|Install Cluster"; then
+	tui_keys Enter
+	sleep 3
+	tui_screenshot "disco-wf-05g-install-start"
 
-tui_screenshot "disco-wf-05g-exec-mode"
-tui_dismiss_exec_mode
+	tui_screenshot "disco-wf-05g-exec-mode"
+	tui_dismiss_exec_mode
 
-# Wait for install to complete (SNO ~30-45 min)
-echo "  Waiting for cluster install (up to 60 min)..."
-if tui_wait_for_progress "disco-wf-install" 3600; then
-	tui_pass "Cluster install completed"
+	# Wait for install to complete (SNO ~30-45 min)
+	echo "  Waiting for cluster install (up to 60 min)..."
+	if tui_wait_for_progress "disco-wf-install" 3600; then
+		tui_pass "Cluster install completed"
+	else
+		echo "  ✗ FAIL: Cluster install failed"
+		_TUI_FAIL=$(( _TUI_FAIL + 1 ))
+	fi
 else
-	echo "  ✗ FAIL: Cluster install failed"
+	echo "  ✗ FAIL: not on the review page — not starting install"
 	_TUI_FAIL=$(( _TUI_FAIL + 1 ))
 fi
 

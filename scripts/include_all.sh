@@ -1874,8 +1874,7 @@ macs_report() {
 	local ready_word="NOT READY" vs_agent=""
 	local -a errors=() warns=()
 	if [ -z "$canon" ]; then
-		printf 'macs.conf: missing/empty — NOT READY (need %s = %s node(s) × %s port(s))\n' \
-			"$mac_expected" "$mac_nodes" "$mac_ports"
+		printf 'macs.conf: missing/empty — NOT READY (need %s)\n' "$mac_expected"
 		return 0
 	fi
 
@@ -1908,9 +1907,10 @@ macs_report() {
 	if [ "${mac_count:-0}" -gt 0 ] && [ "${mac_count:-0}" -lt "${mac_expected:-0}" ]; then
 		# Mention placeholders only when these MACs will actually be written.
 		# A newer hand-edited agent-config.yaml is kept as-is (macs_should_apply).
-		local _short="too few: have ${mac_count}, need ${mac_expected} (${mac_nodes} node(s) × ${mac_ports} port(s))"
+		# The have/need line stays short so the save dialog does not wrap it.
+		local _short="too few — have ${mac_count}, need ${mac_expected}"
 		if [ "$use_text" -eq 1 ] || [ ! -f "$agent_file" ] || [ "$file" -nt "$agent_file" ]; then
-			_short="${_short} — missing slots are ${BM_MAC_PLACEHOLDER}"
+			_short="${_short}"$'\n'"  missing slots are ${BM_MAC_PLACEHOLDER}"
 		fi
 		warns+=("$_short")
 	fi
@@ -1937,7 +1937,7 @@ macs_report() {
 		fi
 	fi
 
-	# A complete set needs no count. The N/N × ports formula is the shortage.
+	# A complete set needs no count. A short list is "N of M".
 	if [ "$ready_word" = "READY" ]; then
 		if [ -n "$vs_agent" ]; then
 			printf 'macs.conf: present, READY — %s\n' "$vs_agent"
@@ -1945,11 +1945,11 @@ macs_report() {
 			printf 'macs.conf: present, READY\n'
 		fi
 	elif [ -n "$vs_agent" ]; then
-		printf 'macs.conf: present, %s (%s/%s) — %s\n' \
+		printf 'macs.conf: present, %s (%s of %s) — %s\n' \
 			"$ready_word" "$mac_count" "$mac_expected" "$vs_agent"
 	else
-		printf 'macs.conf: present, %s (%s/%s = %s node(s) × %s port(s))\n' \
-			"$ready_word" "$mac_count" "$mac_expected" "$mac_nodes" "$mac_ports"
+		printf 'macs.conf: present, %s (%s of %s)\n' \
+			"$ready_word" "$mac_count" "$mac_expected"
 	fi
 
 	# Content preview — at most 3 lines (≤3 MACs/line; line 3 may end with “… and N more”).
