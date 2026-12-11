@@ -179,6 +179,7 @@ unit_tests=(
 	test/func/test-auth-backup.sh
 	test/func/test-cluster-auth.sh
 	test/func/test-install-stamp.sh
+	test/func/test-refresh-install-started.sh
 	test/func/test-console-hosts.sh
 	test/func/test-cluster-info-card.sh
 	test/func/test-set-password.sh
