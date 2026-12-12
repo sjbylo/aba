@@ -54,11 +54,15 @@ Additional images:
   Extra container images (UBI, support-tools, container disks, etc.) can be mirrored
   alongside OpenShift platform and operator images.
 
-  aba image add <image:tag>            # Add an image (writes to images.conf)
+  aba --image <image:tag>              # Add one image (writes to images.conf). Repeat for another.
+  aba --images <image:tag> ...         # Add several images. A word that is not an image stays the command.
+  aba --image-set <set>[:version]      # Add a curated image set (ocp, virt, ai). Repeat for another.
+  aba --image-sets <set>[:version] ... # Add several curated image sets. A word that is not a set stays the command.
+  aba image add <image:tag>            # Same add as --image. Prefer the flag.
   aba image remove <image:tag>         # Remove an image
   aba image list                       # Show all configured additional images
   aba image set list                   # List available image sets and their status
-  aba image set add <set> [version]    # Add a curated image set (ocp, virt, ai)
+  aba image set add <set> [version]    # Same add as --image-set. Prefer the flag.
   aba image set remove <set>           # Remove an image set from images.conf
 
   Images are stored in images.conf (next to aba.conf) and optionally in

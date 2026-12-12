@@ -41,7 +41,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/sjbylo/aba/refs/heads/de
 sed -i 's/^#ignore_chown_errors = "false"/ignore_chown_errors = "true"/' /etc/containers/storage.conf
 
 cd /aba
-aba -y -v 4.20.20 -c stable --imageset /opt/imageset.yaml --pull-secret /root/.pull-secret.json bundle -o /out/byo-bundle.tar
+aba -y -v 4.20.20 -c stable --imageset-import /opt/imageset.yaml --pull-secret /root/.pull-secret.json bundle -o /out/byo-bundle.tar
 ```
 
 The tar on the host is `~/byo-out/byo-bundle.tar`.

@@ -230,17 +230,15 @@ _auto_deploy_dev_branch() {
 	# Uncommitted WIP is never pushed; use --dev for that.
 	# Files with uncommitted changes on bastion are EXCLUDED so that
 	# --dev deployed overrides are not clobbered by the committed version.
-	local _tar _manifest _paths=()
+	local _tar _paths=() _line
 	_tar=$(mktemp /tmp/aba-auto-deploy.XXXXXX.tar.gz)
-	_manifest="$_ABA_ROOT/test/e2e/.deploy-manifest"
-	if [ -f "$_manifest" ]; then
-		while IFS= read -r _line; do
-			_line="${_line%%#*}"; _line="${_line## }"; _line="${_line%% }"
-			[ -z "$_line" ] && continue
-			_paths+=("$_line")
-		done < "$_manifest"
-	else
-		_paths=(scripts/ templates/ tools/ test/lib.sh Makefile cli/Makefile aba install)
+	while IFS= read -r _line; do
+		[ -n "$_line" ] && _paths+=("$_line")
+	done < <(_deploy_manifest_paths)
+	if [ ${#_paths[@]} -eq 0 ]; then
+		echo "    AUTO-DEPLOY: no deploy paths -- skipping"
+		rm -f "$_tar"
+		return 0
 	fi
 
 	# Collect files with uncommitted changes (modified or staged).
@@ -386,9 +384,11 @@ _dispatch_suite() {
 	# only had the previous user's files). Re-deploy source so ./install works.
 	if [ -n "$_user_changed" ]; then
 		echo "    Re-deploying source after user-change revert ..."
-		local _tar
-		_tar=$(_make_source_tar "$_ABA_ROOT")
-		if sync_source "$target" "$_tar"; then
+		local _tar=""
+		_tar=$(_make_source_tar "$_ABA_ROOT") || _tar=""
+		if [ -z "$_tar" ]; then
+			echo "    WARNING: source tarball build failed" >&2
+		elif sync_source "$target" "$_tar"; then
 			echo "    Source deployed to con${pool_num}"
 			_record_source_deploy "$_ABA_ROOT"
 		else

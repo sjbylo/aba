@@ -792,7 +792,10 @@ cmd_deploy() {
 	echo "  Developer deploy: source + harness push to conN (${pool_list}) ..."
 
 	local _deploy_tar
-	_deploy_tar=$(_make_source_tar "$aba_root")
+	_deploy_tar=$(_make_source_tar "$aba_root") || {
+		echo "  FAILED to build source tarball" >&2
+		return 1
+	}
 	local _deploy_size
 	_deploy_size=$(du -h "$_deploy_tar" | cut -f1)
 	echo "  Source tarball: $_deploy_size"

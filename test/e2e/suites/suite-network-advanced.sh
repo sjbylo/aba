@@ -99,7 +99,7 @@ e2e_run "Verify vmware.conf: VC_FOLDER" "grep '^VC_FOLDER=' vmware.conf"
 suite_setup_ntp
 e2e_run "Verify aba.conf: ntp_servers" "grep '^ntp_servers=.*$NTP_IP' aba.conf"
 e2e_run "Set operator sets" \
-    "echo kiali-ossm > templates/operator-set-abatest && aba --op-sets abatest"
+    "echo kiali-ossm > templates/operator-set-abatest && aba --op-set abatest"
 e2e_run "Verify aba.conf: op_sets" "grep '^op_sets=abatest' aba.conf"
 
 test_end

@@ -251,25 +251,25 @@ test_end 0
 # ============================================================================
 test_begin "images.conf: CLI and merge"
 
-# --- aba image add: syntax validation ---
+# --- --image: syntax validation ---
 e2e_run_must_fail "Reject garbage image ref" \
-    "aba image add notvalid"
+    "aba --image notvalid"
 
 e2e_run_must_fail "Reject image with no repo" \
-    "aba image add just-a-name"
+    "aba --image just-a-name"
 
 e2e_run "Add valid image (registry/repo:tag)" \
-    "aba image add registry.redhat.io/ubi9/ubi:latest"
+    "aba --image registry.redhat.io/ubi9/ubi:latest"
 
 e2e_run "Add valid image (registry/repo@digest)" \
-    "aba image add quay.io/openshift/cli@sha256:abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
+    "aba --image quay.io/openshift/cli@sha256:abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
 
 e2e_run "Add valid image (nested repo path)" \
-    "aba image add registry.redhat.io/rhel9/support-tools:latest"
+    "aba --image registry.redhat.io/rhel9/support-tools:latest"
 
-# --- aba image add: dedup ---
+# --- --image: dedup ---
 e2e_run "Add duplicate is idempotent" \
-    "aba image add registry.redhat.io/ubi9/ubi:latest 2>&1 | grep -i 'already'"
+    "aba --image registry.redhat.io/ubi9/ubi:latest 2>&1 | grep -i 'already'"
 
 # --- aba image list ---
 e2e_run "List shows added images" \
@@ -297,7 +297,7 @@ e2e_run_must_fail "Remove non-existent image fails" \
 
 # --- Per-mirror images.conf ---
 e2e_run "Add image to mirror-level images.conf" \
-    "aba -d mirror image add docker.io/library/nginx:latest"
+    "aba -d mirror --image docker.io/library/nginx:latest"
 
 e2e_run "Mirror images.conf exists" \
     "test -f mirror/images.conf && grep -q 'nginx' mirror/images.conf"
@@ -418,7 +418,7 @@ e2e_run "image set list shows all 3 sets" \
 
 # --- add virt ---
 e2e_run "image set add virt" \
-    "aba image set add virt 2>&1 | grep -qi 'added.*images'"
+    "aba --image-set virt 2>&1 | grep -qi 'added.*images'"
 
 e2e_run "Verify virt marker in images.conf" \
     "grep -q '^# image-set: virt' images.conf"
@@ -431,7 +431,7 @@ e2e_run "image set list shows virt as added" \
 
 # --- re-add (replace, not duplicate) ---
 e2e_run "image set re-add virt replaces cleanly" \
-    "aba image set add virt"
+    "aba --image-set virt"
 
 e2e_run "Only one virt marker block" \
     "[ \$(grep -c '^# image-set: virt' images.conf) -eq 1 ]"
@@ -445,7 +445,7 @@ e2e_run "Verify virt marker gone" \
 
 # --- error cases ---
 e2e_run_must_fail "Reject image set add bogus" \
-    "aba image set add bogus"
+    "aba --image-set bogus"
 
 e2e_run_must_fail "Reject image set remove bogus" \
     "aba image set remove bogus"
@@ -454,11 +454,11 @@ e2e_run_must_fail "Reject image set with no action" \
     "aba image set"
 
 e2e_run_must_fail "Reject image set add with no name" \
-    "aba image set add"
+    "aba --image-set"
 
 # --- add ocp set ---
 e2e_run "image set add ocp" \
-    "aba image set add ocp 2>&1 | grep -qi 'added'"
+    "aba --image-set ocp 2>&1 | grep -qi 'added'"
 
 # --- Restore ---
 e2e_run -q "Restore images.conf" \

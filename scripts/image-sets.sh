@@ -272,10 +272,12 @@ image_set_list() {
 }
 
 # ---------------------------------------------------------------------------
-# image_set_add <set_name> [rhoai_version]
+# image_set_add <set_name> [rhoai_version] [images_conf_path]
 #   Add an image set to images.conf. For static sets, reads the template.
 #   For AI, fetches from GitHub (auto-detects version if not provided).
 #   If the set already exists, replaces it (re-add = refresh).
+#   The path defaults to the repo file. Callers that selected a mirror
+#   file pass it, so -d and the repo root do not write the same list.
 #   Outputs the number of images added on stdout (0 when the published
 #   list is empty — an existing block for that set is removed).
 #   Returns 1 on failure.
@@ -283,7 +285,7 @@ image_set_list() {
 image_set_add() {
 	local set_name="$1"
 	local version="${2:-}"
-	local img_file="$ABA_ROOT/images.conf"
+	local img_file="${3:-$ABA_ROOT/images.conf}"
 	local set_file="$ABA_ROOT/templates/image-set-$set_name"
 
 	[ -f "$set_file" ] || { aba_debug "image_set_add: no template for '$set_name'"; return 1; }
@@ -303,7 +305,7 @@ image_set_add() {
 			# Refresh must drop a previous version's block. Leaving it
 			# would keep mirroring images this release no longer lists.
 			if _image_set_marker_exists "$set_name" "$img_file"; then
-				image_set_remove "$set_name" || true
+				image_set_remove "$set_name" "$img_file" || true
 			fi
 			echo 0
 			return 0
@@ -317,7 +319,7 @@ image_set_add() {
 
 	# Remove existing marker block if present (re-add = replace)
 	if _image_set_marker_exists "$set_name" "$img_file"; then
-		image_set_remove "$set_name" || true
+		image_set_remove "$set_name" "$img_file" || true
 	fi
 
 	# Ensure images.conf exists

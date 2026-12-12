@@ -59,7 +59,7 @@ suite_setup_operator_set() {
 	local set_name="${1:-abatest}"
 	local operators="${2:-kiali-ossm}"
 	e2e_run "Set operator sets ($set_name)" \
-		"echo '$operators' > templates/operator-set-${set_name} && aba --op-sets ${set_name}"
+		"echo '$operators' > templates/operator-set-${set_name} && aba --op-set ${set_name}"
 }
 
 # --- suite_reapply_config ----------------------------------------------------

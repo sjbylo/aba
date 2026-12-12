@@ -186,7 +186,7 @@ test_begin "Bundle errors"
 e2e_run "Backup aba.conf for bundle tests" "cp aba.conf aba.conf.good"
 
 e2e_run_must_fail "Invalid op-set name" \
-	"aba bundle --op-sets nonexistent-set-xyz"
+	"aba bundle --op-set nonexistent-set-xyz"
 e2e_run "Restore aba.conf" "cp aba.conf.good aba.conf"
 
 e2e_run_must_fail "Bundle to read-only path" \

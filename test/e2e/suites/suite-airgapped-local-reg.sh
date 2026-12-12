@@ -98,7 +98,7 @@ e2e_run "Set VC_FOLDER" \
 e2e_run "Clear NTP (install without NTP, day2-ntp will add it later)" \
     "sed -i 's/^ntp_servers=.*/ntp_servers=/' aba.conf"
 e2e_run "Set operator sets" \
-    "echo kiali-ossm > templates/operator-set-abatest && aba --op-sets abatest"
+    "echo kiali-ossm > templates/operator-set-abatest && aba --op-set abatest"
 e2e_run "Verify aba.conf: op_sets" "grep '^op_sets=abatest' aba.conf"
 
 e2e_run "Create mirror.conf" "aba -d mirror mirror.conf"
@@ -159,10 +159,10 @@ test_end
 test_begin "Setup: images.conf additional images"
 
 e2e_run "Add UBI image to repo-level images.conf" \
-    "aba image add registry.redhat.io/ubi9/ubi:latest"
+    "aba --image registry.redhat.io/ubi9/ubi:latest"
 
 e2e_run "Add support-tools to mirror-level images.conf" \
-    "aba -d mirror image add registry.redhat.io/rhel9/support-tools:latest"
+    "aba -d mirror --image registry.redhat.io/rhel9/support-tools:latest"
 
 e2e_run "Verify images.conf files exist" \
     "test -f images.conf && test -f mirror/images.conf"
@@ -187,7 +187,7 @@ test_end
 test_begin "Bundle: create with older version"
 
 e2e_run -r 3 2 "Create bundle and pipe to internal bastion" \
-    "aba -f bundle --pull-secret '~/.pull-secret.json' --op-sets abatest --ops web-terminal -o - -y | ssh ${INTERNAL_BASTION} 'if [ -L ~/aba ]; then rm -rf ~/aba/* ~/aba/.??*; else rm -rf ~/aba; fi && tar xf - -C ~'"
+    "aba -f bundle --pull-secret '~/.pull-secret.json' --op-set abatest --op web-terminal -o - -y | ssh ${INTERNAL_BASTION} 'if [ -L ~/aba ]; then rm -rf ~/aba/* ~/aba/.??*; else rm -rf ~/aba; fi && tar xf - -C ~'"
 
 test_end
 
@@ -579,7 +579,7 @@ test_begin "Incremental: mesh operators"
 # (op_set A was loaded earlier via the initial bundle; now adding op_set B).
 # ABA's ISC generator (imagesetconf) must produce a config that includes BOTH
 # old and new operators so oc-mirror's diskToMirror can rebuild the catalog.
-e2e_run "Set cumulative op_sets (abatest + mesh3)" "aba --op-sets abatest mesh3"
+e2e_run "Set cumulative op_sets (abatest + mesh3)" "aba --operator-sets abatest mesh3"
 e2e_run "Verify aba.conf has both op_sets" \
     "grep '^op_sets=.*abatest' aba.conf && grep '^op_sets=.*mesh3' aba.conf"
 

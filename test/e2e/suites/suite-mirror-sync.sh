@@ -72,7 +72,7 @@ e2e_run "Verify vmware.conf" "grep ^GOVC_URL= vmware.conf"
 
 suite_setup_ntp
 e2e_run "Verify aba.conf: ntp_servers" "grep '^ntp_servers=.*$NTP_IP' aba.conf"
-e2e_run "Set operator sets" "echo kiali-ossm > templates/operator-set-abatest && aba --op-sets abatest"
+e2e_run "Set operator sets" "echo kiali-ossm > templates/operator-set-abatest && aba --op-set abatest"
 e2e_run "Verify aba.conf: op_sets" "grep '^op_sets=abatest' aba.conf"
 
 e2e_run "Basic interactive test" "test/basic-interactive-test.sh"
@@ -82,7 +82,7 @@ e2e_run "Copy vmware.conf (re-apply)" "cp -v ${VMWARE_CONF:-~/.vmware.conf} vmwa
 e2e_run "Set VC_FOLDER (re-apply)" \
     "sed -i 's#^[# ]*VC_FOLDER=.*#VC_FOLDER=${VC_FOLDER:-/Datacenter/vm/aba-e2e}#g' vmware.conf"
 suite_setup_ntp
-e2e_run "Set operator sets (re-apply)" "echo kiali-ossm > templates/operator-set-abatest && aba --op-sets abatest"
+e2e_run "Set operator sets (re-apply)" "echo kiali-ossm > templates/operator-set-abatest && aba --op-set abatest"
 
 suite_create_mirror_workdir
 e2e_diag "Show aba.conf" "grep -E '^\w' aba.conf"
@@ -285,7 +285,7 @@ e2e_run "Verify catalog index exists in registry (from initial save/load)" \
      skopeo list-tags --tls-verify=false docker://\${reg_host}:\${reg_port}\${reg_path}/redhat/redhat-operator-index | grep -q Tags"
 
 # Add a second operator set and do a differential save
-e2e_run "Set cumulative op_sets (abatest + mesh3)" "aba --op-sets abatest mesh3"
+e2e_run "Set cumulative op_sets (abatest + mesh3)" "aba --operator-sets abatest mesh3"
 e2e_run "Verify aba.conf has both op_sets" \
     "grep '^op_sets=.*abatest' aba.conf && grep '^op_sets=.*mesh3' aba.conf"
 
@@ -316,7 +316,7 @@ e2e_run "Verify servicemeshoperator3 in remote registry (from delta load)" \
 e2e_run "Restore OC_MIRROR_SINCE" \
     "sed -i 's/^#OC_MIRROR_SINCE=/OC_MIRROR_SINCE=/' ~/.aba/config"
 # Reset op_sets back to just abatest for remaining tests
-e2e_run "Reset op_sets to abatest" "aba --op-sets abatest"
+e2e_run "Reset op_sets to abatest" "aba --op-set abatest"
 
 test_end
 

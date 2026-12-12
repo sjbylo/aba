@@ -251,7 +251,6 @@ do
 			fi
 		else
 			action=installed
-			aba-track # Note this tracker has only one counter: 'installed'
 			ret=0
 		fi
 
@@ -265,6 +264,11 @@ do
 
 			# Create abatui symlink → aba (TUI entry point)
 			_run ln -sf aba $d/abatui
+
+			# The counter is 'installed'. An update, a failed copy, and install -q do not count.
+			if [ "$action" = installed ] && [ ! "$quiet" ]; then
+				aba-track
+			fi
 
 			if [ ! "$quiet" ]; then
 				_step "aba installed to $d/aba"

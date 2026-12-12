@@ -4,11 +4,17 @@ Usage:
   aba bundle \
     -c, --channel <channel>                   # Choose OpenShift install channel (fast, stable, candidate).
     -v, --version <version>                   # OpenShift version to install (x.y.z, x.y, latest|l or previous|p).
-        --imageset <path/to/file>             # Use this ImageSet file. ABA does not regenerate it.
+        --imageset-import <path/to/file>      # Use this ImageSet file. ABA does not regenerate it.
     -o, --out /path/to/file                   # File to write install bundle to.
     -S, --pull-secret ~/.pull-secret.json     # Location of your Red Hat pull secret.
+        --op-set <set>                        # Add one operator set (ocp, odf, virt, ai, all). Repeat for another.
+        --operator-set <set>                  # Same as --op-set
+        --op <operator>                       # Add one operator. Repeat for another.
+        --operator <operator>                 # Same as --op
     -P, --op-sets [<list of operator sets>]   # Provide names of sets of operators: ocp, odf, virt, ai etc.
+        --operator-sets [<list of sets>]      # Same as --op-sets
     -O, --ops [<list of operator names>]      # Provide individual operator names.
+        --operators [<operator names>]        # Same as --ops
     -y, --yes                                 # Answer yes to all prompts.
     -f, --force                               # Remove any existing files under mirror/data.
         --light (--lite)                      # Create *light* bundle, excluding all aba/mirror/data/mirror_*.tar file(s).

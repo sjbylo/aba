@@ -498,8 +498,10 @@ aba bundle \
     --pull-secret "~/.pull-secret.json" \
     --channel stable \
     --version latest \
-    --op-sets ocp odf virt \
-    --ops web-terminal devworkspace-operator \
+    --operator-sets ocp odf virt \
+    --operators web-terminal devworkspace-operator \
+    --images registry.redhat.io/ubi9/ubi:latest \
+    --image-set virt \
     --base-domain example.com \
     --machine-network 10.0.0.0/20 \
     --dns 10.0.1.8 \
@@ -511,8 +513,10 @@ aba bundle \
 
 - This generates several 10 GB archive files named `ocp_mycluster_4.22.1_aa|ab|ac...` etc.
 - The OpenShift version can be set to the most recent previous point version (`--version p`) or to the latest (`--version l`).
-- `--op-sets` refers to predefined sets of operators (run `aba show-op-sets` to list them). Create your own operator set file in `aba/templates/` if needed.
-- `--ops` adds individual operators (run `aba show-operators` to list them, or use `abatui` to select interactively).
+- `--operator-sets` adds several predefined operator sets (run `aba show-op-sets` to list them). `--operator-set` adds one. `--op-sets` and `--op-set` are the same flags. Create your own operator set file in `aba/templates/` if needed.
+- `--operators` adds several operators (run `aba show-operators` to list them, or use `abatui` to select interactively). `--operator` adds one. `--ops` and `--op` are the same flags. Names after `--operators` are read until the next flag, so put the command first or put another flag after the list.
+- `--images` adds several extra container images. A word that is not an image stays the command. `--image` adds one image and rejects a value that is not an image. `aba image add` does the same add.
+- `--image-sets` adds several curated image sets (`ocp`, `virt`, or `ai`). A word that is not a set stays the command. `--image-set virt` adds the guest disk images. `--operator-set virt` adds the Virtualization operators.
 - *If known*, set `--base-domain`, `--machine-network`, `--dns` and `--ntp` (otherwise, set them in `aba.conf` after unpacking the bundle).
 - Set `--platform`: `bm` (bare-metal), `vmw` (vSphere/ESXi), or `kvm` (KVM/libvirt).
 - Warning: `--force` overwrites any existing image-set files under `aba/mirror/data`.
@@ -566,14 +570,14 @@ Run `aba cluster --help` or see the [Installing a Cluster](#installing-a-cluster
 
 ### Bring your own imageset-config.yaml
 
-To create an install bundle from an ImageSetConfiguration file you already have, pass it with `--imageset`:
+To create an install bundle from an ImageSetConfiguration file you already have, pass it with `--imageset-import`:
 
 ```
 aba bundle \
     --pull-secret "~/.pull-secret.json" \
     --channel stable \
     --version 4.18.12 \
-    --imageset ~/imageset.yaml \
+    --imageset-import ~/imageset.yaml \
     --platform bm \
     --out ~/ocp-bundle
 ```
@@ -1078,7 +1082,7 @@ Use `aba -D iso` for debug output.
 >
 > Most CLI flags (e.g. `--base-domain`, `--dns`, `--platform`, `--reg-host`) simply **write their values into the appropriate config file**. You can always achieve the same result by editing the file directly. This design also means:
 > - **Bundle portability** — config files travel inside the install bundle, so the disconnected bastion gets the exact settings without re-typing flags.
-> - **Idempotency** — re-run any command without remembering which flags you used last time. Instead of `aba --channel stable --version 4.19 --platform bm --base-domain example.com --dns 10.0.1.1 --op-sets ocp -d mirror sync`, you run that once to set up, then every subsequent invocation is just `aba -d mirror sync`.
+> - **Idempotency** — re-run any command without remembering which flags you used last time. Instead of `aba --channel stable --version 4.19 --platform bm --base-domain example.com --dns 10.0.1.1 --op-set ocp -d mirror sync`, you run that once to set up, then every subsequent invocation is just `aba -d mirror sync`.
 > - **Multiple entry points** — both `aba` CLI and raw `make` targets read the same config files.
 > - **Auditability** — `cat aba.conf` shows the main settings at a glance. Some runtime state (credentials, markers, `~/.aba/config` overrides) lives elsewhere, but the core environment configuration is always in these files.
 >
@@ -1173,7 +1177,7 @@ A release-only install needs no Red Hat pull secret. The community catalog index
 `aba -d mirror sync` checks the release signature against the OpenShift CI signature store. `save` and `load` pass `--remove-signatures`, because `quay.io/okd/scos-content` has no cosign tags. The key ABA ships is `templates/okd-release-signing-key.asc`, and it expires on 2027-03-31. If `OCP_SIGNATURE_URL` does not end with `/`, ABA warns. `oc-mirror` appends the release digest to that URL as written.
 
 ```bash
-aba --distribution okd --ops cert-manager community-kubevirt-hyperconverged
+aba --distribution okd --operators cert-manager community-kubevirt-hyperconverged
 aba -d mirror sync
 aba -d mycluster install
 aba -d mycluster day2
@@ -1334,13 +1338,14 @@ This connects OperatorHub to your mirror and applies the CatalogSource files gen
 To mirror extra container images (UBI, `support-tools`, container disks, etc.) alongside OpenShift platform and operator images, use `images.conf`:
 
 ```bash
-aba image add registry.redhat.io/ubi9/ubi:latest
-aba image add registry.redhat.io/rhel9/support-tools:latest
-aba image list                         # Show all configured additional images
-aba image remove <image:tag>           # Remove an image
+aba --images registry.redhat.io/ubi9/ubi:latest registry.redhat.io/rhel9/support-tools:latest
+aba --image registry.redhat.io/ubi9/ubi:latest              # One image. Repeat the flag for another.
+aba image add registry.redhat.io/ubi9/ubi:latest            # Same add as --image
+aba image list                                              # Show all configured additional images
+aba image remove <image:tag>                                # Remove an image
 ```
 
-Images are stored in `images.conf` (next to `aba.conf`). You can also create a per-mirror `mirror/images.conf` for overrides — both files are merged at ISC generation time. Edit the files directly or use the `aba image` commands above.
+Images are stored in `images.conf` (next to `aba.conf`). With no `-d`, `--image`, `--images`, and `--image-set` write that file. With `-d mirror`, they write `mirror/images.conf`. Both files are merged at ISC generation time. Edit the files directly, or use the commands above.
 
 After adding images, run `aba -d mirror sync` (or `save`/`load`) to mirror them.
 
@@ -1357,10 +1362,12 @@ ABA ships curated image sets — predefined groups of related images that can be
 Use the CLI or TUI to manage image sets:
 
 ```bash
+aba --image-sets virt ocp              # Add several curated sets
+aba --image-set virt                   # Add one set. Repeat the flag for another.
+aba --image-set ai                     # Add RHOAI images (auto-detects version)
+aba --image-set ocp                    # Add general-purpose utility images
+aba image set add virt                 # Same add as --image-set
 aba image set list                     # Show available sets and their status
-aba image set add virt                 # Add the Virtualization image set
-aba image set add ai                   # Add RHOAI images (auto-detects version)
-aba image set add ocp                  # Add general-purpose utility images
 aba image set remove virt              # Remove the virt image set
 ```
 

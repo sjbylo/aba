@@ -124,7 +124,7 @@ suite_setup_ntp
 e2e_run "Verify aba.conf: ntp_servers" "grep '^ntp_servers=.*$NTP_IP' aba.conf"
 # Operators verified after cluster install (one per catalog).
 # The sync step (below) ensures these are actually in the registry.
-e2e_run "Set test operators" "aba --ops cincinnati-operator nginx-ingress-operator flux"
+e2e_run "Set test operators" "aba --operators cincinnati-operator nginx-ingress-operator flux"
 e2e_run "Verify aba.conf: ops" "grep '^ops=.*cincinnati-operator' aba.conf"
 
 e2e_run "Basic interactive test" "test/basic-interactive-test.sh"
@@ -135,7 +135,7 @@ e2e_run "Set VC_FOLDER (re-apply)" \
     "sed -i 's#^[# ]*VC_FOLDER=.*#VC_FOLDER=${VC_FOLDER:-/Datacenter/vm/aba-e2e}#g' vmware.conf"
 suite_setup_ntp
 e2e_run "Set test operators (re-apply)" \
-    "aba --ops cincinnati-operator nginx-ingress-operator flux"
+    "aba --operators cincinnati-operator nginx-ingress-operator flux"
 
 test_end
 

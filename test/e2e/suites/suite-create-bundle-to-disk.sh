@@ -9,7 +9,7 @@
 #   - Clean-slate aba install
 #   - aba CLI configuration (aba.conf, vmware.conf, NTP, operator-sets)
 #   - Light bundle creation (specific operator subset)
-#   - Bundle from a caller-owned ImageSet file (--imageset), release images only
+#   - Bundle from a caller-owned ImageSet file (--imageset-import), release images only
 #   - Bundle tar verification (contents, mirror_000001.tar presence)
 #   - Fresh disconnected unpack: keep a ~/aba symlink and clear its contents,
 #     otherwise remove ~/aba, then extract, then ./install
@@ -124,7 +124,7 @@ e2e_run "Verify aba.conf: ntp_servers" "grep '^ntp_servers=.*$NTP_IP' aba.conf"
 
 # Set up operator-sets (kiali-ossm operator set for testing)
 echo kiali-ossm > templates/operator-set-abatest
-e2e_run "Set operator sets in aba.conf" "aba --op-sets abatest"
+e2e_run "Set operator sets in aba.conf" "aba --op-set abatest"
 e2e_run "Verify aba.conf: op_sets" "grep '^op_sets=abatest' aba.conf"
 
 # Create mirror directory and mirror.conf (needed by the bundle command)
@@ -146,7 +146,7 @@ e2e_run -q "Create temp dir" "mkdir -v -p ~/tmp"
 e2e_run -q "Clean previous light bundles" "rm -fv ~/tmp/delete-me*tar"
 
 e2e_run -r 3 2 "Create light bundle (channel=$TEST_CHANNEL version=$ocp_version ops=abatest+extras)" \
-    "aba -f bundle --pull-secret '~/.pull-secret.json' --op-sets abatest --ops web-terminal yaks nginx-ingress-operator flux -o ~/tmp/delete-me -y"
+    "aba -f bundle --pull-secret '~/.pull-secret.json' --op-set abatest --operators web-terminal yaks nginx-ingress-operator flux -o ~/tmp/delete-me -y"
 
 test_end 0
 
@@ -164,7 +164,7 @@ test_end 0
 
 # ============================================================================
 # 5. Bundle from a caller-owned ImageSet file (zero operators -- smallest bundle)
-#    Version and channel are already known. --imageset copies the file into
+#    Version and channel are already known. --imageset-import copies the file into
 #    place, so ABA does not generate one.
 # ============================================================================
 test_begin "Bundle from a caller-owned ImageSet file: create"
@@ -188,7 +188,7 @@ mirror:
 EOF
 
 e2e_run -r 3 2 "Create bundle from caller-owned ImageSet file (channel=$ocp_channel version=$ocp_version)" \
-    "aba -c $ocp_channel -v $ocp_version --imageset $HOME/tmp/byo-imageset.yaml -f bundle --pull-secret '~/.pull-secret.json' --op-sets --ops -o ~/tmp/delete-me -y"
+    "aba -c $ocp_channel -v $ocp_version --imageset-import $HOME/tmp/byo-imageset.yaml -f bundle --pull-secret '~/.pull-secret.json' --op-sets --ops -o ~/tmp/delete-me -y"
 e2e_run "Caller-owned ImageSet file was kept" \
     "grep -q 'e2e-byo-imageset' mirror/data/imageset-config.yaml && [ mirror/data/imageset-config.yaml -nt mirror/data/.created ]"
 
@@ -235,7 +235,7 @@ test_begin "All-operators imageset: generate and verify YAML"
 
 # Configure op-sets=all (downloads ALL operators if aba save were run, ~1TB!)
 # We only generate the imageset-config YAML and verify its structure.
-e2e_run -q "Set op-sets to 'all' in aba.conf" "aba --op-sets all"
+e2e_run -q "Set op-sets to 'all' in aba.conf" "aba --op-set all"
 
 # Remove any previously generated imageset YAML so it's regenerated
 e2e_run -q "Clean old imageset YAML" "rm -f mirror/data/imageset-config.yaml"
@@ -260,7 +260,7 @@ e2e_run "Verify operators still present in ISC" \
 e2e_run -q "Restore excl_platform=false" "aba --excl-platform false"
 
 # Restore original operator settings so we leave things clean (clear then set)
-e2e_run -q "Restore op-sets to abatest" "aba --op-sets && aba --op-sets abatest"
+e2e_run -q "Restore op-sets to abatest" "aba --op-sets && aba --op-set abatest"
 
 test_end 0
 

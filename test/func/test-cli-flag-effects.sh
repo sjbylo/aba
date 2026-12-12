@@ -754,6 +754,348 @@ else
 	_fail "-d mirror from inside the mirror dir was accepted"
 fi
 
+# --image and --image-set write the one selected images.conf and stop
+# when no command follows. A bad ref writes nothing.
+rm -f "$REPO/images.conf" "$REPO/mirror/images.conf"
+_invoke --image quay.io/acme/api:1.2 --image quay.io/acme/worker:4.0
+if [ "$(_rc)" -eq 0 ] \
+	&& [ "$(grep -cxF 'quay.io/acme/api:1.2' "$REPO/images.conf")" -eq 1 ] \
+	&& [ "$(grep -cxF 'quay.io/acme/worker:4.0' "$REPO/images.conf")" -eq 1 ]; then
+	_pass "--image appends each ref to the repo images.conf"
+else
+	_fail "--image append rc=$(_rc)"
+	_show_err
+fi
+_invoke --image quay.io/acme/api:1.2 --image quay.io/acme/worker:4.0
+if [ "$(_rc)" -eq 0 ] \
+	&& [ "$(grep -cxF 'quay.io/acme/api:1.2' "$REPO/images.conf")" -eq 1 ] \
+	&& [ "$(grep -cxF 'quay.io/acme/worker:4.0' "$REPO/images.conf")" -eq 1 ]; then
+	_pass "--image does not duplicate a ref already present"
+else
+	_fail "--image dedupe rc=$(_rc)"
+fi
+rm -f "$REPO/images.conf"
+_invoke --img quay.io/acme/api:1.2
+if [ "$(_rc)" -eq 0 ] && grep -qxF 'quay.io/acme/api:1.2' "$REPO/images.conf"; then
+	_pass "--img writes the same images.conf line as --image"
+else
+	_fail "--img rc=$(_rc)"
+	_show_err
+fi
+printf '%s\n' 'registry.redhat.io/ubi9/ubi:latest' >"$REPO/images.conf"
+_invoke --image notvalid
+if [ "$(_rc)" -ne 0 ] && [ "$(cat "$REPO/images.conf")" = "registry.redhat.io/ubi9/ubi:latest" ]; then
+	_pass "a bad --image ref leaves images.conf unchanged"
+else
+	_fail "bad --image ref rc=$(_rc)"
+	_show_err
+fi
+_invoke --image
+if [ "$(_rc)" -ne 0 ] && [ "$(cat "$REPO/images.conf")" = "registry.redhat.io/ubi9/ubi:latest" ]; then
+	_pass "--image with no value is rejected"
+else
+	_fail "--image with no value rc=$(_rc)"
+fi
+rm -f "$REPO/images.conf" "$REPO/mirror/images.conf"
+_invoke -d mirror --image docker.io/library/nginx:latest
+if [ "$(_rc)" -eq 0 ] && grep -qxF 'docker.io/library/nginx:latest' "$REPO/mirror/images.conf" \
+	&& [ ! -f "$REPO/images.conf" ]; then
+	_pass "-d mirror --image writes mirror/images.conf only"
+else
+	_fail "-d mirror --image rc=$(_rc) repo=$(test -f "$REPO/images.conf" && echo yes || echo no)"
+	_show_err
+fi
+_invoke -d mirror image list
+if [ "$(_rc)" -eq 0 ] && grep -q 'docker.io/library/nginx:latest' "$WORK/out"; then
+	_pass "image list uses the same mirror file as --image"
+else
+	_fail "image list did not show the mirror image rc=$(_rc)"
+	_show_err
+fi
+rm -f "$REPO/images.conf" "$REPO/mirror/images.conf"
+_invoke --image-set virt
+if [ "$(_rc)" -eq 0 ] && grep -q '^# image-set: virt$' "$REPO/images.conf" \
+	&& grep -qxF 'registry.redhat.io/rhel9/rhel-guest-image:latest' "$REPO/images.conf"; then
+	_pass "--image-set virt writes the virt marker block"
+else
+	_fail "--image-set virt rc=$(_rc)"
+	_show_err
+fi
+_invoke --img-set virt
+if [ "$(_rc)" -eq 0 ] && [ "$(grep -c '^# image-set: virt$' "$REPO/images.conf")" -eq 1 ]; then
+	_pass "--img-set virt replaces the same block"
+else
+	_fail "--img-set virt rc=$(_rc) markers=$(grep -c '^# image-set: virt$' "$REPO/images.conf" 2>/dev/null || echo 0)"
+	_show_err
+fi
+rm -f "$REPO/images.conf" "$REPO/mirror/data/imageset-config.yaml"
+_chan=$(_val "$SNAP_ABA" ocp_channel)
+_invoke --channel "$_chan" --version "$VER" --op-sets virt --image quay.io/acme/api:1.2 --image-set virt
+if [ "$(_rc)" -eq 0 ] \
+	&& grep -qxF 'quay.io/acme/api:1.2' "$REPO/images.conf" \
+	&& grep -q '^# image-set: virt$' "$REPO/images.conf" \
+	&& grep -q "^op_sets=virt" "$REPO/aba.conf" \
+	&& grep -q "^ocp_channel=$_chan" "$REPO/aba.conf" \
+	&& grep -q "^ocp_version=$VER" "$REPO/aba.conf" \
+	&& [ ! -f "$REPO/mirror/data/imageset-config.yaml" ]; then
+	_pass "release, operators, --image, and --image-set write config and do not start a sync"
+else
+	_fail "combined flags rc=$(_rc) channel=$_chan version=$VER"
+	_show_err
+fi
+rm -f "$REPO/images.conf"
+_invoke --image quay.io/acme/api:1.2 info
+if grep -qxF 'quay.io/acme/api:1.2' "$REPO/images.conf" \
+	&& ! grep -qxF 'info' "$REPO/images.conf" \
+	&& ! grep -q 'Invalid image reference: info' "$WORK/err"; then
+	_pass "the word after --image stays the command"
+else
+	_fail "command after --image was treated as an image rc=$(_rc)"
+	_show_err
+fi
+rm -f "$REPO/images.conf" "$REPO/mirror/images.conf"
+_invoke --imageset-import virt
+if [ "$(_rc)" -ne 0 ] && [ ! -f "$REPO/images.conf" ]; then
+	_pass "--imageset-import is the user image set file, not a curated set"
+else
+	_fail "--imageset-import virt rc=$(_rc)"
+	_show_err
+fi
+
+# --images takes every following ref and stops before a word that is not one.
+# `info` stands in for `isc`: same stop, and it does not download catalogs.
+rm -f "$REPO/images.conf"
+_invoke --images quay.io/acme/api:1.2 quay.io/acme/worker:4.0 info
+if grep -qxF 'quay.io/acme/api:1.2' "$REPO/images.conf" \
+	&& grep -qxF 'quay.io/acme/worker:4.0' "$REPO/images.conf" \
+	&& ! grep -qxF 'info' "$REPO/images.conf" \
+	&& ! grep -q 'Invalid image reference' "$WORK/err"; then
+	_pass "--images writes each ref and leaves the command"
+else
+	_fail "--images list rc=$(_rc)"
+	_show_err
+fi
+rm -f "$REPO/images.conf"
+_invoke --images quay.io/acme/api:1.2 --image quay.io/acme/worker:4.0
+if [ "$(_rc)" -eq 0 ] \
+	&& grep -qxF 'quay.io/acme/api:1.2' "$REPO/images.conf" \
+	&& grep -qxF 'quay.io/acme/worker:4.0' "$REPO/images.conf"; then
+	_pass "--images leaves the next flag for the parser"
+else
+	_fail "--images then --image rc=$(_rc)"
+	_show_err
+fi
+rm -f "$REPO/images.conf"
+_invoke --imgs quay.io/acme/api:1.2
+if [ "$(_rc)" -eq 0 ] && grep -qxF 'quay.io/acme/api:1.2' "$REPO/images.conf"; then
+	_pass "--imgs writes the same images.conf line as --image"
+else
+	_fail "--imgs rc=$(_rc)"
+	_show_err
+fi
+printf '%s\n' 'registry.redhat.io/ubi9/ubi:latest' >"$REPO/images.conf"
+_invoke --images
+if [ "$(_rc)" -ne 0 ] && [ "$(cat "$REPO/images.conf")" = "registry.redhat.io/ubi9/ubi:latest" ]; then
+	_pass "--images with no ref is rejected and does not clear images.conf"
+else
+	_fail "--images with no ref rc=$(_rc)"
+	_show_err
+fi
+_invoke --images notvalid
+if [ "$(_rc)" -ne 0 ] && [ "$(cat "$REPO/images.conf")" = "registry.redhat.io/ubi9/ubi:latest" ] \
+	&& ! grep -q 'Invalid image reference' "$WORK/err"; then
+	_pass "--images stops before a non-ref and does not abort as a bad image"
+else
+	_fail "--images notvalid rc=$(_rc)"
+	_show_err
+fi
+rm -f "$REPO/images.conf"
+_invoke --image-sets virt ocp
+if [ "$(_rc)" -eq 0 ] && grep -q '^# image-set: virt$' "$REPO/images.conf" \
+	&& grep -q '^# image-set: ocp$' "$REPO/images.conf"; then
+	_pass "--image-sets writes each curated set"
+else
+	_fail "--image-sets rc=$(_rc)"
+	_show_err
+fi
+rm -f "$REPO/images.conf"
+_invoke --img-sets virt ocp info
+if grep -q '^# image-set: virt$' "$REPO/images.conf" \
+	&& grep -q '^# image-set: ocp$' "$REPO/images.conf" \
+	&& ! grep -q "Failed to add image set 'info'" "$WORK/err"; then
+	_pass "--img-sets leaves a non-set as the command"
+else
+	_fail "--img-sets command rc=$(_rc)"
+	_show_err
+fi
+printf '%s\n' '# keep' >"$REPO/images.conf"
+_invoke --img-sets
+if [ "$(_rc)" -ne 0 ] && [ "$(cat "$REPO/images.conf")" = "# keep" ]; then
+	_pass "--img-sets with no set is rejected and does not clear images.conf"
+else
+	_fail "--img-sets with no set rc=$(_rc)"
+	_show_err
+fi
+rm -f "$REPO/images.conf"
+_invoke --img-sets virt notaset
+if grep -q '^# image-set: virt$' "$REPO/images.conf" \
+	&& ! grep -q "Failed to add image set 'notaset'" "$WORK/err"; then
+	_pass "--img-sets stops before an unknown set instead of rejecting it"
+else
+	_fail "--img-sets unknown rc=$(_rc)"
+	_show_err
+fi
+
+# --op and --op-set take one value and replace ops= / op_sets= for this run.
+# A bad name writes nothing. The word after the flag stays the command.
+_seed_ops() { sed -i -E 's/^ops=.*/ops=old-operator/' "$REPO/aba.conf"; }
+_seed_sets() { sed -i -E 's/^op_sets=.*/op_sets=virt/' "$REPO/aba.conf"; }
+_prep=_seed_ops
+_invoke --op local-storage-operator --op web-terminal
+if [ "$(_rc)" -eq 0 ] && [ "$(_val "$REPO/aba.conf" ops)" = "local-storage-operator,web-terminal" ] \
+	&& cmp -s "$SNAP_MIRROR" "$REPO/mirror/mirror.conf"; then
+	_pass "--op replaces ops= with each flag, in order"
+else
+	_fail "--op list rc=$(_rc) ops=$(_val "$REPO/aba.conf" ops)"
+	_show_err
+fi
+_prep=_seed_ops
+_invoke --op
+if [ "$(_rc)" -ne 0 ] && [ "$(_val "$REPO/aba.conf" ops)" = "old-operator" ]; then
+	_pass "--op with no value is rejected"
+else
+	_fail "--op with no value rc=$(_rc) ops=$(_val "$REPO/aba.conf" ops)"
+	_show_err
+fi
+_prep=_seed_ops
+_invoke --op Not_Valid
+if [ "$(_rc)" -ne 0 ] && [ "$(_val "$REPO/aba.conf" ops)" = "old-operator" ]; then
+	_pass "a bad --op name leaves ops= unchanged"
+else
+	_fail "bad --op rc=$(_rc) ops=$(_val "$REPO/aba.conf" ops)"
+	_show_err
+fi
+_invoke --op local-storage-operator info
+if [ "$(_val "$REPO/aba.conf" ops)" = "local-storage-operator" ] \
+	&& ! grep -q "invalid operator name 'info'" "$WORK/err"; then
+	_pass "the word after --op stays the command"
+else
+	_fail "command after --op was treated as an operator rc=$(_rc) ops=$(_val "$REPO/aba.conf" ops)"
+	_show_err
+fi
+_invoke -d mirror --op local-storage-operator
+if [ "$(_rc)" -eq 0 ] && [ "$(_val "$REPO/aba.conf" ops)" = "local-storage-operator" ] \
+	&& cmp -s "$SNAP_MIRROR" "$REPO/mirror/mirror.conf"; then
+	_pass "-d mirror --op writes aba.conf, not mirror.conf"
+else
+	_fail "-d --op rc=$(_rc) ops=$(_val "$REPO/aba.conf" ops)"
+	_show_err
+fi
+_prep=_seed_sets
+_invoke --op-set virt --op-set ocp
+if [ "$(_rc)" -eq 0 ] && [ "$(_val "$REPO/aba.conf" op_sets)" = "virt,ocp" ]; then
+	_pass "--op-set replaces op_sets= with each flag, in order"
+else
+	_fail "--op-set list rc=$(_rc) op_sets=$(_val "$REPO/aba.conf" op_sets)"
+	_show_err
+fi
+_prep=_seed_sets
+_invoke --op-set
+if [ "$(_rc)" -ne 0 ] && [ "$(_val "$REPO/aba.conf" op_sets)" = "virt" ]; then
+	_pass "--op-set with no value is rejected"
+else
+	_fail "--op-set with no value rc=$(_rc) op_sets=$(_val "$REPO/aba.conf" op_sets)"
+	_show_err
+fi
+_prep=_seed_sets
+_invoke --op-set nosuch-set
+if [ "$(_rc)" -ne 0 ] && [ "$(_val "$REPO/aba.conf" op_sets)" = "virt" ]; then
+	_pass "an unknown --op-set leaves op_sets= unchanged"
+else
+	_fail "unknown --op-set rc=$(_rc) op_sets=$(_val "$REPO/aba.conf" op_sets)"
+	_show_err
+fi
+_invoke --op-sets virt --op-set ocp
+if [ "$(_rc)" -eq 0 ] && [ "$(_val "$REPO/aba.conf" op_sets)" = "virt,ocp" ]; then
+	_pass "--op-set appends to the --op-sets list in the same command"
+else
+	_fail "--op-sets then --op-set rc=$(_rc) op_sets=$(_val "$REPO/aba.conf" op_sets)"
+	_show_err
+fi
+_invoke --op-set virt --op-sets ocp
+if [ "$(_rc)" -eq 0 ] && [ "$(_val "$REPO/aba.conf" op_sets)" = "ocp" ]; then
+	_pass "--op-sets replaces names already given with --op-set"
+else
+	_fail "--op-set then --op-sets rc=$(_rc) op_sets=$(_val "$REPO/aba.conf" op_sets)"
+	_show_err
+fi
+_prep=_seed_sets
+_invoke --op-sets
+if [ "$(_rc)" -eq 0 ] && [ -z "$(_val "$REPO/aba.conf" op_sets)" ]; then
+	_pass "--op-sets with no name still clears op_sets="
+else
+	_fail "--op-sets clear rc=$(_rc) op_sets=$(_val "$REPO/aba.conf" op_sets)"
+	_show_err
+fi
+
+# The long names are the same flags. A list still stops only at the next flag.
+_invoke --operator local-storage-operator
+if [ "$(_rc)" -eq 0 ] && [ "$(_val "$REPO/aba.conf" ops)" = "local-storage-operator" ]; then
+	_pass "--operator is --op"
+else
+	_fail "--operator rc=$(_rc) ops=$(_val "$REPO/aba.conf" ops)"
+	_show_err
+fi
+_invoke --operators local-storage-operator web-terminal
+if [ "$(_rc)" -eq 0 ] && [ "$(_val "$REPO/aba.conf" ops)" = "local-storage-operator,web-terminal" ]; then
+	_pass "--operators is --ops"
+else
+	_fail "--operators rc=$(_rc) ops=$(_val "$REPO/aba.conf" ops)"
+	_show_err
+fi
+_invoke --operators web-terminal isc
+if [ "$(_rc)" -eq 0 ] && [ "$(_val "$REPO/aba.conf" ops)" = "web-terminal,isc" ]; then
+	_pass "--operators still stores a following command name"
+else
+	_fail "--operators isc rc=$(_rc) ops=$(_val "$REPO/aba.conf" ops)"
+	_show_err
+fi
+_invoke --operators local-storage-operator --operator web-terminal
+if [ "$(_rc)" -eq 0 ] && [ "$(_val "$REPO/aba.conf" ops)" = "local-storage-operator,web-terminal" ]; then
+	_pass "--operator appends to --operators in the same command"
+else
+	_fail "--operators then --operator rc=$(_rc) ops=$(_val "$REPO/aba.conf" ops)"
+	_show_err
+fi
+_invoke --operator web-terminal --operators local-storage-operator
+if [ "$(_rc)" -eq 0 ] && [ "$(_val "$REPO/aba.conf" ops)" = "local-storage-operator" ]; then
+	_pass "--operators replaces names already given with --operator"
+else
+	_fail "--operator then --operators rc=$(_rc) ops=$(_val "$REPO/aba.conf" ops)"
+	_show_err
+fi
+_invoke --operator-set virt
+if [ "$(_rc)" -eq 0 ] && [ "$(_val "$REPO/aba.conf" op_sets)" = "virt" ]; then
+	_pass "--operator-set is --op-set"
+else
+	_fail "--operator-set rc=$(_rc) op_sets=$(_val "$REPO/aba.conf" op_sets)"
+	_show_err
+fi
+_invoke --operator-sets virt ocp
+if [ "$(_rc)" -eq 0 ] && [ "$(_val "$REPO/aba.conf" op_sets)" = "virt,ocp" ]; then
+	_pass "--operator-sets is --op-sets"
+else
+	_fail "--operator-sets rc=$(_rc) op_sets=$(_val "$REPO/aba.conf" op_sets)"
+	_show_err
+fi
+_invoke --operator-sets virt --operator-set ocp
+if [ "$(_rc)" -eq 0 ] && [ "$(_val "$REPO/aba.conf" op_sets)" = "virt,ocp" ]; then
+	_pass "--operator-set appends to --operator-sets in the same command"
+else
+	_fail "--operator-sets then --operator-set rc=$(_rc) op_sets=$(_val "$REPO/aba.conf" op_sets)"
+	_show_err
+fi
+
 # --- every parser flag was exercised ---------------------------------------
 grep -oE '"-{1,2}[A-Za-z][A-Za-z0-9-]*"' "$REPO/scripts/aba.sh" | tr -d '"' | sort -u >"$WORK/parser"
 sort -u "$WORK/covered" >"$WORK/covered.u"

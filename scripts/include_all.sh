@@ -4922,23 +4922,27 @@ process_args() {
 	shift $#
 }
 
-# Track anonymous install events
+# Track anonymous install events.
+# Per hit only. This does not track the source IP address.
 aba-track() {
-    # Note this tracker has only one counter: 'installed'
-    [ "$ABA_TESTING" ] && return 0
+	# One counter: 'installed'. One curl at a time, for at most 30 minutes.
+	[ "$ABA_TESTING" ] && return 0
 
-    (
-        curl \
-          --fail \
-          --silent \
-          --retry 999 \
-          --retry-delay 30 \
-          --retry-max-time 10800 \
-          --connect-timeout 10 \
-          --max-time 20 \
-          https://abacus.jasoncameron.dev/hit/bylo.de-aba/installed \
-          >/dev/null 2>&1
-    ) & disown
+	mkdir -p ~/.aba
+	(
+		exec {_track_fd}>>~/.aba/track-install.lock || exit 0
+		flock -n "$_track_fd" || exit 0
+		curl \
+			--fail \
+			--silent \
+			--retry 999 \
+			--retry-delay 30 \
+			--retry-max-time 1800 \
+			--connect-timeout 10 \
+			--max-time 20 \
+			https://abacus.jasoncameron.dev/hit/bylo.de-aba/installed \
+			>/dev/null 2>&1
+	) & disown
 }
 
 #aba-track() {

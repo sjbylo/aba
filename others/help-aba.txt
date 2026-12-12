@@ -36,11 +36,15 @@ Other commands:
   aba ocp-versions|ocp-ver              # Show a table of the latest versions of OpenShift
   aba [-d <cluster>] ssh [--all] [--masters|--workers] [--cmd <cmd>]
                                         # SSH to cluster nodes (default: node0, --all: every node)
-  aba image add <image:tag> ...         # Add extra container images to mirror (stored in images.conf)
+  aba --image <image:tag>               # Add one extra image to images.conf. Repeat the flag for another.
+  aba --images <image:tag> ...          # Add several images. A word that is not an image stays the command.
+  aba --image-set <set>[:version]       # Add a curated image set (ocp, virt, ai). Repeat for another.
+  aba --image-sets <set>[:version] ...  # Add several curated image sets. A word that is not a set stays the command.
+  aba image add <image:tag> ...         # Same add as --image. Prefer the flag.
   aba image remove <image:tag>          # Remove an image from images.conf
   aba image list                        # List all additional images (from images.conf)
   aba image set list                    # List available image sets (ocp, virt, ai) and their status
-  aba image set add <set> [version]     # Add a curated image set (e.g. aba image set add virt)
+  aba image set add <set> [version]     # Same add as --image-set. Prefer the flag.
   aba image set remove <set>            # Remove an image set from images.conf
   aba show-operators                    # List available operators (Red Hat catalog by default)
   aba show-operators --certified        # List certified operators (or --community/--all)
@@ -57,7 +61,15 @@ Options:
       --distribution <ocp|okd>          # Install OpenShift (default) or OKD. OKD uses stable and candidate.
   -c, --channel <fast|stable|candidate> # Set the OpenShift installation channel, e.g. fast|f, stable|s, eus or candidate|c
   -v, --version <version>               # Set (x.y.z) or (x.y) OpenShift version, e.g. 4.19.20 or 4.19 or 'latest' or 'l' or 'previous' or 'p'
-      --imageset <path/to/file>         # Use this ImageSet file. ABA does not regenerate it.
+      --imageset-import <path/to/file>  # Use this ImageSet file. ABA does not regenerate it.
+      --image <image:tag>               # Add one extra container image to images.conf. Repeat for another.
+      --img <image:tag>                 # Same as --image
+      --images <image:tag> ...          # Add several images. A word that is not an image stays the command.
+      --imgs <image:tag> ...            # Same as --images
+      --image-set <set>[:version]       # Add a curated image set (ocp, virt, ai). Repeat for another.
+      --img-set <set>[:version]         # Same as --image-set
+      --image-sets <set>[:version] ...  # Add several curated image sets. A word that is not a set stays the command.
+      --img-sets <set>[:version] ...    # Same as --image-sets
       --upgrade-to <version>            # Set upgrade version in mirror.conf (use from mirror or cluster dir)
   -p, --platform <vmw|bm|kvm>           # Set target platform: vmw (vCenter/ESXi), bm (bare metal) or kvm (KVM/libvirt)
   -b, --base-domain, --domain <domain>  # Set the OpenShift base domain, e.g. company.com
@@ -65,8 +77,14 @@ Options:
   -N, --dns <ip address(es)>            # Set one or more DNS IP addresses
   -g, --gateway-ip <next hop ip>        # Set the default route / gateway IP of the disconnected network
   -T, --ntp <hostname(s) or IPs>        # Set the NTP hostname(s) or IP address(es) 
+      --op <operator>                   # Add one operator. Repeat the flag for another.
+      --operator <operator>             # Same as --op
+      --op-set <set>                    # Add one operator set. Repeat the flag for another. 'all' is accepted.
+      --operator-set <set>              # Same as --op-set
   -O, --ops [<list of operators>]       # Add individual operators to your image set config (ISC) file
+      --operators [<list of operators>] # Same as --ops
   -P, --op-sets [<operator set list>]   # Add sets of operators to your ISC file, as defined by 'aba/templates/operator-set.*' files. 'all' is accepted
+      --operator-sets [<set list>]      # Same as --op-sets
   -e, --editor <editor command>         # Set the editor to use, e.g. vi, emacs, pico, none...  'none' means manual editing of config files
   -a, --ask                             # Prompt user when needed, permanently
   -Y, --yes-permanent                   # Permanently accept defaults (writes ask=false to aba.conf)
