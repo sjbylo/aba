@@ -197,8 +197,9 @@ _bundle_files=()
 # The tag image set is always included (relative to aba root).
 [ -f "data/imageset-config.yaml" ] && _bundle_files+=("mirror/data/imageset-config.yaml")
 
-# Catalog indexes — keeps disco's operator knowledge fresh on each transfer
-for _idx in "$ABA_ROOT"/.index/*-operator-index-v*; do
+# Catalog indexes and their dependency files. The disconnected host adds
+# required operators only when the dependency file is in the transfer.
+for _idx in "$ABA_ROOT"/.index/*-operator-index-v* "$ABA_ROOT"/.index/*-operator-deps-v*; do
 	[ -f "$_idx" ] && _bundle_files+=(".index/$(basename "$_idx")")
 done
 

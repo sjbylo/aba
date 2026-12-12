@@ -14,6 +14,7 @@
 #            version_short:  e.g. "4.21" (major.minor only)
 # PRODUCES:
 #   .index/{catalog}-index-v{ver}                        Sorted operator index (3-column TSV)
+#   .index/{catalog}-deps-v{ver}                         Direct olm.package.required edges
 #   .index/.{catalog}-index-v{ver}.expected-count        Expected operator count
 #   .index/.{catalog}-index-v{ver}.content-layer-digest  Content layer digest for change detection
 #   mirror/imageset-config-{catalog}-catalog-v{ver}.yaml Helper YAML for reference
@@ -23,8 +24,10 @@
 #               A container whose pid is still alive is left alone, so one parallel
 #               download cannot unmount another's copy.
 # IDEMPOTENT: Yes — checks content layer digest before downloading. If the remote
-#             catalog data layer hasn't changed and the local index exists, exits 0
-#             immediately (~2s probe vs ~15s full download).
+#             catalog data layer hasn't changed, the local index exists, and the
+#             dependency file exists, exits 0 immediately (~2s probe vs ~15s full
+#             download). A missing dependency file is extracted once. If that pull
+#             fails, the existing index is kept.
 #             Uses atomic rename (.downloading -> final) so consumers never see partial data.
 #
 # INDEX FORMAT (whitespace-separated, not padded):
@@ -97,6 +100,10 @@ fi
 # .index/ is an empty directory in the repo. Do not create it here.
 index_file="$ABA_ROOT/.index/${catalog_name}-index-v${ocp_ver_major}"
 tmp_file="$ABA_ROOT/.index/.${catalog_name}-index-v${ocp_ver_major}.downloading"
+# One direct edge per line. Empty means this catalog required nothing.
+# Missing means it has not been parsed since dependencies were recorded.
+deps_file="$ABA_ROOT/.index/${catalog_name}-deps-v${ocp_ver_major}"
+deps_tmp="$ABA_ROOT/.index/.${catalog_name}-deps-v${ocp_ver_major}.downloading"
 
 yaml_file="mirror/imageset-config-${catalog_name}-catalog-v${ocp_ver_major}.yaml"
 
@@ -117,7 +124,7 @@ _generate_yaml() {
 _cleanup() {
 	[ -n "${container_name:-}" ] && podman rm -f "$container_name" >/dev/null 2>&1 || true
 	[ -d "${tmp_dir:-}" ] && rm -rf "$tmp_dir"
-	rm -f "${tmp_file:-}"
+	rm -f "${tmp_file:-}" "${deps_tmp:-}"
 }
 trap _cleanup EXIT
 
@@ -214,14 +221,24 @@ find "$ABA_TMP" -maxdepth 1 \( -name 'catalog-*' -o -name 'list-ops-*' -o -name 
 
 # Fast-path: if local index exists and remote content layer hasn't changed, skip download.
 # Probe is ~2s (metadata only) vs ~15s for full podman pull + extract.
+# A current index with no dependency file must be extracted once. Skipping here
+# would leave that file missing until the catalog itself changed. The pull is
+# only a backfill when the digest already matches: if it fails, keep the index.
+# A host that cannot be probed still takes the normal download path.
+_deps_backfill=0
 if [[ -s "$index_file" && -f "$content_layer_file" ]]; then
 	_stored_cld=$(< "$content_layer_file")
 	_remote_cld=$(_get_content_layer_digest "$remote_ref") || _remote_cld=""
 	if [[ -n "$_remote_cld" && "$_remote_cld" == "$_stored_cld" ]]; then
-		aba_debug "Content layer unchanged for $catalog_name v$ocp_ver_major — skipping download"
-		exit 0
+		if [[ -f "$deps_file" ]]; then
+			aba_debug "Content layer unchanged for $catalog_name v$ocp_ver_major — skipping download"
+			exit 0
+		fi
+		_deps_backfill=1
+		aba_debug "Content layer unchanged for $catalog_name v$ocp_ver_major but dependencies are not recorded — extracting"
+	else
+		aba_debug "Content layer changed or probe failed — proceeding with download"
 	fi
-	aba_debug "Content layer changed or probe failed — proceeding with download"
 fi
 
 container_name="aba-catalog-${catalog_name}-v${ocp_ver_major}-$$"
@@ -240,6 +257,12 @@ echo '{"default":[{"type":"insecureAcceptAnything"}]}' > "$_sig_policy"
 
 if ! try_cmd -n 3 -d 10 -D 5 -m "Pull catalog image: $catalog_url" -- \
 	podman pull --signature-policy="$_sig_policy" -q "$catalog_url"; then
+	# The index is already current. Do not fail the download just because
+	# this host cannot reach the registry to record requirements.
+	if [ "$_deps_backfill" -eq 1 ] && [ -s "$index_file" ]; then
+		aba_warn "Could not record operator dependencies for $catalog_name v$ocp_ver_major. The catalog index was kept."
+		exit 0
+	fi
 	aba_abort "Failed to pull catalog image: $catalog_url"
 fi
 
@@ -389,7 +412,7 @@ source "$ABA_ROOT/scripts/catalog-extract-functions.sh"
 _skipped_file="$tmp_dir/.skipped-dirs"
 > "$_skipped_file"
 
-_extract_catalog_dir "$tmp_dir/configs" "$tmp_file" "$_skipped_file"
+_extract_catalog_dir "$tmp_dir/configs" "$tmp_file" "$_skipped_file" "$deps_tmp"
 
 # Record expected operator count (exclude internal metadata dirs starting with _)
 expected_count_file="$ABA_ROOT/.index/.${catalog_name}-index-v${ocp_ver_major}.expected-count"
@@ -469,8 +492,15 @@ fi
 # Cleanup temp dir
 rm -rf "$tmp_dir"
 
-# Atomic rename: consumers never see a partial file
+# Atomic rename: consumers never see a partial file.
+# Publish dependencies only after the index validates. An empty file is
+# success: this catalog required nothing, and a later run must not pull again.
 mv "$tmp_file" "$index_file"
+if [ -f "$deps_tmp" ]; then
+	mv "$deps_tmp" "$deps_file"
+else
+	: > "$deps_file"
+fi
 
 aba_success "Extracted $catalog_name index v$ocp_ver_major ($op_count operators)"
 

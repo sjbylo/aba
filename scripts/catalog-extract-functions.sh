@@ -19,7 +19,10 @@
 #   _display_name_from_bundles DIR  — extract display name from bundle JSON/YAML files
 #   _extract_from_json DIR PKG_SRC  — extract operator info from JSON FBC data
 #   _extract_from_yaml YAML_FILE    — extract operator info from YAML FBC data
-#   _extract_catalog_dir DIR OUTFILE [SKIPPED_FILE]
+#   _extract_catalog_dir DIR OUTFILE [SKIPPED_FILE] [DEPS_FILE]
+#   _catalog_deps_path CAT VER      — .index file, else the shipped catalogs/ copy
+#   _catalog_load_deps VER [CAT]    — direct edges for the image set and the tools
+#   _catalog_deps_closure PKG       — required packages, one per line
 
 #
 # Output format (whitespace-separated, not column-padded):
@@ -148,6 +151,8 @@ _extract_from_json() {
 		display_name=$(_display_name_from_bundles "$dir")
 	fi
 
+	# Record before printing. The index line is this function's stdout.
+	_catalog_record_deps "$dir" "$pkg" "$pkg_src"
 	_index_print "$pkg" "$display_name" "$def_ch"
 }
 
@@ -177,17 +182,158 @@ _extract_from_yaml() {
 	if [ -z "$dn" ]; then
 		dn=$(_display_name_from_bundles "$dir_path")
 	fi
+	_catalog_record_deps "$dir_path" "$pkg" "$yf"
 	_index_print "$pkg" "$dn" "$def_ch"
 }
 
-# _extract_catalog_dir CONFIGS_DIR OUTFILE [SKIPPED_FILE]
+# Direct OLM requirements of one package. catalog.json is a stream of JSON
+# values, not one document. Prints one package name per line.
+_catalog_required_names() {
+	local file=$1 pkg=$2 first
+	[ -f "$file" ] || return 0
+	first=$(head -c 1 "$file" 2>/dev/null || true)
+	if [ "$first" = "{" ] || [ "$first" = "[" ]; then
+		jq -n -r --arg pkg "$pkg" '
+			inputs | (if type == "array" then .[] else . end)
+			| select(.package == $pkg or .name == $pkg)
+			| .properties[]?
+			| select(.type == "olm.package.required")
+			| .value.packageName // empty
+		' "$file" 2>/dev/null | awk 'NF && !seen[$0]++'
+		return 0
+	fi
+	# YAML catalogs use the same property. A later type: line ends the match
+	# so a packageName from a different property is not collected.
+	awk '
+		/^---/ { req=0 }
+		/type:/ && !/olm\.package\.required/ { req=0 }
+		/olm\.package\.required/ { req=1; next }
+		req && /packageName:/ {
+			sub(/^[[:space:]]*packageName:[[:space:]]*/, "")
+			gsub(/["'\'']/, "")
+			sub(/[[:space:]]+$/, "")
+			if ($0 != "") print
+			req=0
+		}
+	' "$file" | awk 'NF && !seen[$0]++'
+}
+
+# catalog.json lists every bundle. bundles/ is the fallback when that file
+# is not in the operator directory.
+_catalog_required_from_dir() {
+	local dir=$1 pkg=$2 src=$3
+	local names="" latest file=""
+	if [ -f "$dir/catalog.json" ]; then
+		file="$dir/catalog.json"
+	elif [ -n "$src" ] && [ -f "$src" ]; then
+		file=$src
+	fi
+	if [ -n "$file" ]; then
+		names=$(_catalog_required_names "$file" "$pkg")
+	fi
+	if [ -z "$names" ] && [ -d "$dir/bundles" ]; then
+		latest=$(ls -1 "$dir/bundles" 2>/dev/null | sort -V | tail -1)
+		if [ -n "$latest" ] && [ -f "$dir/bundles/$latest" ]; then
+			names=$(_catalog_required_names "$dir/bundles/$latest" "$pkg")
+		fi
+	fi
+	[ -n "$names" ] && printf '%s\n' "$names"
+}
+
+# Append "package required" lines. The caller sorts them. A package that
+# requires itself is not an edge the image set can add.
+_catalog_record_deps() {
+	local dir=$1 pkg=$2 src=$3 dep
+	[ -n "${_CATALOG_DEPS_FILE:-}" ] || return 0
+	[ -n "$pkg" ] || return 0
+	while IFS= read -r dep; do
+		[ -n "$dep" ] || continue
+		[ "$dep" = "$pkg" ] && continue
+		printf '%s %s\n' "$pkg" "$dep" >> "$_CATALOG_DEPS_FILE"
+	done < <(_catalog_required_from_dir "$dir" "$pkg" "$src")
+}
+
+# .index wins, including an empty file: that catalog was parsed and nothing
+# was required. catalogs/ is the shipped copy used before the first download.
+_catalog_deps_path() {
+	local cat=$1 ver=$2 f root
+	root=${ABA_ROOT:-.}
+	for f in "$root/.index/${cat}-deps-v${ver}" "$root/catalogs/${cat}-deps-v${ver}"; do
+		if [ -f "$f" ]; then
+			printf '%s\n' "$f"
+			return 0
+		fi
+	done
+	return 1
+}
+
+# Load direct edges for one minor. $2 limits the load to one catalog.
+# Returns 1 when no dependency file exists. An empty file is present.
+_catalog_load_deps() {
+	local ver=$1 only=${2:-} cat f name dep
+	local -a cats=()
+	local found=0
+	declare -gA _CATALOG_DEP_OF=()
+	if [ -n "$only" ]; then
+		cats=("$only")
+	else
+		cats=(redhat-operator certified-operator community-operator)
+	fi
+	for cat in "${cats[@]}"; do
+		f=$(_catalog_deps_path "$cat" "$ver") || continue
+		found=1
+		while read -r name dep _; do
+			[ -n "$name" ] && [ -n "$dep" ] || continue
+			case " ${_CATALOG_DEP_OF[$name]:-} " in
+				*" $dep "*) ;;
+				*) _CATALOG_DEP_OF[$name]="${_CATALOG_DEP_OF[$name]:-} $dep" ;;
+			esac
+		done < "$f"
+	done
+	[ "$found" -eq 1 ]
+}
+
+# Required packages of $1, not including itself. Cycles stop at a name already seen.
+_catalog_deps_closure() {
+	local start=$1 cur dep
+	declare -A _seen=()
+	local -a _q=("$start")
+	_seen[$start]=1
+	while [ ${#_q[@]} -gt 0 ]; do
+		cur=${_q[0]}
+		if [ ${#_q[@]} -eq 1 ]; then
+			_q=()
+		else
+			_q=("${_q[@]:1}")
+		fi
+		for dep in ${_CATALOG_DEP_OF[$cur]:-}; do
+			[ -n "$dep" ] || continue
+			[ -n "${_seen[$dep]:-}" ] && continue
+			_seen[$dep]=1
+			printf '%s\n' "$dep"
+			_q+=("$dep")
+		done
+	done
+}
+
+# _extract_catalog_dir CONFIGS_DIR OUTFILE [SKIPPED_FILE] [DEPS_FILE]
 #   Iterate all operator subdirectories in CONFIGS_DIR, extract index data,
 #   write sorted output to OUTFILE. Optionally record skipped dirs.
+#   DEPS_FILE receives one "package required" line per direct requirement.
+#   The index stays on stdout: a requirement is not an index line. An empty
+#   deps file means the catalog was parsed and nothing was required. A missing
+#   file means the caller did not ask, and the image set must not invent edges.
 _extract_catalog_dir() {
-	local configs_dir="$1" outfile="$2" skipped_file="${3:-/dev/null}"
+	local configs_dir="$1" outfile="$2" skipped_file="${3:-/dev/null}" depsfile="${4:-}"
+
+	if [ -n "$depsfile" ]; then
+		: > "$depsfile"
+	fi
 
 	(
 		set +e
+		# The pipeline below is a subshell. The deps file is the way out.
+		_CATALOG_DEPS_FILE=$depsfile
 		for dir in "$configs_dir"/*/; do
 			[ -d "$dir" ] || continue
 			[[ "$(basename "$dir")" == _* ]] && continue
@@ -227,4 +373,9 @@ _extract_catalog_dir() {
 			fi
 		done
 	) | sort > "$outfile"
+	local rc=$?
+	if [ -n "$depsfile" ] && [ -f "$depsfile" ]; then
+		sort -u -o "$depsfile" "$depsfile"
+	fi
+	return $rc
 }

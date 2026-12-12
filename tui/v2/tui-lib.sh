@@ -1840,7 +1840,7 @@ tui_ensure_catalogs_ready() {
 
 	# No files at all -- must download and wait
 	dlg --backtitle "$(ui_backtitle)" --infobox \
-		"Downloading operator catalog indexes...\n\nPlease wait." 0 0
+		"Refreshing catalogs...\n\nPlease wait." 0 0
 
 	# Reset any cached failures from earlier prefetch attempts (e.g. startup
 	# prefetch ran before pull secret was ready). run_once -i skips "done" tasks

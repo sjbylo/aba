@@ -203,7 +203,7 @@ for _pw in 1 2 3; do
 	fi
 	break
 done
-# "Downloading operator catalog indexes" contains the word operator.
+# The infobox says "Refreshing catalogs". Wait for the menu itself.
 # Wait for the menu itself.
 tui_wait_for "Select Operators\|Operator Sets" 120
 tui_assert_title "Select Operators" "Operator selection dialog title"

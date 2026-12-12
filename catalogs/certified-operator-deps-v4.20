@@ -1,0 +1,14 @@
+app-insights-operator netobserv-operator
+app-insights-operator opentelemetry-product
+edb-plugin-for-cnpg cloudnative-pg
+ibm-storage-odf-operator ibm-block-csi-operator
+infoscale-sds-operator infoscale-licensing-operator
+infoscale-sds-operator openshift-special-resource-operator
+instana-agent-operator cert-manager
+openshift-fusion-access-operator kernel-module-management
+operator-certification-operator openshift-pipelines-operator-rh
+pg4k-pgd cert-manager
+pg4k-pgd cloud-native-postgresql
+tenant-operator hibernation-operator
+tenant-operator mto-dependencies-operator
+tenant-operator template-operator

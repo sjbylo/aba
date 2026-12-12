@@ -24,6 +24,8 @@
 
 [ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
 source "$ABA_ROOT/scripts/include_all.sh"
+# Dependency edges recorded when the catalog index was parsed.
+source "$ABA_ROOT/scripts/catalog-extract-functions.sh"
 
 [ "$1" = "-f" ] && _isc_force=$2 && shift 2
 
@@ -106,12 +108,18 @@ _resolve_operators_json() {
 	local _certified_pkgs=()
 	local _community_pkgs=()
 
-	# Special "all" operator set — mirrors entire redhat catalog
+	# Special "all" operator set — mirrors entire redhat catalog.
+	# This does not read the dependency file: the catalog is already complete.
 	if echo "$op_sets" | grep -qe "^all$" -e "^all," -e ",all$" -e ",all,"; then
 		aba_success "Adding all redhat-operator operators (catalog v$catalog_ver) to your image-set config file!" >&2
 		echo '[{"catalog":"'"$(dist_catalog_ref redhat-operator "$catalog_ver")"'","all":true,"packages":[]}]'
 		return 0
 	fi
+
+	# aba.conf ops= stays the names that were typed. Requirements are added
+	# only here. No file means this catalog was parsed before dependencies
+	# were recorded, so leave the image set as it is today.
+	_catalog_load_deps "$catalog_ver" || true
 
 	# Verify catalog index files exist
 	local _cat_errors="" _cat
@@ -133,18 +141,25 @@ _resolve_operators_json() {
 
 	# Resolve a single operator: look up in the in-memory index, add to the right catalog's package list
 	_resolve_op() {
-		local _op="$1" _group_label="$2"
-		local _found_cat _op_name _op_channel _op_display
+		local _op="$1" _group_label="$2" _required_by="${3:-}"
+		local _found_cat _op_name _op_channel _op_display _dep
 
-		# Skip duplicates
+		# Skip duplicates. A requirement that is already in the set is quiet:
+		# the operator listed it, and saying so for every requirement is noise.
 		[ -n "${_added_ops[$_op]+x}" ] && {
-			aba_info "Operator '$_op' already added. Skipping..." >&2
+			if [ -z "$_required_by" ]; then
+				aba_info "Operator '$_op' already added. Skipping..." >&2
+			fi
 			return 0
 		}
 
 		_found_cat="${_idx_cat[$_op]:-}"
 		if [ -z "$_found_cat" ]; then
-			aba_warn "Operator '$_op' (from set '$_group_label') not found in any catalog for $(dist_display) $catalog_ver -- skipping" >&2
+			if [ -n "$_required_by" ]; then
+				aba_warn "Operator '$_op' (required by '$_required_by') not found in any catalog for $(dist_display) $catalog_ver -- skipping" >&2
+			else
+				aba_warn "Operator '$_op' (from set '$_group_label') not found in any catalog for $(dist_display) $catalog_ver -- skipping" >&2
+			fi
 			return 0
 		fi
 
@@ -172,6 +187,16 @@ _resolve_operators_json() {
 			certified-operator) _certified_pkgs+=("$_pkg_json") ;;
 			community-operator) _community_pkgs+=("$_pkg_json") ;;
 		esac
+
+		# Say this only after the package was added. The group stays the
+		# set the operator asked for, so the image set comment does not change.
+		if [ -n "$_required_by" ]; then
+			aba_info "Adding $_op (required by $_required_by)" >&2
+		fi
+		for _dep in ${_CATALOG_DEP_OF[$_op]:-}; do
+			[ -n "$_dep" ] || continue
+			_resolve_op "$_dep" "$_group_label" "$_op"
+		done
 	}
 
 	# Read each catalog once. A later lookup does not start grep or awk.

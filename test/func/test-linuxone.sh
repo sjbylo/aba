@@ -401,6 +401,9 @@ phase_iso() {
 
 	r "cd ~/aba && aba --machine-network 10.0.0.0/24 --gateway 10.0.0.1 --ntp 10.0.0.1"
 
+	# create-cluster-conf.sh keeps an existing cluster.conf. The ISO step
+	# below writes master_mem=16, so a reused tree would fail the floor check.
+	r "rm -f ~/aba/$SNO_NAME/cluster.conf"
 	r "cd ~/aba && aba cluster --name $SNO_NAME --type sno >/dev/null 2>&1 || true"
 	r "cd ~/aba && aba cluster --name $SNO_NAME --type sno"
 	run_test "s390x master_mem is 24" \

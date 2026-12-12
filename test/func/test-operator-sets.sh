@@ -9,10 +9,10 @@
 #   4. No duplicate operators within a single set
 #   5. Set names are valid (lowercase, digits, hyphens)
 #   6. Every set has a "# Name:" header
-#   7. Operator dependency check (if catalog configs are available on disk)
+#   7. Operator dependency check (if a dependency file is available on disk)
 #
 # Uses shipped catalog indexes in catalogs/ (no podman needed for steps 1-6).
-# Step 7 uses pre-extracted configs-*-operator-* dirs if present (optional).
+# Step 7 reads .index/ or catalogs/ *-deps-v* when one has been recorded.
 #
 # Usage:  test-operator-sets.sh [version]
 #   version   OCP minor version for catalog lookup (default: auto-detect latest GA)
@@ -169,29 +169,12 @@ for f in $set_files; do
 done
 [ $t6_bad -eq 0 ] && pass "All set names pass validation regex"
 
-# ─── Test 7: Dependency check (optional — needs extracted configs) ────────────
+# ─── Test 7: Dependency check (optional — needs a recorded dependency file) ──
 echo -e "${YELLOW}[7/7] Operator dependencies...${NC}"
-configs_rh="/tmp/aba-configs-redhat-operator-${ver}"
-configs_cert="/tmp/aba-configs-certified-operator-${ver}"
+export ABA_ROOT=$(pwd)
+source scripts/catalog-extract-functions.sh
 
-if [ -d "$configs_rh" ]; then
-	_get_deps() {
-		local op="$1" op_dir
-		for cdir in "$configs_rh" "$configs_cert"; do
-			op_dir="$cdir/$op"
-			[ -d "$op_dir" ] || continue
-			if [ -f "$op_dir/catalog.json" ]; then
-				jq -r 'select(.package=="'"$op"'") | .properties[]? | select(.type=="olm.package.required") | .value.packageName' "$op_dir/catalog.json" 2>/dev/null | sort -u
-				return
-			elif [ -d "$op_dir/bundles" ]; then
-				local latest
-				latest=$(ls "$op_dir/bundles/" | sort -V | tail -1)
-				[ -n "$latest" ] && jq -r '.properties[]? | select(.type=="olm.package.required") | .value.packageName' "$op_dir/bundles/$latest" 2>/dev/null | sort -u
-				return
-			fi
-		done
-	}
-
+if _catalog_load_deps "$ver"; then
 	t7_missing=0
 
 	for _setfile in $set_files; do
@@ -200,26 +183,13 @@ if [ -d "$configs_rh" ]; then
 		set_ops=$(grep -v '^#' "$_setfile" | grep -v '^$' | awk '{print $1}' | sort -u)
 
 		for op in $set_ops; do
-			# Recursive BFS within this set
-			declare -A _vis=()
-			_q=("$op")
-			while [ ${#_q[@]} -gt 0 ]; do
-				_cur="${_q[0]}"
-				_q=("${_q[@]:1}")
-				[ -n "${_vis[$_cur]:-}" ] && continue
-				_vis["$_cur"]=1
-				deps=$(_get_deps "$_cur")
-				for dep in $deps; do
-					if [ -z "${_vis[$dep]:-}" ]; then
-						_q+=("$dep")
-						if ! echo "$set_ops" | grep -qx "$dep"; then
-							fail "set '$_setname': '$op' requires '$dep' — missing from this set"
-							t7_missing=$(( t7_missing + 1 ))
-						fi
-					fi
-				done
-			done
-			unset _vis
+			while IFS= read -r dep; do
+				[ -n "$dep" ] || continue
+				if ! printf '%s\n' "$set_ops" | grep -qx "$dep"; then
+					fail "set '$_setname': '$op' requires '$dep' — missing from this set"
+					t7_missing=$(( t7_missing + 1 ))
+				fi
+			done < <(_catalog_deps_closure "$op")
 		done
 	done
 
@@ -227,7 +197,7 @@ if [ -d "$configs_rh" ]; then
 		pass "All operator dependencies satisfied within each set"
 	fi
 else
-	warn "Skipped (no extracted catalog configs at $configs_rh — run tools/verify-operator-deps.sh first)"
+	warn "Skipped (no v${ver} dependency file under .index/ or catalogs/)"
 fi
 
 # ─── Summary ──────────────────────────────────────────────────────────────────

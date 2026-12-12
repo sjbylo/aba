@@ -48,7 +48,7 @@ Other commands:
   aba image set remove <set>            # Remove an image set from images.conf
   aba show-operators                    # List available operators (Red Hat catalog by default)
   aba show-operators --certified        # List certified operators (or --community/--all)
-  aba show-operators --refresh          # Re-download catalogs if stale, then list
+  aba show-operators --refresh          # Refresh catalogs if stale, then list
   aba show-op-sets                      # List available operator sets
   aba show-op-sets <set>                # Show operators in a specific set (e.g. acm, odf, virt)
   aba help                              # See help for all steps/targets

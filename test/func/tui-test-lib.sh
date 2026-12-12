@@ -891,6 +891,33 @@ tui_decline_cluster_ready() {
 	return 0
 }
 
+# Confirm Exit's Yes button is Exit. Another Escape on that dialog quits.
+# Stay by activating Continue (No), which sits to the right of Exit.
+_tui_dismiss_exit_dialog() {
+	local _scr
+	local focused
+	_scr=$(tui_capture) || return 1
+	echo "$_scr" | grep -qi "Exit ABA\|Confirm Exit\|Are you sure.*exit\|Really exit\|Quit ABA" || return 1
+	echo "  (exit dialog detected — pressing Continue to stay)" >&2
+	tui_press_button "Continue" 2>/dev/null || true
+	sleep 0.4
+	_scr=$(tui_capture) || return 1
+	if echo "$_scr" | grep -qi "Exit ABA\|Confirm Exit\|Are you sure.*exit\|Really exit\|Quit ABA"; then
+		# Yes (Exit) is the left button. Right reaches Continue.
+		# Enter alone when Continue is already focused.
+		focused=$(_tui_focused_button 2>/dev/null || true)
+		if [[ "$focused" == *Continue* ]]; then
+			tui_keys Enter
+		else
+			tui_keys Right
+			sleep 0.2
+			tui_keys Enter
+		fi
+		sleep 0.4
+	fi
+	return 0
+}
+
 tui_back_to() {
 	local pattern="$1"
 	local max="${2:-5}"
@@ -905,18 +932,23 @@ tui_back_to() {
 		if echo "$_scr" | grep -qi "$pattern"; then
 			return 0
 		fi
-		# Protect against exit confirmation — pressing Escape at the main
-		# menu opens "Confirm Exit" with buttons "Exit" (Yes) and "Continue" (No).
-		# Tab to the "Continue" button and press Enter to stay in the TUI.
-		if echo "$_scr" | grep -qi "Exit ABA\|Confirm Exit\|Are you sure.*exit\|Really exit\|Quit ABA"; then
-			echo "  (exit dialog detected — pressing Continue to stay)" >&2
-			tui_press_button "Continue" 2>/dev/null || { tui_keys Tab Enter; }
-			sleep 1
+		# Escape at the main menu opens Confirm Exit. Do not send another
+		# Escape: that button's Escape quits. The last Escape of this loop
+		# can open the dialog after the loop has stopped looking.
+		if _tui_dismiss_exit_dialog; then
+			sleep 0.6
 			continue
 		fi
 		tui_keys Escape
 		sleep 1
 	done
+	if _tui_dismiss_exit_dialog; then
+		sleep 0.6
+		_scr=$(tui_capture) || _scr=""
+		if echo "$_scr" | grep -qi "$pattern"; then
+			return 0
+		fi
+	fi
 	echo "  WARNING: could not navigate back to '$pattern' after $max Escapes" >&2
 	tui_screenshot "NAV-FAIL-$(date +%H%M%S)"
 	return 1
@@ -1620,12 +1652,7 @@ tui_leave_on_menu() {
 		return 1
 	fi
 	# If still on Confirm Exit, stay in the TUI
-	local _scr
-	_scr=$(tui_capture)
-	if echo "$_scr" | grep -qi "Confirm Exit\|Exit ABA"; then
-		tui_press_button "Continue" 2>/dev/null || { tui_keys Tab; sleep 0.2; tui_keys Enter; }
-		sleep 1
-	fi
+	_tui_dismiss_exit_dialog || true
 	tui_on_main_menu
 }
 
@@ -1760,6 +1787,10 @@ tui_start() {
 	tui_clear_failed_tasks
 	sleep 0.5
 	$_TUI_SSH "tmux new-session -d -s $_TUI_SESSION -x $_TUI_WIDTH -y $_TUI_HEIGHT '$cmd'"
+	# Follow the session size, not the attached tty. A 118-column client
+	# clips "Actions" and the Configure retry label, and Escape then opens
+	# Confirm Exit because the main menu no longer matches.
+	$_TUI_SSH "tmux set-option -t $_TUI_SESSION window-size manual; tmux resize-window -t $_TUI_SESSION -x $_TUI_WIDTH -y $_TUI_HEIGHT"
 	sleep 2
 	# Leave TUI on main menu on unexpected exit — do not kill (relaunch is ~20s)
 	trap 'tui_leave_on_menu 2>/dev/null' EXIT

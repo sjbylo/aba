@@ -706,7 +706,7 @@ _direct_operators_step() {
 	_direct_save_config
 
 	dlg --backtitle "$(ui_backtitle)" --infobox \
-		"Downloading operator catalog indexes...\n\nPlease wait." 0 0
+		"Refreshing catalogs...\n\nPlease wait." 0 0
 
 	if ! tui_ensure_catalogs_ready "$_cat_ver"; then
 		local _cat_err="${CATALOG_ERROR:-Unknown error}"

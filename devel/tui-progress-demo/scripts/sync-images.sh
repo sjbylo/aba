@@ -26,7 +26,7 @@ fi
 # catalogs_dl — only emits if catalogs need downloading
 if [ -n "${FORCE_CATALOG_DOWNLOAD:-}" ]; then
 	aba_progress "START|catalogs_dl"
-	printf '\033[1;34m[ABA]\033[0m Downloading operator catalogs ...\n'
+	printf '\033[1;34m[ABA]\033[0m Refreshing catalogs ...\n'
 	sleep 2.0
 	echo "       redhat-operator-index v4.17: downloaded"
 	echo "       certified-operator-index v4.17: downloaded"

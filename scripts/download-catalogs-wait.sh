@@ -83,13 +83,24 @@ else
 		done
 	done
 fi
+# The operator does not need the catalog names. One line is enough.
+if [[ "$_catalogs_progress" == true ]]; then
+	aba_info "Refreshing catalogs for $(dist_display) ${_versions_to_wait[*]}."
+fi
 [[ "$_catalogs_progress" == true ]] && aba_progress "START|catalogs_dl"
 
 for _ver in "${_versions_to_wait[@]}"; do
 	for catalog in $(dist_catalogs); do
 		task_id="catalog:${_ver}:${catalog}"
 
-		if ! run_once $_skip_val -w -m "Waiting for ${catalog} catalog v${_ver}" -i "$task_id"; then
+		# -q keeps "Waiting" and the process id off the operator's screen.
+		if ! run_once -p -i "$task_id"; then
+			_pid=""
+			_ro_dir="${RUN_ONCE_DIR:-$HOME/.aba/runner}/$task_id"
+			[ -s "$_ro_dir/pid" ] && _pid=$(<"$_ro_dir/pid")
+			aba_debug "catalog ${_ver} ${catalog}${_pid:+ pid $_pid}"
+		fi
+		if ! run_once $_skip_val -q -w -i "$task_id"; then
 			[[ "$_catalogs_progress" == true ]] && aba_progress "FAIL|catalogs_dl"
 			# Full stderr + run_once history (do not head -20 — that hid catalog.json
 			# and the empty-index diagnostic in the shared-.downloading race).

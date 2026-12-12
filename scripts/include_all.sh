@@ -6254,6 +6254,10 @@ download_all_catalogs() {
 			run_once -S -q -w -i "catalog:${version_short}:${catalogs[$wait_idx]}"
 		fi
 
+		# The dependency file is not a run_once output. A missing file would
+		# clear a download that already succeeded and pull again. An
+		# air-gapped host cannot pull; it keeps the index it has. The
+		# download script records dependencies the next time it runs.
 		run_once -i "catalog:${version_short}:${catalog}" -t "$ttl" -- \
 			"$ABA_ROOT/scripts/download-catalog-index.sh" "$catalog" "$version_short"
 		running=$(( running + 1 ))
@@ -6319,6 +6323,9 @@ wait_for_all_catalogs() {
 
 # Copy shipped catalog indexes into .index/ if live versions don't exist yet.
 # Gives the TUI instant operator browsing before background downloads complete.
+# Dependency files are copied too, including an empty one: empty means the
+# catalog was parsed and nothing was required. A missing file must stay
+# missing so the image set does not treat "never parsed" as "no requirements".
 _populate_shipped_indexes() {
 	local f target
 	# .index/ is an empty directory in the repo. Do not create it here.
@@ -6326,6 +6333,12 @@ _populate_shipped_indexes() {
 		[[ -s "$f" ]] || continue
 		target="$ABA_ROOT/.index/$(basename "$f")"
 		[[ -s "$target" ]] && continue
+		cp "$f" "$target"
+	done
+	for f in "$ABA_ROOT"/catalogs/*-operator-deps-v*; do
+		[[ -f "$f" ]] || continue
+		target="$ABA_ROOT/.index/$(basename "$f")"
+		[[ -f "$target" ]] && continue
 		cp "$f" "$target"
 	done
 }

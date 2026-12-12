@@ -223,6 +223,14 @@ _check_content_change() {
 		return
 	fi
 
+	# The index can be current while dependencies were never recorded.
+	# Refresh once so catalogs/ receives the dependency file.
+	if [[ ! -f "${INDEX_DIR}/${catalog}-deps-v${ver}" ]]; then
+		touch "${NEEDS_DOWNLOAD_DIR}/${catalog}:${ver}"
+		echo "  ${_label} DOWNLOAD (no dependency file)"
+		return
+	fi
+
 	# No saved content layer digest: no baseline to compare → must download.
 	# We can't know if the local index is current without a previous digest.
 	if [[ ! -f "$layer_digest_file" ]]; then
@@ -293,7 +301,7 @@ downloaded=0
 
 if [[ ${#needs_download[@]} -gt 0 ]]; then
 	echo ""
-	echo "=== Downloading ${#needs_download[@]} catalog(s) (${MAX_PARALLEL} parallel) ==="
+	echo "=== Refreshing ${#needs_download[@]} catalog(s) (${MAX_PARALLEL} parallel) ==="
 
 	DOWNLOAD_RESULTS_DIR=$(mktemp -d "$ABA_TMP/catalog-dl-results-XXXXXX")
 
@@ -495,6 +503,12 @@ for ver in "${VERSIONS[@]}"; do
 		dst="${CATALOGS_DIR}/${catalog}-index-v${ver}"
 		cp "$src" "$dst"
 		echo "  ${dst}"
+		src="${INDEX_DIR}/${catalog}-deps-v${ver}"
+		dst="${CATALOGS_DIR}/${catalog}-deps-v${ver}"
+		if [ -f "$src" ]; then
+			cp "$src" "$dst"
+			echo "  ${dst}"
+		fi
 	done
 done
 

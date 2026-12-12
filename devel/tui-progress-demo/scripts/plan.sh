@@ -108,7 +108,7 @@ case "$1" in
 		if [ -n "${SIMULATE_BG_DOWNLOAD:-}" ]; then
 			aba_progress "PLAN|cli_dl|Download CLI tools|5"
 		fi
-		aba_progress "PLAN|catalogs_dl|Download operator catalogs|10"
+		aba_progress "PLAN|catalogs_dl|Refresh catalogs|10"
 		aba_progress "PLAN|versions|Verify release versions|2"
 		aba_progress "PLAN|tools|Prepare tools|3"
 		aba_progress "PLAN|registry|Registry access|2"

@@ -1,5 +1,37 @@
 ## [Unreleased](https://github.com/sjbylo/aba/compare/v1.4.12...HEAD)
 
+Name images and operators on the command line. The image set also includes their dependencies.
+
+
+### Added
+
+- **Images and operators are command-line flags** — `--image` and `--img` add one extra image. `--images` and `--imgs` add several, and stop at a word that is not an image, so that word stays the next command. `--image-set` and `--img-set` add one curated set. `--image-sets` and `--img-sets` add several and stop the same way. `--op` and `--operator` add one operator. `--op-set` and `--operator-set` add one set. `--ops`, `--operators`, and `-O` add an operator list. `--op-sets`, `--operator-sets`, and `-P` add a set list. `all` is still accepted for a set.
+- **`aba setpassword` changes the kubeadmin password** — The new password is read from standard input. A password on the command line is refused, so it is not left in the shell history. OpenShift rejects a password under 23 characters, and this command does too.
+- **The image set includes operator dependencies** — `ops=web-terminal` also adds `devworkspace-operator`. The names in `aba.conf` stay as typed. `op_sets=all` is the whole Red Hat catalog and does not walk dependencies. A catalog that has never been parsed adds nothing extra.
+
+### Changed
+
+- **`--imageset` is now `--imageset-import`** — It still means use this ImageSet file and do not regenerate it.
+- **The catalog step says it is refreshing** — The line is `Refreshing catalogs for OCP 4.22.` It does not name each catalog, and it does not print a wait line or a process id. `aba show-operators` and the sync progress row use the same word. Help for `--refresh` says refresh.
+- **A missing operator in a set is its own warning** — Image-set generation reads each catalog once. The TUI shows the same miss when a set is turned on.
+- **`aba -v` with no value prints the full version** — A channel name that does not exist is reported once, and the command stops before a version lookup.
+- **No catalog wait when the image set has no operators** — Operators excluded, or both `ops` and `op_sets` empty, and the indexes already on disk: the wait returns. The downloads can keep running.
+- **Shipped operator catalog indexes are current** — Packages and default channels moved. A dependency file sits next to each index.
+- **The README recordings have short descriptions** — The star-count chart is linked from the end of the README and refreshed each day.
+- **The data-directory transfer write-up matches a tested move.**
+
+### Fixed
+
+- **`aba refresh` records that the install has started** — Recreated VMs can finish day2. If the KVM host cannot be reached, refresh stops, so VMs that are still running are not treated as gone.
+- **`aba shell` does not replace the stored kubeconfig** — It writes `iso-agent-based/kubeconfig` in the cluster directory and does not contact the API. Startup skips work that is already finished.
+- **A day2 retry waits for the catalog that already has the image** — A skipped CatalogSource is not reported as success while its pod is still crash-looping.
+- **A mirror.conf vendor that does not match the installed registry is a warning** — ABA keeps using the installed registry. Change it with `aba uninstall`, or `aba unregister` when the vendor is `existing`, then edit `mirror.conf`. Contributed by [Mateusz Slugocki](https://github.com/mateuszslugocki) (@mateuszslugocki) in [#59](https://github.com/sjbylo/aba/pull/59).
+- **The bare-metal MAC warning stays on its own lines** — The save dialog no longer folds that warning into one paragraph.
+- **Rewriting `~/.aba/ssh.conf` does not prompt.**
+- **A progress gauge that is still moving is not treated as finished.**
+- **A vCenter child folder is created with a real path.**
+- **`aba verify` shows the release image you asked for** — An OpenShift Mirror Registry certificate problem stops with that reason. Quay start waits up to 60 seconds when the port is still refusing after the pod reports started.
+
 ---
 
 ## [1.4.12](https://github.com/sjbylo/aba/releases/tag/v1.4.12) - 2026-12-07

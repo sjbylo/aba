@@ -84,7 +84,7 @@ for _cat in "${_catalogs[@]}"; do
 	[ -s "$ABA_ROOT/.index/${_cat}-index-v${_ocp_major}" ] && _idx_file="$ABA_ROOT/.index/${_cat}-index-v${_ocp_major}"
 	[ -z "$_idx_file" ] && [ -s "$ABA_ROOT/catalogs/${_cat}-index-v${_ocp_major}" ] && _idx_file="$ABA_ROOT/catalogs/${_cat}-index-v${_ocp_major}"
 	if [ -z "$_idx_file" ]; then
-		aba_info "Downloading ${_cat} catalog for v${_ocp_major} ..." >&2
+		aba_info "Refreshing catalogs for v${_ocp_major} ..." >&2
 		download_all_catalogs "$_ocp_major"
 		wait_for_all_catalogs "$_ocp_major"
 		[ -s "$ABA_ROOT/.index/${_cat}-index-v${_ocp_major}" ] && _idx_file="$ABA_ROOT/.index/${_cat}-index-v${_ocp_major}"
