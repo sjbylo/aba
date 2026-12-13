@@ -373,8 +373,10 @@ phase_sync() {
 		_pass "Image sync (already in registry)"
 	else
 		log "  Syncing images (may take 10-15 min) ..."
+		# --retry 2 is ABA's outer loop: three full syncs. oc-mirror's own
+		# blob retries already ran inside the attempt that timed out.
 		run_critical_stream "Image sync" \
-			"cd ~/aba && aba -y -d mirror sync"
+			"cd ~/aba && aba -y -d mirror sync --retry 2"
 	fi
 	[ "$ABORT" -eq 1 ] && return
 
@@ -412,7 +414,7 @@ phase_images() {
 	# Sync while the image is still configured, so the registry check is
 	# the bytes oc-mirror stored, not only the imageset line.
 	run_stream "Sync added image into the registry" \
-		"cd ~/aba && aba -y -d mirror sync"
+		"cd ~/aba && aba -y -d mirror sync --retry 2"
 	if reg_has "ubi9/ubi"; then
 		_pass "Added image is in the registry"
 	else
@@ -552,7 +554,7 @@ phase_operators() {
 		"cd ~/aba && sed -i 's/^ops=.*/ops=web-terminal/' aba.conf && sed -i 's/^op_sets=.*/op_sets=/' aba.conf && aba -d mirror imagesetconf > /tmp/aba-isc.out 2>&1 && grep -q 'Adding devworkspace-operator (required by web-terminal)' /tmp/aba-isc.out && grep -q web-terminal mirror/data/imageset-config.yaml && grep -q devworkspace-operator mirror/data/imageset-config.yaml"
 	if [ "$ABORT" -eq 0 ]; then
 		run_stream "Operator images synced" \
-			"cd ~/aba && aba -y -d mirror sync"
+			"cd ~/aba && aba -y -d mirror sync --retry 2"
 		if reg_has "web-terminal"; then
 			_pass "web-terminal is in the registry"
 		else
