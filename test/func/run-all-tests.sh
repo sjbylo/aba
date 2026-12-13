@@ -151,6 +151,7 @@ unit_tests=(
 	test/func/test-run-once-output-path.sh
 	test/func/test-install-runner-wipe-orphan-race.sh
 	test/func/test-e2e-code-coverage.sh
+	test/func/test-e2e-deploy-delete.sh
 	test/func/test-self-heal-validation.sh
 
 	# Config / normalize
@@ -177,9 +178,12 @@ unit_tests=(
 	test/func/test-cli-disk-hint-bond-mode-image-set.sh
 	test/func/test-write-usb-override.sh
 	test/func/test-auth-backup.sh
+	test/func/test-cluster-auth.sh
 	test/func/test-install-stamp.sh
+	test/func/test-refresh-install-started.sh
 	test/func/test-console-hosts.sh
 	test/func/test-cluster-info-card.sh
+	test/func/test-set-password.sh
 	test/func/test-install-guard-stale-vms.sh
 	test/func/test-cluster-clean-gate.sh
 	test/func/test-oc-mirror-url.sh
@@ -240,6 +244,7 @@ unit_tests=(
 	test/func/test-day2-connected-cluster.sh
 	test/func/test-day2-waves.sh
 	test/func/test-day2-wait-gate-abort.sh
+	test/func/test-day2-catalog-retry-wait.sh
 	test/func/test-upgrade-cv-reread.sh
 	test/func/test-operator-sets.sh
 	test/func/test-catalog-index-format.sh

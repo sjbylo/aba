@@ -19,82 +19,251 @@
 # Dependencies: remote.sh (for _essh, _escp, _con_target)
 # =============================================================================
 
-# Build an ABA source tarball from the developer's checkout.
-# Writes path to temp tarball on stdout.
-_make_source_tar() {
-	local aba_root="$1"
-	local _tar _manifest _paths=()
-	_tar=$(mktemp /tmp/aba-deploy.XXXXXX.tar.gz)
-	_manifest="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.deploy-manifest"
-
-	if [ -f "$_manifest" ]; then
-		while IFS= read -r _line; do
-			_line="${_line%%#*}"
-			_line="${_line## }"
-			_line="${_line%% }"
-			[ -z "$_line" ] && continue
-			_paths+=("$_line")
-		done < "$_manifest"
-	else
-		_paths=(scripts/ templates/ tools/ test/lib.sh Makefile cli/Makefile aba install)
-	fi
-
-	# Use git ls-files to respect .gitignore (includes tracked + untracked-not-ignored)
-	(cd "$aba_root" && git ls-files --cached --others --exclude-standard -- "${_paths[@]}" \
-		| tar czf "$_tar" -C "$aba_root" -T -)
-
-	echo "$_tar"
+# Where verify-code and the next deploy remember what was shipped.
+# Tests point these at a temp dir so they do not clobber a real deploy.
+_deploy_state_path() {
+	case "$1" in
+		source-filelist) printf '%s\n' "${E2E_SOURCE_FILELIST:-/tmp/e2e-source-filelist}" ;;
+		source-md5sums) printf '%s\n' "${E2E_SOURCE_MD5SUMS:-/tmp/e2e-source-md5sums}" ;;
+		deploy-md5sums) printf '%s\n' "${E2E_DEPLOY_MD5SUMS:-/tmp/e2e-deploy-md5sums}" ;;
+		deploy-filelist) printf '%s\n' "${E2E_DEPLOY_FILELIST:-/tmp/e2e-deploy-filelist}" ;;
+		last-deploy-meta) printf '%s\n' "${E2E_LAST_DEPLOY_META:-/tmp/e2e-last-deploy.meta}" ;;
+		*) return 1 ;;
+	esac
 }
 
-# Compute a stable checksum of the current ABA source (same content as _make_source_tar).
-# Uses the manifest to hash the same file set without creating a full tarball.
-# Outputs a single md5 checksum on stdout.
-# Also writes the file list to /tmp/e2e-source-filelist for verify-code.
+# Manifest paths, one per line. A missing manifest uses the historical fallback.
+_deploy_manifest_paths() {
+	local _manifest _line
+	_manifest="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.deploy-manifest"
+	if [ ! -f "$_manifest" ]; then
+		printf '%s\n' scripts/ templates/ tools/ test/lib.sh Makefile cli/Makefile aba install
+		return 0
+	fi
+	while IFS= read -r _line; do
+		_line="${_line%%#*}"
+		_line="${_line## }"
+		_line="${_line%% }"
+		[ -z "$_line" ] && continue
+		printf '%s\n' "$_line"
+	done < "$_manifest"
+}
+
+# Relative path we are willing to delete on a pool.
+_deploy_path_ok() {
+	local _p="$1"
+	[ -n "$_p" ] || return 1
+	case "$_p" in
+		/*|..|../*|*/..|*/../*|*[[:space:]]*|*'\'*) return 1 ;;
+	esac
+	return 0
+}
+
+# True when the path is one of the manifest entries (a directory prefix or an exact file).
+_deploy_path_in_manifest() {
+	local _f="$1" _p
+	while IFS= read -r _p; do
+		[ -n "$_p" ] || continue
+		case "$_p" in
+			*/)
+				case "$_f" in
+					"$_p"*) return 0 ;;
+				esac
+				;;
+			*)
+				[ "$_f" = "$_p" ] && return 0
+				;;
+		esac
+	done < <(_deploy_manifest_paths)
+	return 1
+}
+
+# Shipped source paths that exist in the worktree, sorted.
+# git ls-files --cached still names a worktree deletion. tar then
+# exits "Cannot stat" and the checksum skips the file, so the pool
+# copy is invisible to verify-code. Omit paths that are not on disk.
+_deploy_source_files() {
+	local aba_root="$1"
+	local _paths=() _p _out
+	while IFS= read -r _p; do
+		[ -n "$_p" ] && _paths+=("$_p")
+	done < <(_deploy_manifest_paths)
+	[ ${#_paths[@]} -eq 0 ] && return 0
+	_out=$(mktemp /tmp/aba-deploy-files.XXXXXX)
+	if ! (
+		set -o pipefail
+		cd "$aba_root" && git ls-files --cached --others --exclude-standard -- "${_paths[@]}" | LC_ALL=C sort > "$_out"
+	); then
+		rm -f "$_out"
+		return 1
+	fi
+	while IFS= read -r _p; do
+		[ -n "$_p" ] || continue
+		if [ -e "$aba_root/$_p" ] || [ -L "$aba_root/$_p" ]; then
+			printf '%s\n' "$_p"
+		fi
+	done < "$_out"
+	rm -f "$_out"
+}
+
+# Tracked deletions under the manifest: unstaged (still in the index)
+# and staged (already removed from the index).
+_deploy_tracked_deletions() {
+	local aba_root="$1"
+	local _paths=() _p
+	while IFS= read -r _p; do
+		[ -n "$_p" ] && _paths+=("$_p")
+	done < <(_deploy_manifest_paths)
+	[ ${#_paths[@]} -eq 0 ] && return 0
+	(
+		set -o pipefail
+		cd "$aba_root" || exit 1
+		{ git ls-files --deleted -- "${_paths[@]}" && git diff --cached --name-only --diff-filter=D -- "${_paths[@]}"; } | LC_ALL=C sort -u
+	)
+}
+
+# Paths to remove on the pool after extract.
+# A path qualifies only when this deploy ships it (manifest), it is a
+# safe relative path, and it is gone from the worktree. A dirty file
+# that auto-deploy left out of the archive still exists here, so it
+# stays on the pool. Cluster dirs and mirror data are not in the list.
+_deploy_removed_paths() {
+	local aba_root="$1"
+	local _tmp _tracked _prev _f
+	_tmp=$(mktemp /tmp/aba-deploy-removed.XXXXXX.txt)
+	_tracked=$(mktemp /tmp/aba-deploy-tracked.XXXXXX.txt)
+	# Checked before the pipeline. A failure inside the pipeline would be sort's status.
+	if ! _deploy_tracked_deletions "$aba_root" > "$_tracked"; then
+		rm -f "$_tmp" "$_tracked"
+		return 1
+	fi
+	{
+		cat "$_tracked"
+		_prev=$(_deploy_state_path deploy-filelist)
+		if [ -f "$_prev" ]; then
+			cat "$_prev"
+		else
+			_prev=$(_deploy_state_path deploy-md5sums)
+			# "hash  path" — path starts after the 32-char hash and two spaces.
+			if [ -f "$_prev" ]; then
+				sed -n 's/^[0-9a-f]\{32\}  //p' "$_prev"
+			fi
+		fi
+	} | LC_ALL=C sort -u > "$_tmp" || { rm -f "$_tmp" "$_tracked"; return 1; }
+	rm -f "$_tracked"
+	while IFS= read -r _f; do
+		[ -n "$_f" ] || continue
+		_deploy_path_ok "$_f" || continue
+		_deploy_path_in_manifest "$_f" || continue
+		if [ -e "$aba_root/$_f" ] || [ -L "$aba_root/$_f" ]; then
+			continue
+		fi
+		printf '%s\n' "$_f"
+	done < "$_tmp"
+	rm -f "$_tmp"
+}
+
+# Shell run on the pool. The tarball and the removal list are already in /tmp.
+# Directories are kept: a path that is a directory on the pool can hold
+# cluster or mirror data. A ".." or absolute path is ignored.
+_deploy_overlay_remote_sh() {
+	cat <<'EOF'
+set -e
+mkdir -p "$HOME/aba"
+tar xzf "${ABA_DEPLOY_TAR:-/tmp/aba-deploy.tar.gz}" -C "$HOME/aba"
+_removed="${ABA_DEPLOY_REMOVED:-/tmp/aba-deploy-removed.txt}"
+if [ -f "$_removed" ]; then
+	while IFS= read -r f || [ -n "$f" ]; do
+		case "$f" in
+			""|/*|..|../*|*/..|*/../*|*[[:space:]]*) continue ;;
+		esac
+		if [ -d "$HOME/aba/$f" ] && [ ! -L "$HOME/aba/$f" ]; then
+			continue
+		fi
+		rm -f -- "$HOME/aba/$f"
+	done < "$_removed"
+fi
+EOF
+}
+
+# Build an ABA source tarball from the developer's checkout.
+# Writes path to temp tarball on stdout. Fails if tar cannot read a listed path.
+_make_source_tar() {
+	local aba_root="$1"
+	local _tar _list
+	_tar=$(mktemp /tmp/aba-deploy.XXXXXX.tar.gz)
+	_list=$(mktemp /tmp/aba-deploy-files.XXXXXX)
+	if ! _deploy_source_files "$aba_root" > "$_list"; then
+		rm -f "$_tar" "$_list"
+		return 1
+	fi
+	if ! tar czf "$_tar" -C "$aba_root" -T "$_list"; then
+		rm -f "$_tar" "$_list"
+		return 1
+	fi
+	rm -f "$_list"
+	printf '%s\n' "$_tar"
+}
+
+# Checksum of the files on disk, plus any shipped path that is gone.
+# The tar must not name a missing path (tar exits "Cannot stat").
+# verify-code must name it: the pool hashes the path when the old file
+# is still there, and this side does not, so the aggregates differ.
+# Outputs one md5 on stdout. Writes the path list and the per-file md5s.
 # Usage: _source_checksum <aba_root>
 _source_checksum() {
 	local aba_root="$1"
-	local _manifest _paths=() _line
-	_manifest="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.deploy-manifest"
-
-	if [ -f "$_manifest" ]; then
-		while IFS= read -r _line; do
-			_line="${_line%%#*}"
-			_line="${_line## }"
-			_line="${_line%% }"
-			[ -z "$_line" ] && continue
-			_paths+=("$_line")
-		done < "$_manifest"
-	else
-		_paths=(scripts/ templates/ tools/ test/lib.sh Makefile cli/Makefile aba install)
+	local _list _have _gone _md5 _cksum
+	_list=$(_deploy_state_path source-filelist)
+	_md5=$(_deploy_state_path source-md5sums)
+	_have=$(mktemp /tmp/aba-deploy-have.XXXXXX)
+	_gone=$(mktemp /tmp/aba-deploy-gone.XXXXXX.txt)
+	if ! _deploy_source_files "$aba_root" > "$_have"; then
+		rm -f "$_have" "$_gone"
+		return 1
 	fi
-
-	# Use git ls-files to respect .gitignore (same file set as _make_source_tar)
-	local _filelist
-	_filelist=$(cd "$aba_root" && git ls-files --cached --others --exclude-standard -- "${_paths[@]}" | LC_ALL=C sort)
-
-	# Save file list for verify-code to push to pools
-	echo "$_filelist" > /tmp/e2e-source-filelist
-
-	# Hash contents of exactly those files → overall md5
-	(cd "$aba_root" && echo "$_filelist" | xargs md5sum 2>/dev/null | tee /tmp/e2e-source-md5sums | md5sum | cut -d' ' -f1)
+	if ! _deploy_removed_paths "$aba_root" > "$_gone"; then
+		rm -f "$_have" "$_gone"
+		return 1
+	fi
+	cat "$_have" "$_gone" | LC_ALL=C sort -u > "$_list"
+	rm -f "$_gone"
+	if [ ! -s "$_have" ]; then
+		: > "$_md5"
+		rm -f "$_have"
+		printf '%s\n' "d41d8cd98f00b204e9800998ecf8427e"
+		return 0
+	fi
+	if ! _cksum=$(
+		set -o pipefail
+		cd "$aba_root" && xargs -d $'\n' md5sum < "$_have" | tee "$_md5" | md5sum | awk '{print $1}'
+	); then
+		rm -f "$_have"
+		return 1
+	fi
+	rm -f "$_have"
+	printf '%s\n' "$_cksum"
 }
 
 # Record the snapshot verify-code compares against this workspace.
-# The checksum is the per-file aggregate from _source_checksum, and the
-# file list is those per-file md5s. A tarball md5 never matches that
-# aggregate, and leaving the file list untouched shows the previous deploy.
+# The checksum is the per-file aggregate from _source_checksum. A tarball
+# md5 never matches that aggregate, so the per-file md5s are what gets saved.
+# The path list is that same list, deletions included, so the next deploy
+# still removes a path a pool missed.
 # Optional second arg is appended to the meta line (for example git:<sha>).
 _record_source_deploy() {
 	local aba_root="$1"
 	local _note="${2:-}"
-	local _cksum
+	local _cksum _meta
 	_cksum=$(_source_checksum "$aba_root") || return 1
+	_meta=$(_deploy_state_path last-deploy-meta)
 	if [ -n "$_note" ]; then
-		echo "$_cksum $(date '+%Y-%m-%d %H:%M:%S') $_note" > /tmp/e2e-last-deploy.meta
+		echo "$_cksum $(date '+%Y-%m-%d %H:%M:%S') $_note" > "$_meta"
 	else
-		echo "$_cksum $(date '+%Y-%m-%d %H:%M:%S')" > /tmp/e2e-last-deploy.meta
+		echo "$_cksum $(date '+%Y-%m-%d %H:%M:%S')" > "$_meta"
 	fi
-	cp -f /tmp/e2e-source-md5sums /tmp/e2e-deploy-md5sums 2>/dev/null || true
+	cp -f "$(_deploy_state_path source-md5sums)" "$(_deploy_state_path deploy-md5sums)" 2>/dev/null || true
+	cp -f "$(_deploy_state_path source-filelist)" "$(_deploy_state_path deploy-filelist)" || return 1
 	# Reset "all suites passed since last code update" when the fingerprint changes.
 	if declare -F _e2e_cov_on_deploy >/dev/null 2>&1; then
 		_e2e_cov_on_deploy "$_cksum" "${_note:-dev}"
@@ -108,7 +277,7 @@ _record_source_deploy() {
 _remote_source_checksum() {
 	local target="$1"
 	local _filelist
-	_filelist=$(cat /tmp/e2e-source-filelist 2>/dev/null) || return 1
+	_filelist=$(cat "$(_deploy_state_path source-filelist)" 2>/dev/null) || return 1
 	_essh "$target" "cd ~/aba && echo '$_filelist' | xargs md5sum 2>/dev/null | md5sum | cut -d' ' -f1"
 }
 
@@ -117,7 +286,7 @@ _remote_source_checksum() {
 _remote_source_md5sums() {
 	local target="$1"
 	local _filelist
-	_filelist=$(cat /tmp/e2e-source-filelist 2>/dev/null) || return 1
+	_filelist=$(cat "$(_deploy_state_path source-filelist)" 2>/dev/null) || return 1
 	_essh "$target" "cd ~/aba && echo '$_filelist' | xargs md5sum 2>/dev/null"
 }
 
@@ -204,8 +373,10 @@ sync_infra_aba() {
 # Backward-compat alias
 sync_dis_aba() { sync_infra_aba "$@"; }
 
-# Push ABA source tarball to ~/aba on conN (for --dev mode).
-# Overlays on existing ~/aba (never wipes).
+# Push ABA source tarball to ~/aba on conN (for --dev mode and auto-deploy).
+# Overlays files from the archive, then removes shipped paths that are
+# gone from the worktree. Does not wipe ~/aba: cluster dirs, mirror data,
+# and anything this deploy did not ship stay in place.
 # Deploys to BOTH the target user's ~/aba AND root's ~/aba, because
 # the runner may run as root (-u root) which uses /root/aba/ -- a
 # separate directory from /home/<user>/aba/.
@@ -216,16 +387,38 @@ sync_source() {
 	local tarball="$2"
 	local _user="${target%%@*}"
 	local _host="${target#*@}"
+	local aba_root="${_ABA_ROOT:-}"
+	local _removed _overlay
 
-	# Upload tarball once to /tmp (accessible by both users)
-	_escp "$tarball" "${target}:/tmp/aba-deploy.tar.gz" || return 1
+	if [ -z "$aba_root" ]; then
+		aba_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+	fi
+	_removed=$(mktemp /tmp/aba-deploy-removed.XXXXXX.txt)
+	if ! _deploy_removed_paths "$aba_root" > "$_removed"; then
+		rm -f "$_removed"
+		return 1
+	fi
 
-	# Extract for the deploy user
-	_essh "$target" "mkdir -p ~/aba && tar xzf /tmp/aba-deploy.tar.gz -C ~/aba" || return 1
+	local _remote_tar="${E2E_DEPLOY_REMOTE_TAR:-/tmp/aba-deploy.tar.gz}"
+	local _remote_list="${E2E_DEPLOY_REMOTE_REMOVED:-/tmp/aba-deploy-removed.txt}"
 
-	# Extract for root too if connected as non-root
+	# Upload once to a path both users can read.
+	_escp "$tarball" "${target}:${_remote_tar}" || { rm -f "$_removed"; return 1; }
+	_escp "$_removed" "${target}:${_remote_list}" || { rm -f "$_removed"; return 1; }
+	rm -f "$_removed"
+
+	_overlay="export ABA_DEPLOY_TAR=$(printf '%q' "$_remote_tar") ABA_DEPLOY_REMOVED=$(printf '%q' "$_remote_list")
+$(_deploy_overlay_remote_sh)"
+
+	# Extract, then delete shipped paths that are no longer in the source tree.
+	if ! _essh "$target" "$_overlay"; then
+		_essh "$target" "rm -f $(printf '%q' "$_remote_tar") $(printf '%q' "$_remote_list")" || true
+		return 1
+	fi
+
+	# Same tree for root when the suite runs as root.
 	if [ "$_user" != "root" ]; then
-		_essh "root@${_host}" "mkdir -p ~/aba && tar xzf /tmp/aba-deploy.tar.gz -C ~/aba" || true
+		_essh "root@${_host}" "$_overlay" || true
 	fi
 
 	# Refresh ~/bin/aba for both users (./install copies scripts/aba.sh there).
@@ -237,8 +430,10 @@ sync_source() {
 	fi
 
 	# Cleanup
-	_essh "${target}" "rm -f /tmp/aba-deploy.tar.gz"
-	[ "$_user" != "root" ] && _essh "root@${_host}" "rm -f /tmp/aba-deploy.tar.gz" || true
+	_essh "${target}" "rm -f $(printf '%q' "$_remote_tar") $(printf '%q' "$_remote_list")"
+	if [ "$_user" != "root" ]; then
+		_essh "root@${_host}" "rm -f $(printf '%q' "$_remote_tar") $(printf '%q' "$_remote_list")" || true
+	fi
 }
 
 # Install bastion ~/.kvm.conf when the pool copy is missing or empty, then
@@ -486,7 +681,10 @@ _deploy_to_pools() {
 		echo ""
 		echo "  Developer mode: pushing ABA source to conN hosts ..."
 		local _deploy_tar _deploy_size
-		_deploy_tar=$(_make_source_tar "$_ABA_ROOT")
+		_deploy_tar=$(_make_source_tar "$_ABA_ROOT") || {
+			echo "  FAILED to build source tarball" >&2
+			return 1
+		}
 		_deploy_size=$(du -h "$_deploy_tar" | cut -f1)
 		echo "  Source tarball: $_deploy_size"
 		for _p in $CLI_POOL_LIST; do

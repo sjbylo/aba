@@ -68,6 +68,7 @@ _disco_cleanup() {
 trap _disco_cleanup EXIT
 
 # ============================================================================
+tui_clear_upgrade_target
 tui_start
 tui_assert_appears "OpenShift Installer" "TUI launched" 15 || {
 	tui_leave_on_menu 2>/dev/null || true; tui_summary; exit 1

@@ -47,6 +47,7 @@ assert_contains() {
 		FAIL=$(( FAIL + 1 ))
 		echo "  FAIL: $label (pattern='$pattern' not found in output)"
 		[ "$VERBOSE" = 1 ] && echo "    output: $text"
+		return 0
 	fi
 }
 
@@ -59,6 +60,7 @@ assert_not_contains() {
 		FAIL=$(( FAIL + 1 ))
 		echo "  FAIL: $label (pattern='$pattern' unexpectedly found in output)"
 		[ "$VERBOSE" = 1 ] && echo "    output: $text"
+		return 0
 	fi
 }
 
@@ -225,7 +227,7 @@ rm -f ".index/redhat-operator-index-v${OCP_MAJOR}"
 out=$(scripts/show-ops.sh 2>&1)
 fb_count=$(_count_ops "$out")
 assert_gt "Fallback to catalogs/ still lists operators (got $fb_count)" 10 "$fb_count"
-assert_not_contains "No download message (catalogs/ exists)" "Downloading" "$out"
+assert_not_contains "No refresh message (catalogs/ exists)" "Refreshing catalogs" "$out"
 _restore_all
 echo
 
@@ -270,7 +272,7 @@ for d in "$HOME/.aba/runner/catalog:${OCP_MAJOR}:"*; do
 	[ -d "$d" ] && rm -rf "$d"
 done
 out=$(scripts/show-ops.sh 2>&1)
-assert_contains "Shows downloading message" "Downloading redhat-operator" "$out"
+assert_contains "Shows refresh message" "Refreshing catalogs for v${OCP_MAJOR}" "$out"
 dl_count=$(_count_ops "$out")
 assert_gt "Auto-download produced operators (got $dl_count)" 10 "$dl_count"
 _restore_all
@@ -314,7 +316,8 @@ for d in "$HOME/.aba/runner/catalog:${OCP_MAJOR}:"*; do
 	[ -d "$d" ] && rm -rf "$d"
 done
 out=$(scripts/show-ops.sh --all 2>&1)
-assert_contains "Shows downloading for certified" "Downloading certified-operator" "$out"
+assert_contains "Shows refresh message" "Refreshing catalogs for v${OCP_MAJOR}" "$out"
+assert_not_contains "Certified catalog downloaded" "No catalog data available for certified-operator" "$out"
 assert_contains "Still shows redhat operators" "redhat" "$out"
 assert_contains "Still shows community operators" "community" "$out"
 _restore_all

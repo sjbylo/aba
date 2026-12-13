@@ -25,6 +25,10 @@ rm -f .install-complete .vms-ready .agent-wait-done
 
 "$ABA_ROOT/scripts/kvm-create.sh" --start --nomaccheck
 
+# These VMs are a new install. aba install records that before it reaches
+# this script. refresh does not, and day2 will not record completion without it.
+touch .install-started
+
 aba_progress "DONE|ci_vms" || true
 # kvm-create.sh --start already powered the VMs on. Same Boot nodes close as vmw.
 aba_progress "START|ci_boot" || true

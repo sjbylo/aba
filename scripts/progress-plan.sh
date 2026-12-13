@@ -70,7 +70,7 @@ case "$1" in
 		#   .rpmsint → install → _progress_plan-sync → status-preflight → reg-sync.sh
 		aba_progress "PLAN|rpms_int|Install required packages|5"
 		aba_progress "PLAN|preflight|Preflight checks|2"
-		aba_progress "PLAN|catalogs_dl|Download operator catalogs|10"
+		aba_progress "PLAN|catalogs_dl|Refresh catalogs|10"
 		aba_progress "PLAN|versions|Verify release versions|2"
 		aba_progress "PLAN|tools|Prepare tools|3"
 		aba_progress "PLAN|registry|Registry access|2"

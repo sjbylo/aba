@@ -327,27 +327,26 @@ fi
 # -----------------------------------------------------------------------------
 # Pre-flight: Verify operator set dependencies (read-only)
 # -----------------------------------------------------------------------------
-# Runs tools/verify-operator-deps.sh to ensure every operator set has all OLM
-# dependencies included.  Uses the latest GA v4.x catalog.
-if command -v podman >/dev/null 2>&1; then
-    _dep_ver=""
-    for _f in $(ls catalogs/redhat-operator-index-v4.* 2>/dev/null | sort -rV); do
-        [ "$(wc -l < "$_f")" -ge 100 ] && _dep_ver=$(echo "$_f" | grep -oE '[0-9]+\.[0-9]+') && break
-    done
-    if [ -n "$_dep_ver" ]; then
-        echo -e "${YELLOW}Checking per-set dependencies (OCP ${_dep_ver})...${NC}"
-        if tools/verify-operator-deps.sh "$_dep_ver"; then
-            echo
-        else
-            echo -e "${RED}       ✗ Operator set dependency check failed!${NC}"
-            echo -e "${RED}         Fix missing dependencies before releasing.${NC}\n"
-            exit 1
-        fi
+# Runs tools/verify-operator-deps.sh to ensure every operator set has the
+# dependencies recorded with the catalog. Uses the latest dependency file.
+# No file yet means catalogs have not been refreshed since this check started
+# reading the file, so the release is not failed for that.
+_dep_ver=""
+for _f in $(ls catalogs/redhat-operator-deps-v4.* .index/redhat-operator-deps-v4.* 2>/dev/null | sort -rV); do
+    _dep_ver=$(echo "$_f" | grep -oE '[0-9]+\.[0-9]+')
+    [ -n "$_dep_ver" ] && break
+done
+if [ -n "$_dep_ver" ]; then
+    echo -e "${YELLOW}Checking per-set dependencies (OCP ${_dep_ver})...${NC}"
+    if tools/verify-operator-deps.sh "$_dep_ver"; then
+        echo
     else
-        echo -e "${YELLOW}Skipping operator dep check (no GA catalog found)${NC}\n"
+        echo -e "${RED}       ✗ Operator set dependency check failed!${NC}"
+        echo -e "${RED}         Fix missing dependencies before releasing.${NC}\n"
+        exit 1
     fi
 else
-    echo -e "${YELLOW}Skipping operator dep check (podman not available)${NC}\n"
+    echo -e "${YELLOW}Skipping operator dep check (no dependency file yet)${NC}\n"
 fi
 
 # =============================================================================

@@ -46,6 +46,8 @@ for _ver in "${_versions[@]}"; do
 done
 
 if [ -n "$_any_running" ]; then
-	aba_info "Downloading operator catalogs for $(dist_display) ${_versions[*]} in background..."
+	# The wait prints the one line the operator sees. "in background" is how
+	# the start ran, which is only useful with debug on.
+	aba_debug "Refreshing catalogs for $(dist_display) ${_versions[*]} in background..."
 fi
 

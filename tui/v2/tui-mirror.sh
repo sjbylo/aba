@@ -987,8 +987,36 @@ change your channel when selected." 0 0
 		fi
 	done <<< "$_sorted_entries"
 
-	# If no version targets were found, show a clear message
+	# Empty reachable list. The sentence goes in the text above the menu.
+	# A menu row looks like a target Next will take, then does nothing.
+	local _gap_line=""
 	if [[ $_tag_num -eq 0 ]]; then
+		local _gap_msg="No upgrade versions available from ${_current_ver}"
+		local _gap_minor _gap_ver _gap_ch _try
+		_gap_minor="$(_next_minor "$(_ver_minor "$_current_ver")")"
+		_gap_ch="$_channel"
+		if [[ -n "$_gap_minor" ]]; then
+			_gap_ver="$(fetch_all_versions "$_channel" "$_gap_minor" 2>/dev/null | tail -n1)"
+			if [[ -z "$_gap_ver" ]]; then
+				for _try in candidate fast stable; do
+					[[ "$_try" == "$_channel" ]] && continue
+					_gap_ver="$(fetch_all_versions "$_try" "$_gap_minor" 2>/dev/null | tail -n1)"
+					if [[ -n "$_gap_ver" ]]; then
+						_gap_ch="$_try"
+						break
+					fi
+				done
+			fi
+			if [[ -n "$_gap_ver" ]] && is_version_greater "$_gap_ver" "$_current_ver"; then
+				if [[ "$_gap_ch" == "$_channel" ]]; then
+					_gap_msg="${_gap_minor} (latest ${_gap_ver}): no path from ${_current_ver}"
+				else
+					_gap_msg="${_gap_minor} (latest ${_gap_ver} on ${_gap_ch}): no path from ${_current_ver}"
+				fi
+			fi
+		fi
+		_gap_line="\\n${_gap_msg}\\n"
+		# Status only. The words are not a version, so Next does not take one.
 		items+=("!" "No upgrade versions available from ${_current_ver}")
 		_default_tag="b"
 	fi
@@ -1010,7 +1038,7 @@ change your channel when selected." 0 0
 			--ok-label "$TUI2_BTN_NEXT" \
 			--cancel-label "$TUI2_BTN_CANCEL" \
 			--help-button \
-			--menu "Select target upgrade version ($_channel channel):\n\n\\ZbBase version (aba.conf): ${_current_ver}\\Zn\n\nSet the base version (b) to match the current version of\nthe cluster you plan to upgrade. If all clusters have been\nupgraded past the base version, change the base version\nto match." 0 0 0 \
+			--menu "Select target upgrade version ($_channel channel):\n\n\\ZbBase version (aba.conf): ${_current_ver}\\Zn\n${_gap_line}\nSet the base version (b) to match the current version of\nthe cluster you plan to upgrade. If all clusters have been\nupgraded past the base version, change the base version\nto match." 0 0 0 \
 			"${items[@]}" \
 			2>"$_TUI_TMP" || _rc=$?
 		if [[ $_rc -eq 2 ]]; then
@@ -1976,9 +2004,15 @@ _operator_sets() {
 		fi
 	done
 
-	# Add operators from all checked sets (always, even if previously added)
-	local new_set
+	# Add operators from all checked sets (always, even if previously added).
+	# A set that was just turned on may name packages this version's catalogs
+	# do not have. Those stay out of the selection. Say so once, here.
+	local new_set _set_is_new _miss_text=""
+	local -a _set_miss=()
 	for new_set in "${!_newly_selected[@]}"; do
+		_set_is_new=1
+		[[ "${OP_SET_ADDED[$new_set]:-}" == "1" ]] && _set_is_new=0
+		_set_miss=()
 		local sf="$ABA_ROOT/templates/operator-set-$new_set"
 		if [[ -f "$sf" ]]; then
 			local line
@@ -1991,12 +2025,25 @@ _operator_sets() {
 				[[ -z "$line" ]] && continue
 				if awk -v name="$line" '$1 == name {found=1; exit} END {exit !found}' "$ABA_ROOT"/.index/*-index-v${version_short} 2>/dev/null; then
 					OP_BASKET["$line"]=1
+				elif [[ "$_set_is_new" -eq 1 ]]; then
+					_set_miss+=("$line")
 				fi
 			done < "$sf"
+		fi
+		if [[ "$_set_is_new" -eq 1 && ${#_set_miss[@]} -gt 0 ]]; then
+			_miss_text+="$new_set:\n"
+			local _m
+			for _m in "${_set_miss[@]}"; do
+				_miss_text+="  ${_m}\n"
+			done
 		fi
 		OP_SET_ADDED["$new_set"]=1
 		tui_log "Added operator set: $new_set"
 	done
+	if [[ -n "$_miss_text" ]]; then
+		dlg --backtitle "$(ui_backtitle)" --title "Operators Not in Catalog" \
+			--msgbox "These operators were not found in any ${version_short} catalog.\nThey will not be included in the image set for version ${version_short}.\n\n${_miss_text}" 0 0
+	fi
 	tui_log "After set selection — selection: ${#OP_BASKET[@]}, sets: ${!OP_SET_ADDED[*]}"
 }
 

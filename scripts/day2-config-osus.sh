@@ -146,10 +146,7 @@ _osus_wait_for_csv() {
 #####################
 aba_info "Accessing the cluster ..."
 
-if [ ! "$KUBECONFIG" ]; then
-	_kc=$(cluster_kubeconfig 2>/dev/null)
-	[ -n "$_kc" ] && export KUBECONFIG="$_kc"
-fi
+use_cluster_auth || aba_abort "kubeconfig not found for this cluster"
 
 cluster_api_reachable "$KUBECONFIG" || aba_abort "Cluster API is not reachable. Is the cluster running?"
 ! oc whoami && aba_abort "Unable to access the cluster using KUBECONFIG=$KUBECONFIG"
@@ -352,13 +349,27 @@ fi
 aba_success "Graph endpoint available"
 
 #####################
+# Status True is the retrieval. Do not also require the condition text to
+# change: a result that matches the previous one is not rewritten, and the
+# upstream patch is often a no-op, so that wait would run out the clock.
+_osus_check_retrieved_updates() {
+	local status
+	status=$(oc get clusterversion version -o jsonpath='{.status.conditions[?(@.type=="RetrievedUpdates")].status}' 2>/dev/null) || return 1
+	[ "$status" = True ]
+}
+
 aba_info "Updating cluster version with $POLICY_ENGINE_GRAPH_URI ..."
 
 PATCH="{\"spec\":{\"upstream\":\"${POLICY_ENGINE_GRAPH_URI}\"}}"
 oc patch clusterversion version -p $PATCH --type merge
 
 aba_success "Update Service configuration applied."
-aba_info "Please wait about *10 MINUTES* for the OpenShift Console to show the 'Update Graph' under 'Administration -> Cluster Settings' ..."
+
+if aba_wait_show "Waiting for the cluster to retrieve the update graph (Ctrl-C to skip)" 10 600 _osus_check_retrieved_updates; then
+	aba_success "Update graph retrieved"
+else
+	aba_info "The console may still take a few minutes to show the Update Graph under Administration -> Cluster Settings."
+fi
 
 aba_progress "DONE|osus_deploy"
 aba_progress "START|osus_stabilize"

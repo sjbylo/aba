@@ -282,9 +282,9 @@ aba          # Interactive mode — ABA guides you through the workflow
 
 <!-- note that the below versions (vX.Y.Z) are updated at release time -->
 ```bash
-wget https://github.com/sjbylo/aba/archive/refs/tags/v1.4.12.tar.gz
-tar xzf v1.4.12.tar.gz
-cd aba-1.4.12
+wget https://github.com/sjbylo/aba/archive/refs/tags/v1.5.0.tar.gz
+tar xzf v1.5.0.tar.gz
+cd aba-1.5.0
 ./install
 aba
 ```
@@ -292,7 +292,7 @@ aba
 Or clone a specific release tag:
 
 ```bash
-git clone --branch v1.4.12 https://github.com/sjbylo/aba.git
+git clone --branch v1.5.0 https://github.com/sjbylo/aba.git
 cd aba
 ./install
 aba
@@ -498,8 +498,10 @@ aba bundle \
     --pull-secret "~/.pull-secret.json" \
     --channel stable \
     --version latest \
-    --op-sets ocp odf virt \
-    --ops web-terminal devworkspace-operator \
+    --operator-sets ocp odf virt \
+    --operators web-terminal devworkspace-operator \
+    --images registry.redhat.io/ubi9/ubi:latest \
+    --image-set virt \
     --base-domain example.com \
     --machine-network 10.0.0.0/20 \
     --dns 10.0.1.8 \
@@ -511,8 +513,10 @@ aba bundle \
 
 - This generates several 10 GB archive files named `ocp_mycluster_4.22.1_aa|ab|ac...` etc.
 - The OpenShift version can be set to the most recent previous point version (`--version p`) or to the latest (`--version l`).
-- `--op-sets` refers to predefined sets of operators (run `aba show-op-sets` to list them). Create your own operator set file in `aba/templates/` if needed.
-- `--ops` adds individual operators (run `aba show-operators` to list them, or use `abatui` to select interactively).
+- `--operator-sets` adds several predefined operator sets (run `aba show-op-sets` to list them). `--operator-set` adds one. `--op-sets` and `--op-set` are the same flags. Create your own operator set file in `aba/templates/` if needed.
+- `--operators` adds several operators (run `aba show-operators` to list them, or use `abatui` to select interactively). `--operator` adds one. `--ops` and `--op` are the same flags. Names after `--operators` are read until the next flag, so put the command first or put another flag after the list.
+- `--images` adds several extra container images. A word that is not an image stays the command. `--image` adds one image and rejects a value that is not an image. `aba image add` does the same add.
+- `--image-sets` adds several curated image sets (`ocp`, `virt`, or `ai`). A word that is not a set stays the command. `--image-set virt` adds the guest disk images. `--operator-set virt` adds the Virtualization operators.
 - *If known*, set `--base-domain`, `--machine-network`, `--dns` and `--ntp` (otherwise, set them in `aba.conf` after unpacking the bundle).
 - Set `--platform`: `bm` (bare-metal), `vmw` (vSphere/ESXi), or `kvm` (KVM/libvirt).
 - Warning: `--force` overwrites any existing image-set files under `aba/mirror/data`.
@@ -566,14 +570,14 @@ Run `aba cluster --help` or see the [Installing a Cluster](#installing-a-cluster
 
 ### Bring your own imageset-config.yaml
 
-To create an install bundle from an ImageSetConfiguration file you already have, pass it with `--imageset`:
+To create an install bundle from an ImageSetConfiguration file you already have, pass it with `--imageset-import`:
 
 ```
 aba bundle \
     --pull-secret "~/.pull-secret.json" \
     --channel stable \
     --version 4.18.12 \
-    --imageset ~/imageset.yaml \
+    --imageset-import ~/imageset.yaml \
     --platform bm \
     --out ~/ocp-bundle
 ```
@@ -646,10 +650,10 @@ Then continue from the [Load the images from disk into the mirror registry](#loa
 
 ## Data-Directory Transfer Workflow
 
-> **Note:** This is a new workflow that is currently being tested. Please report any issues.
-
 An alternative to `aba bundle` for air-gapped environments: instead of saving images to tar archives, copy the registry's **data directory** directly.
 This avoids the extra disk space requirements when using the oc-mirror workflow, which can be useful when the registry data is very large.
+
+Run the commands below from the aba repository. The `mirror` directory must already exist (`aba`, or `aba mirror --name mirror`).
 
 ### How it works
 
@@ -657,32 +661,45 @@ This avoids the extra disk space requirements when using the oc-mirror workflow,
 2. Stop the registry so the data directory is consistent (no writes during copy).
 3. Transfer the data directory and a small metadata directory to the disconnected side.
 4. Install (or restart) the registry on the disconnected side using the transferred data.
-5. Run `aba day2` against any existing and running clusters to configure OperatorHub, IDMS/ITMS, and release signatures.
+5. Run `aba day2` against any existing and running clusters to configure OperatorHub, IDMS/ITMS, release signatures, and registry CA trust.
 
 ### Scenario A: Fresh install on disconnected side
 
-When the disconnected side does **not** yet have a registry:
+Use this when the disconnected side has no registry yet.
+
+Use the **same vendor** on both sides. `reg_vendor=auto` installs Quay on x86_64 and Docker on ARM. Select OMR with `--vendor omr`. OMR v3 runs on RHEL 9 or RHEL 10. On RHEL 8 use `--vendor quay` or `--vendor docker`.
+
+`--data-dir` is the parent directory. The registry stores its files in a subdirectory of that parent:
+
+- Quay: `$data_dir/quay-install`
+- OMR: `$data_dir/omr`
+- Docker: `$data_dir/docker-reg`
+
+Copy the parent (the value of `--data-dir`), and pass that same parent on the disconnected side. With the default `data_dir=~`, a Quay registry's files are `~/quay-install` and an OMR registry's files are `~/omr`.
 
 ```bash
 # ── Connected side ──
-aba -d mirror install
+aba -d mirror install --vendor omr --data-dir ~/regdata
 aba -d mirror sync
 aba -d mirror stop                  # Quiesce registry for safe copy
 
 # Transfer to portable media:
-#   1. Registry data dir (e.g. ~/omr/)                         — large
-#   2. mirror/data/working-dir/cluster-resources/                   — ~20KB (needed for day2)
+#   1. ~/regdata/                                         — the data_dir parent (large)
+#   2. mirror/data/working-dir/cluster-resources/         — ~20KB (needed for day2)
 
 aba -d mirror start                 # Resume connected registry
 
 # ── Disconnected side ──
-# ABA already installed (via an earlier 'aba bundle' install)
-# Copy data dir from portable media to the disconnected host
+# ABA is already installed from a light bundle. That bundle must include the
+# registry installer under mirror/omr, mirror/quay, or mirror/docker, which
+# `aba -d mirror install` downloads on the connected side.
+# Copy ~/regdata from portable media to the same path on this host.
 
-# OMR v3 runs on RHEL 9 or RHEL 10. On RHEL 8 use --vendor quay or --vendor docker.
-aba -d mirror install --reg-host registry.disco.com --vendor omr --data-dir /path/to/data
+aba -d mirror install --reg-host registry.disco.com --vendor omr --data-dir ~/regdata
 
-# Copy cluster-resources into the ABA tree:
+# cluster-resources is not inside the registry data directory.
+# Create the destination first, from the aba repo root:
+mkdir -p mirror/data/working-dir
 cp -a /media/cluster-resources/ mirror/data/working-dir/cluster-resources/
 
 # Now cluster install + day2 work:
@@ -692,7 +709,7 @@ aba -d <cluster> day2
 
 ### Scenario B: Update an existing registry on disconnected side
 
-When the disconnected side **already has a running registry** (from an earlier bundle, data-dir transfer, or `aba load`):
+When the disconnected side **already has a running registry** (from an earlier bundle, data-dir transfer, or `aba load`). Stop it before replacing the data directory. Replace the same `--data-dir` parent, using the same vendor.
 
 ```bash
 # ── Connected side ──
@@ -700,25 +717,26 @@ aba -d mirror sync                  # Get latest images
 aba -d mirror stop
 
 # Transfer to portable media:
-#   1. Registry data dir
+#   1. The data_dir parent (for example ~/regdata/)
 #   2. mirror/data/working-dir/cluster-resources/
 
 aba -d mirror start
 
 # ── Disconnected side ──
 aba -d mirror stop                  # Quiesce existing registry
-# Replace data dir contents from portable media (cp or rsync)
-# Copy cluster-resources:
+# Replace the data_dir parent from portable media (cp or rsync)
+mkdir -p mirror/data/working-dir
 cp -a /media/cluster-resources/ mirror/data/working-dir/cluster-resources/
 aba -d mirror start                 # Restart with updated data
-aba -d <cluster> day2               # Apply updated IDMS/CatalogSource/signatures
+aba -d <cluster> day2               # Apply updated IDMS/CatalogSource/signatures and CA trust
 ```
 
 ### Important notes
 
 - **Stop before copying:** `aba -d mirror stop` ensures the data directory is consistent (no in-flight writes). `aba -d mirror start` brings it back afterward.
-- **Server certificate:** `aba install` and `aba start` reissue the server certificate for this host from the CA key in the data directory. The CA file is kept.
-- **cluster-resources is required for day2:** The `mirror/data/working-dir/cluster-resources/` directory (~20KB, 5 files) contains IDMS/ITMS, CatalogSource, and release signature manifests generated by oc-mirror. Without it, `aba day2` cannot configure the cluster.
+- **Same vendor, same parent:** The disconnected `aba install` or `aba start` must use the vendor and `--data-dir` parent that produced the copy.
+- **Server certificate:** `aba install` and `aba start` reissue the server certificate for this host from the CA in the data directory. The CA file is kept. `aba day2` updates the cluster's trust of that CA when the CA has changed.
+- **cluster-resources is required for day2:** The `mirror/data/working-dir/cluster-resources/` directory (~20KB, 5 files) contains IDMS/ITMS, CatalogSource, and release signature manifests generated by oc-mirror. It is not inside the registry data directory. `mirror/data/working-dir` has to exist before the `cp`. Without these files, `aba day2` cannot configure the cluster.
 - **Subsequent updates:** After the initial data-dir transfer, you can either repeat the data-dir transfer workflow or switch to the standard [save/transfer/load](#air-gapped-transfer) protocol.
 
 [Back to top](#quick-start)
@@ -1064,7 +1082,7 @@ Use `aba -D iso` for debug output.
 >
 > Most CLI flags (e.g. `--base-domain`, `--dns`, `--platform`, `--reg-host`) simply **write their values into the appropriate config file**. You can always achieve the same result by editing the file directly. This design also means:
 > - **Bundle portability** — config files travel inside the install bundle, so the disconnected bastion gets the exact settings without re-typing flags.
-> - **Idempotency** — re-run any command without remembering which flags you used last time. Instead of `aba --channel stable --version 4.19 --platform bm --base-domain example.com --dns 10.0.1.1 --op-sets ocp -d mirror sync`, you run that once to set up, then every subsequent invocation is just `aba -d mirror sync`.
+> - **Idempotency** — re-run any command without remembering which flags you used last time. Instead of `aba --channel stable --version 4.19 --platform bm --base-domain example.com --dns 10.0.1.1 --op-set ocp -d mirror sync`, you run that once to set up, then every subsequent invocation is just `aba -d mirror sync`.
 > - **Multiple entry points** — both `aba` CLI and raw `make` targets read the same config files.
 > - **Auditability** — `cat aba.conf` shows the main settings at a glance. Some runtime state (credentials, markers, `~/.aba/config` overrides) lives elsewhere, but the core environment configuration is always in these files.
 >
@@ -1159,7 +1177,7 @@ A release-only install needs no Red Hat pull secret. The community catalog index
 `aba -d mirror sync` checks the release signature against the OpenShift CI signature store. `save` and `load` pass `--remove-signatures`, because `quay.io/okd/scos-content` has no cosign tags. The key ABA ships is `templates/okd-release-signing-key.asc`, and it expires on 2027-03-31. If `OCP_SIGNATURE_URL` does not end with `/`, ABA warns. `oc-mirror` appends the release digest to that URL as written.
 
 ```bash
-aba --distribution okd --ops cert-manager community-kubevirt-hyperconverged
+aba --distribution okd --operators cert-manager community-kubevirt-hyperconverged
 aba -d mirror sync
 aba -d mycluster install
 aba -d mycluster day2
@@ -1320,13 +1338,14 @@ This connects OperatorHub to your mirror and applies the CatalogSource files gen
 To mirror extra container images (UBI, `support-tools`, container disks, etc.) alongside OpenShift platform and operator images, use `images.conf`:
 
 ```bash
-aba image add registry.redhat.io/ubi9/ubi:latest
-aba image add registry.redhat.io/rhel9/support-tools:latest
-aba image list                         # Show all configured additional images
-aba image remove <image:tag>           # Remove an image
+aba --images registry.redhat.io/ubi9/ubi:latest registry.redhat.io/rhel9/support-tools:latest
+aba --image registry.redhat.io/ubi9/ubi:latest              # One image. Repeat the flag for another.
+aba image add registry.redhat.io/ubi9/ubi:latest            # Same add as --image
+aba image list                                              # Show all configured additional images
+aba image remove <image:tag>                                # Remove an image
 ```
 
-Images are stored in `images.conf` (next to `aba.conf`). You can also create a per-mirror `mirror/images.conf` for overrides — both files are merged at ISC generation time. Edit the files directly or use the `aba image` commands above.
+Images are stored in `images.conf` (next to `aba.conf`). With no `-d`, `--image`, `--images`, and `--image-set` write that file. With `-d mirror`, they write `mirror/images.conf`. Both files are merged at ISC generation time. Edit the files directly, or use the commands above.
 
 After adding images, run `aba -d mirror sync` (or `save`/`load`) to mirror them.
 
@@ -1343,10 +1362,12 @@ ABA ships curated image sets — predefined groups of related images that can be
 Use the CLI or TUI to manage image sets:
 
 ```bash
+aba --image-sets virt ocp              # Add several curated sets
+aba --image-set virt                   # Add one set. Repeat the flag for another.
+aba --image-set ai                     # Add RHOAI images (auto-detects version)
+aba --image-set ocp                    # Add general-purpose utility images
+aba image set add virt                 # Same add as --image-set
 aba image set list                     # Show available sets and their status
-aba image set add virt                 # Add the Virtualization image set
-aba image set add ai                   # Add RHOAI images (auto-detects version)
-aba image set add ocp                  # Add general-purpose utility images
 aba image set remove virt              # Remove the virt image set
 ```
 
@@ -1859,6 +1880,7 @@ After configuring these prerequisites, run `aba` (or `abatui`) to start the work
 | `aba info`                      | Display kubeadmin password and cluster information            |
 | `aba terminal`                  | Interactive shell logged into the cluster (oc ready, bash completion) |
 | `aba login`                     | Display `oc login` command. Use: `. <(aba login)`             |
+| `aba setpassword`               | Set the kubeadmin password (at least 23 characters, read from stdin). |
 | `aba shell`                     | Display kubeconfig export. Use: `. <(aba shell)`              |
 | `aba day2`                      | Integrate mirror into OpenShift (IDMS, catalogs, signatures)  |
 | `aba day2-ntp`                  | Configure cluster NTP                                         |
@@ -2603,7 +2625,7 @@ Have an idea for a feature or found something that could work better? Create a [
 
 Code that landed from a pull request.
 
-- **Mateusz Slugocki** ([@mateuszslugocki](https://github.com/mateuszslugocki)) — DNS, NTP, and IP preflight ([#22](https://github.com/sjbylo/aba/pull/22)), vSphere preflight ([#25](https://github.com/sjbylo/aba/pull/25)), custom manifests ([#18](https://github.com/sjbylo/aba/pull/18), [#19](https://github.com/sjbylo/aba/pull/19), [#20](https://github.com/sjbylo/aba/pull/20)), bundle directory names ([#13](https://github.com/sjbylo/aba/pull/13)), an empty registry user and day-2 manifest batches ([#40](https://github.com/sjbylo/aba/pull/40)), the mirror self-link ([#51](https://github.com/sjbylo/aba/pull/51)), a list of node IPs ([#52](https://github.com/sjbylo/aba/pull/52)), bare-metal power-off on `aba stop` and `aba kill` ([#53](https://github.com/sjbylo/aba/pull/53)), a public SSH key ([#57](https://github.com/sjbylo/aba/pull/57)), lowercase `imageDigestSources` ([#55](https://github.com/sjbylo/aba/pull/55)), bare-metal MAC guidance ([#56](https://github.com/sjbylo/aba/pull/56)), and leaving the builder's registry login out of a primed bundle ([#54](https://github.com/sjbylo/aba/pull/54)). Initial work, with later review changes: Redfish BMC automation ([#27](https://github.com/sjbylo/aba/pull/27)), primed bundles ([#31](https://github.com/sjbylo/aba/pull/31)), CatalogSources per minor ([#44](https://github.com/sjbylo/aba/pull/44)), and the Quay registry upgrade ([#58](https://github.com/sjbylo/aba/pull/58)).
+- **Mateusz Slugocki** ([@mateuszslugocki](https://github.com/mateuszslugocki)) — DNS, NTP, and IP preflight ([#22](https://github.com/sjbylo/aba/pull/22)), vSphere preflight ([#25](https://github.com/sjbylo/aba/pull/25)), custom manifests ([#18](https://github.com/sjbylo/aba/pull/18), [#19](https://github.com/sjbylo/aba/pull/19), [#20](https://github.com/sjbylo/aba/pull/20)), bundle directory names ([#13](https://github.com/sjbylo/aba/pull/13)), an empty registry user and day-2 manifest batches ([#40](https://github.com/sjbylo/aba/pull/40)), the mirror self-link ([#51](https://github.com/sjbylo/aba/pull/51)), a list of node IPs ([#52](https://github.com/sjbylo/aba/pull/52)), bare-metal power-off on `aba stop` and `aba kill` ([#53](https://github.com/sjbylo/aba/pull/53)), a public SSH key ([#57](https://github.com/sjbylo/aba/pull/57)), lowercase `imageDigestSources` ([#55](https://github.com/sjbylo/aba/pull/55)), bare-metal MAC guidance ([#56](https://github.com/sjbylo/aba/pull/56)), a warning when mirror.conf names a different registry vendor ([#59](https://github.com/sjbylo/aba/pull/59)), and leaving the builder's registry login out of a primed bundle ([#54](https://github.com/sjbylo/aba/pull/54)). Initial work, with later review changes: Redfish BMC automation ([#27](https://github.com/sjbylo/aba/pull/27)), primed bundles ([#31](https://github.com/sjbylo/aba/pull/31)), CatalogSources per minor ([#44](https://github.com/sjbylo/aba/pull/44)), and the Quay registry upgrade ([#58](https://github.com/sjbylo/aba/pull/58)).
 - **Thanh Q Nguyen** ([@trendlabs](https://github.com/trendlabs)) — the initial OKD work ([#50](https://github.com/sjbylo/aba/pull/50)), with later review changes.
 - **Peter** ([@zetti12345](https://github.com/zetti12345)) — Fujitsu iRMC Redfish testing and fixes ([#43](https://github.com/sjbylo/aba/pull/43), [#45](https://github.com/sjbylo/aba/pull/45)).
 - **Kamil Błaż** ([@KamilBlaz](https://github.com/KamilBlaz)) — `oc-mirror --v1` ([#11](https://github.com/sjbylo/aba/pull/11)), the workflow diagram ([#29](https://github.com/sjbylo/aba/pull/29)), and the VM provider seam ([#30](https://github.com/sjbylo/aba/pull/30)).
@@ -2625,6 +2647,8 @@ Issues and discussions that led to improvements.
 - **JT** ([@jayteaftw](https://github.com/jayteaftw)) — fapolicyd ([#24](https://github.com/sjbylo/aba/issues/24))
 
 Thanks to numerous others too, for reports, questions, and ideas.
+
+[Repo stars over time](docs/stars.md)
 
 [Back to top](#quick-start)
 

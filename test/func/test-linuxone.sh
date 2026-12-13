@@ -3,7 +3,9 @@
 #
 # Validates core ABA features on an s390x host:
 #   CLI tools, mirror registry, image sync, ISC generation,
-#   additional images, and ISO generation.
+#   additional images, save/load, ISO contents, a bare-metal ISO,
+#   an operator dependency synced by oc-mirror, and a light bundle.
+#   No VM is booted. This host has no usable libvirt/KVM install path.
 #
 # Run from the ABA bastion/workspace host.
 #
@@ -146,6 +148,35 @@ check_disks() {
 		fi
 	done <<< "$out"
 	return $rc
+}
+
+# Exit 0 when the mirror registry catalog lists $1. The pull-secret stays
+# on the Z VM; this only prints a short catalog snippet on failure.
+reg_has() {
+	local needle="$1"
+	local py b64 qneedle
+	py=$(cat <<'PY'
+import json, os, ssl, sys, urllib.request
+needle = sys.argv[1]
+secret = os.path.expanduser("~/.aba/mirror/mirror/pull-secret-mirror.json")
+auths = json.load(open(secret))["auths"]
+host = next(iter(auths))
+req = urllib.request.Request(
+    "https://" + host + "/v2/_catalog?n=1000",
+    headers={"Authorization": "Basic " + auths[host]["auth"]},
+)
+body = urllib.request.urlopen(
+    req, context=ssl._create_unverified_context(), timeout=30
+).read().decode()
+if needle in body:
+    sys.exit(0)
+print(body[:500])
+sys.exit(1)
+PY
+)
+	b64=$(printf '%s' "$py" | base64 -w0)
+	qneedle=$(printf '%q' "$needle")
+	r "echo $b64 | base64 -d > /tmp/aba-reg-has.py && python3 /tmp/aba-reg-has.py $qneedle; rc=\$?; rm -f /tmp/aba-reg-has.py; exit \$rc"
 }
 
 # ── --reset: wipe this test's trees only ────────────────────────
@@ -342,8 +373,10 @@ phase_sync() {
 		_pass "Image sync (already in registry)"
 	else
 		log "  Syncing images (may take 10-15 min) ..."
+		# --retry 2 is ABA's outer loop: three full syncs. oc-mirror's own
+		# blob retries already ran inside the attempt that timed out.
 		run_critical_stream "Image sync" \
-			"cd ~/aba && aba -y -d mirror sync"
+			"cd ~/aba && aba -y -d mirror sync --retry 2"
 	fi
 	[ "$ABORT" -eq 1 ] && return
 
@@ -378,6 +411,16 @@ phase_images() {
 	run_test "aba image list shows image" \
 		"cd ~/aba && aba image list | grep '/'"
 
+	# Sync while the image is still configured, so the registry check is
+	# the bytes oc-mirror stored, not only the imageset line.
+	run_stream "Sync added image into the registry" \
+		"cd ~/aba && aba -y -d mirror sync --retry 2"
+	if reg_has "ubi9/ubi"; then
+		_pass "Added image is in the registry"
+	else
+		_fail "Added image is in the registry" "ubi9/ubi missing from the registry catalog"
+	fi
+
 	run_test "aba image remove" \
 		"cd ~/aba && aba image remove registry.redhat.io/ubi9/ubi:latest"
 
@@ -401,6 +444,9 @@ phase_iso() {
 
 	r "cd ~/aba && aba --machine-network 10.0.0.0/24 --gateway 10.0.0.1 --ntp 10.0.0.1"
 
+	# create-cluster-conf.sh keeps an existing cluster.conf. The ISO step
+	# below writes master_mem=16, so a reused tree would fail the floor check.
+	r "rm -f ~/aba/$SNO_NAME/cluster.conf"
 	r "cd ~/aba && aba cluster --name $SNO_NAME --type sno >/dev/null 2>&1 || true"
 	r "cd ~/aba && aba cluster --name $SNO_NAME --type sno"
 	run_test "s390x master_mem is 24" \
@@ -428,6 +474,113 @@ phase_iso() {
 
 	run_test "butane is s390x" \
 		"file \$(which butane) | grep -qi 'S/390'"
+
+	run_test "agent-config names enc0" \
+		"f=\$(find ~/aba/$SNO_NAME -name agent-config.yaml | head -1); test -n \"\$f\"; grep -q 'name: enc0' \"\$f\""
+	run_test "install-config architecture is s390x" \
+		"f=\$(find ~/aba/$SNO_NAME -name install-config.yaml | head -1); test -n \"\$f\"; grep -q 'architecture: s390x' \"\$f\""
+}
+
+# ── Bare-metal ISO (no VM) ───────────────────────────────────────
+phase_bm_iso() {
+	log "=== Phase 9: Bare-metal ISO ==="
+	[ "$ABORT" -eq 1 ] && { _skip "Bare-metal ISO (prior failure)"; return; }
+
+	local _domain
+	_domain=$(r "cd ~/aba && grep '^domain=' aba.conf | cut -d= -f2") || _domain="example.com"
+	_domain=$(echo "$_domain" | tr -d '[:space:]')
+
+	# platform=bm only changes the ISO config. Nothing is booted.
+	r "cd ~/aba && aba --platform bm"
+	r "rm -f ~/aba/sno-bm/cluster.conf"
+	r "cd ~/aba && aba cluster --name sno-bm --type sno >/dev/null 2>&1 || true"
+	r "cd ~/aba && aba cluster --name sno-bm --type sno"
+	r "cd ~/aba && aba -d sno-bm --starting-ip 10.0.0.110 --master-cpu 8 --master-memory 16 --ports enc0"
+	r "sed -i 's/^#*data_disk=.*/data_disk=/' ~/aba/sno-bm/cluster.conf"
+	# One real MAC, or the bare-metal review stops on the placeholder.
+	# Locally administered, and never attached to a VM. SNO has one port.
+	r "printf '%s\n' '02:00:00:00:00:01' > ~/aba/sno-bm/macs.conf"
+	r "cd ~/aba && aba --verify conf"
+	r "printf 'address=/api.sno-bm.${_domain}/10.0.0.110\naddress=/.apps.sno-bm.${_domain}/10.0.0.110\n' \
+		| sudo tee /etc/dnsmasq.d/aba-sno-bm.${_domain}.conf > /dev/null && sudo systemctl restart dnsmasq"
+
+	run_stream "Bare-metal ISO generated" \
+		"cd ~/aba && aba -y -d sno-bm iso"
+	run_test "Bare-metal ISO file is s390x" \
+		"ls ~/aba/sno-bm/iso-agent-based/agent.s390x.iso"
+	run_test "Bare-metal agent-config names enc0" \
+		"f=\$(find ~/aba/sno-bm -name agent-config.yaml | head -1); test -n \"\$f\"; grep -q 'name: enc0' \"\$f\""
+	run_test "Bare-metal agent-config has the test MAC" \
+		"f=\$(find ~/aba/sno-bm -name agent-config.yaml | head -1); test -n \"\$f\"; grep -q '02:00:00:00:00:01' \"\$f\""
+	run_test "Bare-metal install-config architecture is s390x" \
+		"f=\$(find ~/aba/sno-bm -name install-config.yaml | head -1); test -n \"\$f\"; grep -q 'architecture: s390x' \"\$f\""
+
+	r "cd ~/aba && aba --platform kvm"
+}
+
+# ── Save, wipe the registry, load ────────────────────────────────
+phase_saveload() {
+	log "=== Phase 10: Save and load ==="
+	[ "$ABORT" -eq 1 ] && { _skip "Save and load (prior failure)"; return; }
+	check_disks || true
+
+	run_critical_stream "Mirror save" \
+		"cd ~/aba && aba -y -d mirror save"
+	[ "$ABORT" -eq 1 ] && return
+	run_critical "Save archive exists" \
+		"find ~/aba/mirror/data -name 'mirror_*.tar' -size +1M | grep -q ."
+	[ "$ABORT" -eq 1 ] && return
+
+	run_critical_stream "Registry uninstall" \
+		"cd ~/aba && aba -y -d mirror uninstall --yes --delete-data"
+	[ "$ABORT" -eq 1 ] && return
+	run_critical_stream "Registry reinstall" \
+		"cd ~/aba && aba -y -d mirror install"
+	[ "$ABORT" -eq 1 ] && return
+	run_critical_stream "Mirror load" \
+		"cd ~/aba && aba -y -d mirror load"
+	[ "$ABORT" -eq 1 ] && return
+	run_test "Release image is back after load" \
+		"cd ~/aba && aba -d mirror verify"
+}
+
+# ── One operator plus the operator it requires ──────────────────
+phase_operators() {
+	log "=== Phase 11: Operator dependency ==="
+	[ "$ABORT" -eq 1 ] && { _skip "Operator dependency (prior failure)"; return; }
+
+	r "cp ~/aba/aba.conf /tmp/aba.conf.linuxone-ops"
+	run_test "Image set adds the operator web-terminal requires" \
+		"cd ~/aba && sed -i 's/^ops=.*/ops=web-terminal/' aba.conf && sed -i 's/^op_sets=.*/op_sets=/' aba.conf && aba -d mirror imagesetconf > /tmp/aba-isc.out 2>&1 && grep -q 'Adding devworkspace-operator (required by web-terminal)' /tmp/aba-isc.out && grep -q web-terminal mirror/data/imageset-config.yaml && grep -q devworkspace-operator mirror/data/imageset-config.yaml"
+	if [ "$ABORT" -eq 0 ]; then
+		run_stream "Operator images synced" \
+			"cd ~/aba && aba -y -d mirror sync --retry 2"
+		if reg_has "web-terminal"; then
+			_pass "web-terminal is in the registry"
+		else
+			_fail "web-terminal is in the registry" "web-terminal missing from the registry catalog"
+		fi
+		if reg_has "devworkspace"; then
+			_pass "devworkspace-operator is in the registry"
+		else
+			_fail "devworkspace-operator is in the registry" "devworkspace missing from the registry catalog"
+		fi
+	fi
+	# Put aba.conf back so the bundle save is not stuck on this operator set.
+	r "cp /tmp/aba.conf.linuxone-ops ~/aba/aba.conf && cd ~/aba && aba -d mirror imagesetconf >/dev/null"
+}
+
+# ── Light bundle: repo and s390x CLI archives, not the image tar ─
+phase_bundle() {
+	log "=== Phase 12: Light bundle ==="
+	[ "$ABORT" -eq 1 ] && { _skip "Light bundle (prior failure)"; return; }
+	check_disks || true
+
+	run_stream "Light bundle created" \
+		"cd ~/aba && aba -y bundle --light --out /tmp/linuxone-bundle.tar"
+	run_test "Bundle contains an s390x CLI archive" \
+		"tar tf /tmp/linuxone-bundle.tar | grep -q s390x"
+	r "rm -f /tmp/linuxone-bundle.tar"
 }
 
 # ── Teardown: --clean after PASS only ────────────────────────────
@@ -494,6 +647,11 @@ main() {
 	phase_isc
 	phase_images
 	phase_iso
+	phase_bm_iso
+	phase_saveload
+	phase_operators
+	phase_bundle
+	check_disks || true
 	phase_final_cleanup
 	report
 

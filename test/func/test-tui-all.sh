@@ -80,6 +80,11 @@ export _TUI_LOCK_HELD=1
 # shellcheck disable=SC1091
 source test/func/tui-test-lib.sh
 
+# A leftover ocp_upgrade_to makes the first Mirror Payload imageset use a
+# candidate this suite did not choose. Drop it before any test launches
+# the TUI. The upgrade test sets its own target later.
+tui_clear_upgrade_target
+
 _tui_all_exit_sweep() {
 	if [[ "${TUI_SKIP_DELETE:-0}" == "1" ]]; then
 		echo "Suite EXIT: TUI_SKIP_DELETE=1 — leaving clusters"
@@ -222,6 +227,11 @@ echo "========================================"
 trap - EXIT
 if [[ "${TUI_SKIP_DELETE:-0}" != "1" ]]; then
 	tui_sweep_throwaway_clusters || true
+	# Lib was sourced before this helper existed. Load that function only.
+	if eval "$(sed -n '/^tui_reclaim_test_artifacts()/,/^}$/p' test/func/tui-test-lib.sh)"; then
+		tui_reclaim_test_artifacts "${_TUI_HOST}" 40 || true
+		tui_reclaim_test_artifacts disco.example.com 40 || true
+	fi
 fi
 
 [[ $_total_fail -eq 0 ]]

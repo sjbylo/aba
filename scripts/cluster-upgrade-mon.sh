@@ -34,11 +34,7 @@ source <(normalize-cluster-conf)
 ensure_oc
 
 # Kubeconfig: prefer externalized state, fall back to local
-KUBECONFIG=$(cluster_kubeconfig)
-if [ -z "$KUBECONFIG" ]; then
-	aba_abort "kubeconfig not found. Expected at ~/.aba/clusters/$cluster_name.$base_domain/kubeconfig or iso-agent-based/auth/kubeconfig"
-fi
-export KUBECONFIG
+use_cluster_auth || aba_abort "kubeconfig not found. Expected at ~/.aba/clusters/$cluster_name.$base_domain/kubeconfig or iso-agent-based/auth/kubeconfig"
 
 aba_info "Checking cluster access ..." >&2
 cluster_api_reachable "$KUBECONFIG" || aba_abort "Cluster API is not reachable. Is the cluster running?"

@@ -178,7 +178,7 @@ test_end
 # ============================================================================
 test_begin "Community operator is in the image set"
 
-e2e_run "Select a community operator" "aba --ops community-kubevirt-hyperconverged"
+e2e_run "Select a community operator" "aba --op community-kubevirt-hyperconverged"
 e2e_run "Re-render the image set with that operator" \
 	"rm -f mirror/data/imageset-config.yaml && make -C mirror data/imageset-config.yaml"
 e2e_run "community-kubevirt-hyperconverged is in the image set" \

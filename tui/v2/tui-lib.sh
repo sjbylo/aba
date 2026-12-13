@@ -1059,15 +1059,14 @@ list_installed_clusters() {
 	done
 }
 
-# List clusters that have kubeconfig but no .install-complete (candidates for auto-detection).
-# Skips clusters that are known to be shut down (.shutdown.log exists).
+# List clusters whose install was launched and is not marked complete.
+# An ISO with no .install-started is not a candidate. Shut-down clusters are skipped.
 list_undetected_clusters() {
 	local dir
 	for dir in $(list_cluster_dirs); do
-		if [[ ! -f "$ABA_ROOT/$dir/.install-complete" && -f "$ABA_ROOT/$dir/iso-agent-based/auth/kubeconfig" ]]; then
-			[[ -f "$ABA_ROOT/$dir/.shutdown.log" ]] && continue
-			echo "$dir"
-		fi
+		cluster_install_pending "$ABA_ROOT/$dir" || continue
+		[[ -f "$ABA_ROOT/$dir/.shutdown.log" ]] && continue
+		echo "$dir"
 	done
 }
 
@@ -1841,7 +1840,7 @@ tui_ensure_catalogs_ready() {
 
 	# No files at all -- must download and wait
 	dlg --backtitle "$(ui_backtitle)" --infobox \
-		"Downloading operator catalog indexes...\n\nPlease wait." 0 0
+		"Refreshing catalogs...\n\nPlease wait." 0 0
 
 	# Reset any cached failures from earlier prefetch attempts (e.g. startup
 	# prefetch ran before pull secret was ready). run_once -i skips "done" tasks

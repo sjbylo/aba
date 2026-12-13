@@ -5,9 +5,9 @@
 #            create these VMs, so they are removed out of band.
 # CALLED BY: Developer / tester, and the bm-mac-matrix suite. Never by Make.
 # CWD:       Any.
-# REQUIRES:  vmware.conf in the cluster dir, or ~/aba/vmware.conf / the repo
-#            vmware.conf when only a cluster name is given. govc on PATH
-#            or in ~/bin.
+# REQUIRES:  vmware.conf in the cluster dir, else the repo vmware.conf, else
+#            ~/aba/vmware.conf. A missing cluster directory still uses the
+#            repo file. govc on PATH or in ~/bin.
 # PRODUCES:  Nothing. The named VMs and their vCenter folder are gone.
 # SIDE EFFECTS: Does NOT touch Make stamps, the cluster directory, or DNS.
 # IDEMPOTENT: Yes. Missing VMs are success.
@@ -30,35 +30,54 @@ ABA_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export PATH="${HOME}/bin:${PATH}"
 
 CLUSTER_NAME=""
+CLUSTER_DIR=""
 VMWARE_CONF=""
+
+# Cluster file wins. Otherwise the repo file, then ~/aba, including after
+# the cluster directory has been removed.
+_pick_vmware_conf() {
+	local dir="${1:-}"
+	if [ -n "$dir" ] && [ -s "$dir/vmware.conf" ]; then
+		VMWARE_CONF="$dir/vmware.conf"
+		return 0
+	fi
+	if [ -s "$ABA_ROOT/vmware.conf" ]; then
+		VMWARE_CONF="$ABA_ROOT/vmware.conf"
+		return 0
+	fi
+	if [ -s "${HOME}/aba/vmware.conf" ]; then
+		VMWARE_CONF="${HOME}/aba/vmware.conf"
+		return 0
+	fi
+	return 1
+}
 
 if [ -z "${1:-}" ]; then
 	if [ -f cluster.conf ]; then
+		CLUSTER_DIR="$PWD"
 		CLUSTER_NAME="$(basename "$PWD")"
-		VMWARE_CONF="$PWD/vmware.conf"
 	else
 		echo "Error: not a cluster directory (no cluster.conf)." >&2
 		echo "Usage: tools/bm-sim-delete.sh [CLUSTER_DIR|CLUSTER_NAME]" >&2
 		exit 1
 	fi
 elif [ -d "$1" ]; then
-	CLUSTER_NAME="$(basename "$(cd "$1" && pwd)")"
-	VMWARE_CONF="$(cd "$1" && pwd)/vmware.conf"
+	CLUSTER_DIR="$(cd "$1" && pwd)"
+	CLUSTER_NAME="$(basename "$CLUSTER_DIR")"
 elif [ -d "$ABA_ROOT/$1" ]; then
-	CLUSTER_NAME="$(basename "$1")"
-	VMWARE_CONF="$ABA_ROOT/$1/vmware.conf"
+	CLUSTER_DIR="$(cd "$ABA_ROOT/$1" && pwd)"
+	CLUSTER_NAME="$(basename "$CLUSTER_DIR")"
 else
 	# Dir already removed. The name is enough to find the VMs.
 	CLUSTER_NAME="$(basename "$1")"
-	if [ -f "$ABA_ROOT/vmware.conf" ]; then
-		VMWARE_CONF="$ABA_ROOT/vmware.conf"
-	elif [ -f "${HOME}/aba/vmware.conf" ]; then
-		VMWARE_CONF="${HOME}/aba/vmware.conf"
-	fi
 fi
 
-if [ ! -s "$VMWARE_CONF" ]; then
-	echo "Error: vmware.conf not found for $CLUSTER_NAME" >&2
+if ! _pick_vmware_conf "$CLUSTER_DIR"; then
+	if [ -n "$CLUSTER_DIR" ]; then
+		echo "Error: vmware.conf missing in $CLUSTER_DIR and in $ABA_ROOT" >&2
+	else
+		echo "Error: vmware.conf missing in $ABA_ROOT" >&2
+	fi
 	echo "Run 'aba vmw' first (needed even for BM sim)." >&2
 	exit 1
 fi

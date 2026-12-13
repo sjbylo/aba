@@ -19,6 +19,7 @@ echo "  Host: $_TUI_HOST"
 echo ""
 
 tui_deploy_code
+tui_clear_upgrade_target
 echo ""
 
 # Save current operator selection for restoration

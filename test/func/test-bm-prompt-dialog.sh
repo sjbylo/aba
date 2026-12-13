@@ -71,6 +71,15 @@ else
 	_fail "PARTIAL was not painted amber"
 	printf '%s\n' "$_mac_c"
 fi
+_yn=$'Yes: the servers are on.\nNo: stop this run.'
+_yn_c=$(_tp_color_alerts "$_yn")
+if printf '%s\n' "$_yn_c" | grep -qF '\ZbYes:\Zn' \
+	&& printf '%s\n' "$_yn_c" | grep -qF '\ZbNo:\Zn'; then
+	_pass "Yes: and No: labels are bold"
+else
+	_fail "Yes: and No: labels were not bold"
+	printf '%s\n' "$_yn_c"
+fi
 tmux -L "$_sock" kill-session -t dlg 2>/dev/null || true
 tmux -L "$_sock" new-session -d -x 100 -y 36 -s dlg "dialog --colors --cr-wrap --no-collapse --yesno $(printf '%q' "$_colored") 0 0"
 sleep 0.6

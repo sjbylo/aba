@@ -176,9 +176,11 @@ tui_screenshot "sd-03-settings"
 _label_v_disp="${_DISP_NAME[$_label_vendor]}"
 [[ "$_label_retry" == "0" ]] && _label_r_disp="OFF" || _label_r_disp="$_label_retry"
 
-# Go back to main menu and check Configure label
-tui_back_to "Actions" 3
-sleep 2
+# Go back to main menu and check Configure label.
+# max must cover Escape-from-Settings plus the Confirm Exit that the next
+# Escape opens. Judge the label only once Configure is on screen.
+tui_back_to "Actions" 8 || true
+tui_wait_for "Configure" 10 || true
 _scr=$(tui_capture)
 tui_screenshot "sd-03-main-label"
 

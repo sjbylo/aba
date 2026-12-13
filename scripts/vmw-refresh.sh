@@ -26,6 +26,10 @@ rm -f .install-complete .vms-ready .agent-wait-done
 
 "$ABA_ROOT/scripts/vmw-create.sh" --start --nomaccheck  # Do not re-check the mac addresses since we are re-creating the exact same VMs
 
+# These VMs are a new install. aba install records that before it reaches
+# this script. refresh does not, and day2 will not record completion without it.
+touch .install-started
+
 aba_progress "DONE|ci_vms" || true
 # vmw-create.sh --start already powered the VMs on. Close Boot nodes here so
 # it does not sit at No-op until monitor starts. Bare metal uses bm-ask-boot.sh.

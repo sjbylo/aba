@@ -26,10 +26,7 @@ verify-cluster-conf || exit 1
 # .bu and yaml files behind and then abort.
 aba_info "Accessing the cluster ..."
 
-if [ ! "$KUBECONFIG" ]; then
-	_kc=$(cluster_kubeconfig 2>/dev/null)
-	[ -n "$_kc" ] && export KUBECONFIG="$_kc"
-fi
+use_cluster_auth || aba_abort "kubeconfig not found for this cluster"
 
 cluster_api_reachable "$KUBECONFIG" || aba_abort "Cluster API is not reachable. Is the cluster running?"
 

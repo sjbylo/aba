@@ -13,7 +13,9 @@
 _TUI_HOST="${TUI_TEST_HOST:-conno.example.com}"
 _TUI_SESSION="${TUI_TEST_SESSION:-tui-test}"
 _TUI_SSH_CFG="$HOME/.aba/ssh.conf"
-_TUI_SSH="ssh -F $_TUI_SSH_CFG $_TUI_HOST"
+# On the command line so a torn ssh.conf cannot ask the tty to accept a host key.
+_TUI_SSH_BATCH="-o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+_TUI_SSH="ssh -F $_TUI_SSH_CFG $_TUI_SSH_BATCH $_TUI_HOST"
 _TUI_PASS=0
 _TUI_FAIL=0
 _TUI_WIDTH="${TUI_WIDTH:-160}"
@@ -138,6 +140,14 @@ tui_apply_lab_network() {
 	local pane
 	pane=$(tui_capture)
 
+	# Mirror Configuration also has a Hostname field. Typing gateway/DNS
+	# hotkeys there wrote 10.0.0.1P into that field on the disco run.
+	if ! echo "$pane" | grep -qi "Networking"; then
+		echo "  ✗ FAIL: not on the Networking page — not typing network fields"
+		_TUI_FAIL=$(( _TUI_FAIL + 1 ))
+		return 1
+	fi
+
 	if ! echo "$pane" | grep -qE "Machine network:[[:space:]]*${TUI_LAB_MACHINE_NETWORK}"; then
 		echo "  Setting machine network to ${TUI_LAB_MACHINE_NETWORK}"
 		tui_set_net_field M "$TUI_LAB_MACHINE_NETWORK"
@@ -203,6 +213,13 @@ tui_apply_lab_network() {
 tui_apply_lab_ports() {
 	local pane
 	pane=$(tui_capture)
+	# "Port" is also the mirror-config shortcut. Only the Interfaces page
+	# may receive the P key.
+	if ! echo "$pane" | grep -qi "Interfaces"; then
+		echo "  ✗ FAIL: not on the Interfaces page — not typing ports"
+		_TUI_FAIL=$(( _TUI_FAIL + 1 ))
+		return 1
+	fi
 	if echo "$pane" | grep -qE "Ports:[[:space:]]*${TUI_LAB_PORTS}"; then
 		return 0
 	fi
@@ -265,6 +282,8 @@ _tui_capture_interval_secs() {
 
 _tui_capture_stop() {
 	if [[ -n "${_TUI_CAPTURE_PID:-}" ]]; then
+		# The shell defers TERM until its foreground ssh exits. Kill that ssh first.
+		pkill -TERM -P "$_TUI_CAPTURE_PID" 2>/dev/null || true
 		kill "$_TUI_CAPTURE_PID" 2>/dev/null || true
 		wait "$_TUI_CAPTURE_PID" 2>/dev/null || true
 		_TUI_CAPTURE_PID=""
@@ -286,7 +305,7 @@ _tui_save_color_copy() {
 	local dest
 	dest="$(dirname "$plain")/color/$(basename "$plain")"
 	mkdir -p "$(dirname "$dest")"
-	if ssh -F "$cfg" -o ConnectTimeout=5 "$host" \
+	if timeout 20 ssh -n -F "$cfg" $_TUI_SSH_BATCH -o ConnectTimeout=5 "$host" \
 		"tmux capture-pane -t $session -e -p" >"$dest" 2>/dev/null \
 		&& ! _tui_pane_blank "$dest"; then
 		return 0
@@ -308,7 +327,7 @@ _tui_capture_loop() {
 		[[ -n "$now" && "$now" == "$born" ]] || break
 		tmp=$(mktemp "${dir}/.frame.XXXXXX" 2>/dev/null) || { sleep "$interval"; continue; }
 		# No retry sleep here. A missing tmux session is just "nothing to keep".
-		if ! ssh -F "$cfg" -o ConnectTimeout=5 "$host" \
+		if ! timeout 20 ssh -n -F "$cfg" $_TUI_SSH_BATCH -o ConnectTimeout=5 "$host" \
 			"tmux capture-pane -t $session -p" >"$tmp" 2>/dev/null \
 			|| ! [[ -s "$tmp" ]]; then
 			rm -f "$tmp"
@@ -356,7 +375,8 @@ _tui_capture_start() {
 	_tui_capture_stop
 	# 9>&- so this loop does not inherit the flock. The parent exits
 	# before the loop notices, and the next test would otherwise see the lock.
-	_tui_capture_loop "$$" "$interval" "$_TUI_RUN_DIR" "$_TUI_HOST" "$_TUI_SESSION" "$_TUI_SSH_CFG" 9>&- &
+	# stdout stays off the suite pipe. A stuck capture must not hold that pipe open.
+	_tui_capture_loop "$$" "$interval" "$_TUI_RUN_DIR" "$_TUI_HOST" "$_TUI_SESSION" "$_TUI_SSH_CFG" 9>&- >/dev/null 2>&1 &
 	_TUI_CAPTURE_PID=$!
 	echo "  Screen capture every ${interval}s → $_TUI_RUN_DIR/ (identical and blank frames dropped)"
 }
@@ -381,6 +401,7 @@ tui_pre_cleanup() {
 	$_TUI_SSH "podman image prune -af 2>/dev/null" >/dev/null 2>&1 || true
 
 	# 2. Keep ~/.oc-mirror — it's a download cache that reduces network traffic.
+	#    tui_reclaim_test_artifacts removes it only when free space is still short.
 
 	# 3. Mirror tar archives — only delete if already loaded into the registry.
 	#    Check: .oc-mirror-exit-code == 0 means the last sync/load succeeded,
@@ -407,6 +428,73 @@ tui_pre_cleanup() {
 	_after=$(( _after / 1024 / 1024 ))  # GB
 	local _freed=$(( _after - _before ))
 	echo "  Disk free after: ${_after} GB (freed ${_freed} GB)"
+}
+
+# After mirror registries and throwaway clusters are gone, drop large test
+# leftovers on one lab host. Podman images that no container still uses, the
+# disco bundle tar, and oc-mirror's working-dir. ~/.oc-mirror stays unless
+# free space is still under min_gb (default 40). That directory is the
+# download cache; deleting it makes the next save pull the payload again.
+# Usage: tui_reclaim_test_artifacts [host] [min_free_gb]
+tui_reclaim_test_artifacts() {
+	local _host="${1:-$_TUI_HOST}" _min_gb="${2:-40}" _ssh
+	_ssh="ssh -F $_TUI_SSH_CFG $_TUI_SSH_BATCH $_host"
+	echo "  Reclaiming large test files on $_host..."
+	$_ssh "bash -s -- ${_min_gb}" <<'EOS'
+min_gb="$1"
+podman image prune -af >/dev/null 2>&1 || true
+podman system prune -f >/dev/null 2>&1 || true
+rm -f /tmp/disco-test-bundle.tar /tmp/aba-backup-*.tar
+rm -rf "$HOME/aba/mirror/data/working-dir" \
+	"$HOME/aba/mirror/oc-mirror-workspace" \
+	"$HOME/oc-mirror-workspace"
+kb=$(df --output=avail / 2>/dev/null | tail -1 | tr -d ' ')
+case "$kb" in
+''|*[!0-9]*)
+	echo "  Keeping ~/.oc-mirror (could not read free space)"
+	;;
+*)
+	need=$(( min_gb * 1024 * 1024 ))
+	if [ "$kb" -lt "$need" ]; then
+		echo "  Free ${kb}K is under ${need}K; removing ~/.oc-mirror"
+		rm -rf "$HOME/.oc-mirror"
+	else
+		echo "  Keeping ~/.oc-mirror (free ${kb}K, floor ${need}K)"
+	fi
+	;;
+esac
+EOS
+	return 0
+}
+
+# Drop a leftover ocp_upgrade_to so Mirror Payload builds an imageset for
+# the configured release. A running TUI keeps the old value in its
+# environment after the line is gone, so this also stops that TUI.
+# The next start reads the file. A test that needs a target sets one
+# after this, then starts the TUI.
+# Pass an ssh command to clear another host's file and leave this
+# test's TUI running (disco-workflow clears conno before aba bundle).
+# Usage: tui_clear_upgrade_target
+#        tui_clear_upgrade_target "$_SSH_CONNO"
+tui_clear_upgrade_target() {
+	local _ssh="${1:-$_TUI_SSH}"
+	local _had
+	_had=$( $_ssh "grep -c '^ocp_upgrade_to=' ~/aba/mirror/mirror.conf 2>/dev/null || true" 2>/dev/null || echo 0)
+	_had=${_had//[^0-9]/}
+	: "${_had:=0}"
+	$_ssh "cd ~/aba && sed -i '/^ocp_upgrade_to=/d' mirror/mirror.conf" 2>/dev/null || true
+	if [[ "$_had" -eq 0 ]]; then
+		return 0
+	fi
+	echo "  Cleared leftover ocp_upgrade_to"
+	# $1 set: file-only clear on another host.
+	if [[ -n "${1:-}" ]]; then
+		return 0
+	fi
+	if tui_session_alive 2>/dev/null; then
+		echo "  Stopping TUI so it does not keep the old upgrade target"
+		tui_stop
+	fi
 }
 
 # --- Core helpers ---
@@ -628,16 +716,33 @@ tui_button_count() {
 	tui_buttons | wc -l
 }
 
+# Dialog paints the focused button white on red. The plain capture drops that
+# color, which is why a Tab count from button 0 hits Back when focus is still
+# on the menu list. Returns the focused label, or 1 when no button is focused.
+_tui_focused_button() {
+	local raw
+	raw=$($_TUI_SSH "tmux capture-pane -t $_TUI_SESSION -e -p" 2>/dev/null) || return 1
+	printf '%s\n' "$raw" | python3 -c '
+import re, sys
+raw = sys.stdin.read()
+pat = re.compile(r"(?:\x1b\[1m\x1b\[37m\x1b\[41m|\x1b\[1;37;41m)<\s*([^>]+?)\s*>")
+m = pat.search(raw)
+if not m:
+    sys.exit(1)
+print(m.group(1).strip())
+'
+}
+
 # Navigate to a specific button by label and press Enter.
-# Assumes focus starts on the first button (OK/Select/Continue).
-# Do NOT use this when focus is on a checklist/form list — Tab first, or use
-# tui_checklist_apply. Usage: tui_press_button "Help"
+# A highlighted button is tabbed until it is the target. When focus is still
+# on the menu list, one Tab lands on the first button and the same walk continues.
+# Usage: tui_press_button "Help"
 tui_press_button() {
 	local target="$1"
 	local -a btns
-	mapfile -t btns < <(tui_buttons)
 	local idx=-1
-	local i
+	local i n=0 focused
+	mapfile -t btns < <(tui_buttons)
 	for i in "${!btns[@]}"; do
 		if [[ "${btns[$i]}" == *"$target"* ]]; then
 			idx=$i
@@ -648,11 +753,68 @@ tui_press_button() {
 		echo "  WARNING: button '$target' not found on screen (buttons: ${btns[*]})" >&2
 		return 1
 	fi
+	focused=$(_tui_focused_button 2>/dev/null || true)
+	if [[ -z "$focused" ]] && tui_menu_items | grep -q .; then
+		tui_keys Tab
+		sleep 0.2
+		focused=$(_tui_focused_button 2>/dev/null || true)
+	fi
+	if [[ -n "$focused" ]]; then
+		while [[ "$focused" != *"$target"* ]]; do
+			n=$(( n + 1 ))
+			if [[ $n -gt ${#btns[@]} ]]; then
+				echo "  WARNING: could not focus button '$target' (on '$focused')" >&2
+				return 1
+			fi
+			tui_keys Tab
+			sleep 0.2
+			focused=$(_tui_focused_button 2>/dev/null || true)
+			if [[ -z "$focused" ]]; then
+				echo "  WARNING: lost button focus looking for '$target'" >&2
+				return 1
+			fi
+		done
+		tui_keys Enter
+		return 0
+	fi
+	# Color did not show a focused button and there is no menu list.
 	for (( i=0; i<idx; i++ )); do
 		tui_keys Tab
 		sleep 0.2
 	done
 	tui_keys Enter
+}
+
+# Wait until a dialog button is on screen. The command log quotes the same
+# question, including "(y/n)", and that is not the button. Close that log
+# and keep waiting. Do not open Live Output from here.
+# Usage: tui_wait_button "No" 180
+tui_wait_button() {
+	local target="$1"
+	local timeout="${2:-60}"
+	local i _scr
+	for (( i=0; i<timeout; i++ )); do
+		_scr=$(tui_capture) || true
+		if printf '%s\n' "$_scr" | grep -q "ABA Live Output\|Press Space to return\|(y/n)"; then
+			tui_keys Space
+			sleep 1
+			continue
+		fi
+		if tui_buttons | grep -Fxiqx "$target"; then
+			return 0
+		fi
+		sleep 1
+	done
+	tui_screenshot "WAIT-BUTTON-$(date +%H%M%S)"
+	return 1
+}
+
+# A child read or a finished command log still owns the keyboard.
+# Escape from here is typed into that prompt.
+_tui_prompt_blocks_menu() {
+	local _scr
+	_scr=$(tui_capture) || return 1
+	printf '%s\n' "$_scr" | grep -q "(y/n)\|Press Space to return\|Command finished"
 }
 
 # Apply a dialog checklist when focus is on the list.
@@ -729,6 +891,33 @@ tui_decline_cluster_ready() {
 	return 0
 }
 
+# Confirm Exit's Yes button is Exit. Another Escape on that dialog quits.
+# Stay by activating Continue (No), which sits to the right of Exit.
+_tui_dismiss_exit_dialog() {
+	local _scr
+	local focused
+	_scr=$(tui_capture) || return 1
+	echo "$_scr" | grep -qi "Exit ABA\|Confirm Exit\|Are you sure.*exit\|Really exit\|Quit ABA" || return 1
+	echo "  (exit dialog detected — pressing Continue to stay)" >&2
+	tui_press_button "Continue" 2>/dev/null || true
+	sleep 0.4
+	_scr=$(tui_capture) || return 1
+	if echo "$_scr" | grep -qi "Exit ABA\|Confirm Exit\|Are you sure.*exit\|Really exit\|Quit ABA"; then
+		# Yes (Exit) is the left button. Right reaches Continue.
+		# Enter alone when Continue is already focused.
+		focused=$(_tui_focused_button 2>/dev/null || true)
+		if [[ "$focused" == *Continue* ]]; then
+			tui_keys Enter
+		else
+			tui_keys Right
+			sleep 0.2
+			tui_keys Enter
+		fi
+		sleep 0.4
+	fi
+	return 0
+}
+
 tui_back_to() {
 	local pattern="$1"
 	local max="${2:-5}"
@@ -743,18 +932,23 @@ tui_back_to() {
 		if echo "$_scr" | grep -qi "$pattern"; then
 			return 0
 		fi
-		# Protect against exit confirmation — pressing Escape at the main
-		# menu opens "Confirm Exit" with buttons "Exit" (Yes) and "Continue" (No).
-		# Tab to the "Continue" button and press Enter to stay in the TUI.
-		if echo "$_scr" | grep -qi "Exit ABA\|Confirm Exit\|Are you sure.*exit\|Really exit\|Quit ABA"; then
-			echo "  (exit dialog detected — pressing Continue to stay)" >&2
-			tui_press_button "Continue" 2>/dev/null || { tui_keys Tab Enter; }
-			sleep 1
+		# Escape at the main menu opens Confirm Exit. Do not send another
+		# Escape: that button's Escape quits. The last Escape of this loop
+		# can open the dialog after the loop has stopped looking.
+		if _tui_dismiss_exit_dialog; then
+			sleep 0.6
 			continue
 		fi
 		tui_keys Escape
 		sleep 1
 	done
+	if _tui_dismiss_exit_dialog; then
+		sleep 0.6
+		_scr=$(tui_capture) || _scr=""
+		if echo "$_scr" | grep -qi "$pattern"; then
+			return 0
+		fi
+	fi
 	echo "  WARNING: could not navigate back to '$pattern' after $max Escapes" >&2
 	tui_screenshot "NAV-FAIL-$(date +%H%M%S)"
 	return 1
@@ -776,7 +970,19 @@ tui_wait_isc_done() {
 		return 0
 	fi
 
-	if ! echo "$_scr" | grep -qi "Generating\|generating\|Please wait"; then
+	# The infobox is painted after the menu key. The first capture is often
+	# still the menu. Returning there let the payload asserts score a blank
+	# screen while generation was still running.
+	local _saw=0
+	for (( i=0; i<30; i++ )); do
+		_scr=$(tui_capture)
+		if echo "$_scr" | grep -qi "Generating\|generating\|Please wait"; then
+			_saw=1
+			break
+		fi
+		sleep 0.5
+	done
+	if [[ "$_saw" -eq 0 ]]; then
 		return 0
 	fi
 	echo "  (waiting for ISC generation to complete...)"
@@ -1319,6 +1525,20 @@ tui_ensure_mirror_installed() {
 	else
 		echo "  Mirror not installed — installing local registry via CLI (prereq)..."
 	fi
+	# `aba install` aborts when anything answers on :8443. Deleting the data
+	# directory does not stop that container. Uninstall through ABA first,
+	# while state.sh still names it.
+	if tui_mirror_listening; then
+		echo "  :8443 is in use and this mirror is not installed — aba uninstall"
+		if ! $_TUI_SSH "test -d ~/aba/mirror" 2>/dev/null; then
+			$_TUI_SSH "cd ~/aba && aba mirror --name mirror" 2>&1 | tail -20
+		fi
+		tui_reset_mirror
+	fi
+	if tui_mirror_listening; then
+		echo "  ✗ FAIL: :8443 is still in use after aba uninstall" >&2
+		return 1
+	fi
 	# Wipe leftovers a host wipe can leave behind (podman secrets, quay-install)
 	# that block `aba install` with "Stale registry state detected".
 	$_TUI_SSH 'cd ~/aba || exit 0
@@ -1380,16 +1600,21 @@ tui_ensure_ip_free() {
 tui_force_type() {
 	local want="${1:-sno}"
 	local _scr _try
-	_scr=$(tui_capture)
-	echo "$_scr" | grep -qiE "Type:[[:space:]]*${want}\\b" && return 0
-	for _try in 1 2 3 4 5 6; do
+	# T is the type hotkey. It is also a character. Send it only when the
+	# Basics page is showing Type. An open name box would store compactT.
+	for _try in 1 2 3 4 5 6 7 8 9 10 11 12; do
+		_scr=$(tui_capture)
+		echo "$_scr" | grep -qiE "Type:[[:space:]]*${want}\\b" && return 0
+		if echo "$_scr" | grep -qi "Enter cluster name\|invalid cluster name"; then
+			sleep 0.5
+			continue
+		fi
+		if ! echo "$_scr" | grep -qi "Type:"; then
+			sleep 0.5
+			continue
+		fi
 		tui_keys T; sleep 0.4
 		tui_keys Enter; sleep 0.8
-		_scr=$(tui_capture)
-		if echo "$_scr" | grep -qiE "Type:[[:space:]]*${want}\\b"; then
-			echo "  Type set to $want (attempt $_try)"
-			return 0
-		fi
 	done
 	return 1
 }
@@ -1418,18 +1643,16 @@ tui_leave_on_menu() {
 	if ! tui_session_alive 2>/dev/null; then
 		return 0
 	fi
+	if _tui_prompt_blocks_menu; then
+		return 1
+	fi
 	tui_dismiss_result 2>/dev/null || true
 	# Escape/back until Actions, without confirming exit
 	if ! tui_back_to "Actions" 15; then
 		return 1
 	fi
 	# If still on Confirm Exit, stay in the TUI
-	local _scr
-	_scr=$(tui_capture)
-	if echo "$_scr" | grep -qi "Confirm Exit\|Exit ABA"; then
-		tui_press_button "Continue" 2>/dev/null || { tui_keys Tab; sleep 0.2; tui_keys Enter; }
-		sleep 1
-	fi
+	_tui_dismiss_exit_dialog || true
 	tui_on_main_menu
 }
 
@@ -1564,6 +1787,10 @@ tui_start() {
 	tui_clear_failed_tasks
 	sleep 0.5
 	$_TUI_SSH "tmux new-session -d -s $_TUI_SESSION -x $_TUI_WIDTH -y $_TUI_HEIGHT '$cmd'"
+	# Follow the session size, not the attached tty. A 118-column client
+	# clips "Actions" and the Configure retry label, and Escape then opens
+	# Confirm Exit because the main menu no longer matches.
+	$_TUI_SSH "tmux set-option -t $_TUI_SESSION window-size manual; tmux resize-window -t $_TUI_SESSION -x $_TUI_WIDTH -y $_TUI_HEIGHT"
 	sleep 2
 	# Leave TUI on main menu on unexpected exit — do not kill (relaunch is ~20s)
 	trap 'tui_leave_on_menu 2>/dev/null' EXIT
@@ -1582,6 +1809,13 @@ tui_cleanup() {
 	if ! tui_session_alive 2>/dev/null; then
 		tui_pass "Cleanup complete (no TUI session — next test will launch)"
 		return 0
+	fi
+
+	if _tui_prompt_blocks_menu; then
+		echo "  ✗ FAIL: TUI is on a prompt, not the main menu"
+		_TUI_FAIL=$(( _TUI_FAIL + 1 ))
+		tui_screenshot "CLEANUP-PROMPT-$(date +%H%M%S)"
+		return 1
 	fi
 
 	if tui_leave_on_menu && tui_on_main_menu; then
@@ -1820,6 +2054,13 @@ tui_reset_named() {
 			tui_ensure_ip_free "$_ip" || echo "  Reset: $_ip still in use"
 		else
 			echo "  Reset: $_ip is free"
+			# aba delete aborts when cluster.conf is already gone, and the
+			# directory keeps .install-complete. The TUI then refuses the name.
+			# The VM is gone, so the leftover directory can go too.
+			if $_TUI_SSH "test -d ~/aba/$_name && test ! -f ~/aba/$_name/cluster.conf"; then
+				echo "  Reset: removing leftover ~/aba/$_name (no cluster.conf, $_ip free)"
+				$_TUI_SSH "rm -rf ~/aba/$_name"
+			fi
 		fi
 	done
 	_lab_starting_ip="$_save_ip"
@@ -1830,7 +2071,8 @@ tui_reset_named() {
 }
 
 # Delete every throwaway lab cluster (see tui_lab_cluster_ips) except keepers.
-# aba delete --force only. The TUI is not asked to delete leftovers.
+# aba delete --force. A directory with no cluster.conf is removed once its
+# lab IP is free. The TUI is not asked to delete leftovers.
 # sno4 is 10.0.1.204, which okd-vmw holds. Do not sweep that name.
 # Usage: tui_sweep_throwaway_clusters [keep_name ...]
 #   tui_sweep_throwaway_clusters sno          # free BM leftovers, keep sno

@@ -165,8 +165,8 @@ _bm_dns_del() {
 }
 
 # Drop sim VMs for one cluster name. Safe when none exist.
-# tools/bm-sim-delete.sh uses the cluster dir when it is still there, and
-# ~/aba/vmware.conf when the dir was already removed.
+# tools/bm-sim-delete.sh uses <cluster>/vmware.conf when that file exists,
+# otherwise the repo vmware.conf, then ~/aba/vmware.conf.
 # Returns the sim-delete status. DNS cleanup is best-effort and does not
 # hide a failed VM delete. Callers must not rm the cluster dir on failure:
 # the .bm-sim marker has to stay so the exit trap can retry.

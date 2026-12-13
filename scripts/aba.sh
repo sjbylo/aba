@@ -20,10 +20,10 @@
 # =============================================================================
 
 # Semantic version (updated by build/release.sh at release time)
-ABA_VERSION=1.4.12
+ABA_VERSION=1.5.0
 
 # Build timestamp (updated by build/pre-commit-checks.sh)
-ABA_BUILD=20261207085030
+ABA_BUILD=20261213185747
 
 # Sanity check version and build timestamp at startup
 # FIXME: Can only use 'echo' here since can't locate the include_all.sh file yet
@@ -37,14 +37,19 @@ ARCH=$(uname -m)
 
 uname -o | grep -q "^Darwin$" && echo "Run aba on RHEL, Fedora or even in a CentOS Stream container. Most tested is RHEL 9 (no oc-mirror for Mac OS!)." >&2 && exit 1
 
-# Handle --aba-version early (before sudo check)
-if [ "$1" = "--aba-version" -o "$1" = "version" ]; then
+# --aba-version, version, and -v/--version with no value. A value after
+# -v/--version is the OpenShift release and is parsed later.
+_aba_print_version() {
+	local ver git_branch git_commit
 	ver=$(cat "$(dirname "$(readlink -f "$0")")/../VERSION" 2>/dev/null)
 	echo "aba${ver:+ v$ver} version $ABA_VERSION (build $ABA_BUILD)"
 	git_branch=$(git branch --show-current 2>/dev/null)
 	git_commit=$(git rev-parse --short HEAD 2>/dev/null)
 	[ "$git_branch" -a "$git_commit" ] && echo "Git: $git_branch @ $git_commit"
 	exit 0
+}
+if [ "$1" = "--aba-version" -o "$1" = "version" ] || { [ $# -eq 1 ] && [ "$1" = "-v" -o "$1" = "--version" ]; }; then
+	_aba_print_version
 fi
 
 SUDO=
@@ -69,7 +74,7 @@ dir_already_set=false # Only process first --dir/-d
 _CLI_CLUSTER_NAME=""  # Extracted from --name/-n for flag handlers
 _CLI_DISTRIBUTION="" # Extracted from --distribution, applied after aba.conf is loaded
 _CLI_DISTRIBUTION_SET="" # 1 when the flag was present, even if its value was missing
-_CLI_IMAGESET="" # Extracted from --imageset, installed before -v starts any fetch
+_CLI_IMAGESET="" # Extracted from --imageset-import, installed before -v starts any fetch
 _CLI_ORIG_PWD=$PWD
 i=1
 
@@ -198,13 +203,13 @@ while [ $i -le $# ]; do
 			fi
 			;;
 
-		--imageset)
+		--imageset-import)
 			# Taken out of the main parse so the file is in place before -v
 			# starts a catalog or version fetch, whichever flag is first.
 			i=$((i + 1))
 			_CLI_IMAGESET="${!i}"
 			if [[ -z "${_CLI_IMAGESET:-}" || "$_CLI_IMAGESET" =~ ^- ]]; then
-				echo "Error: missing argument after option --imageset" >&2
+				echo "Error: missing argument after option --imageset-import" >&2
 				exit 1
 			fi
 			# Paths are relative to the directory aba was started in.
@@ -591,6 +596,12 @@ _aba_reject_locked_mirror_field() {
 		"To change it, ${_how}"
 }
 
+# Creating mirror.conf validates aba.conf. aba.sh has no set -e, so a failed
+# make must exit here. Otherwise the command continues and the same check runs again.
+_aba_make_mirror_conf() {
+	make -sC "$WORK_DIR" mirror.conf force=yes || exit $?
+}
+
 # Required mirror.conf value. $1 flag, $2 raw value, $3 key, $4 validator, $5 abort text.
 _aba_set_mirror_conf() {
 	local _flag="$1" _val="$2" _key="$3" _check="$4" _err="$5"
@@ -601,7 +612,7 @@ _aba_set_mirror_conf() {
 		reg_vendor|reg_port) _aba_reject_locked_mirror_field "$_flag" "$_key" "$_val" ;;
 	esac
 	# force skips the editor prompt when mirror.conf is created.
-	make -sC $WORK_DIR mirror.conf force=yes
+	_aba_make_mirror_conf
 	replace-value-conf -n "$_key" -v "$_val" -f $WORK_DIR/mirror.conf
 }
 
@@ -623,6 +634,204 @@ _aba_copy_conf_file() {
 	cp "$_src" "$_dest"
 }
 
+# One images.conf. -d, or a mirror as the current directory, selects that
+# mirror's file. Otherwise the repo file next to aba.conf.
+_images_conf_selected() {
+	if [ "$target_dir" ] || grep -qs '^# Mirror Makefile' "$WORK_DIR/Makefile"; then
+		printf '%s\n' "$WORK_DIR/images.conf"
+	else
+		printf '%s\n' "$ABA_ROOT/images.conf"
+	fi
+}
+
+_image_ref_ok() {
+	echo "$1" | grep -qE '^[a-zA-Z0-9][-a-zA-Z0-9.]*(/[-a-zA-Z0-9._]+)+(:[a-zA-Z0-9][-a-zA-Z0-9._]*|@sha256:[0-9a-fA-F]{64})?$'
+}
+
+# A curated set is a template file. NAME:version uses the name before the colon.
+# The list flags stop on a word this rejects. They do not report it as unknown.
+_image_set_known() {
+	local _name=${1%%:*}
+	[ -n "$_name" ] && [ -f "$ABA_ROOT/templates/image-set-$_name" ]
+}
+
+# Words after a list flag. $1 is the checker. $2 is the array to append to.
+# The remaining arguments are those words. A flag, or a word the checker
+# rejects, is left in _ABA_LIST_REST. The caller puts that tail back with
+# set --. Checking before the append is what keeps `isc` as the command:
+# the image reject path would abort instead.
+_ABA_LIST_REST=()
+_aba_take_list() {
+	local _check=$1
+	local -n _dest=$2
+	shift 2
+	_img_got=
+	while [[ -n "${1:-}" && "$1" != -* ]]; do
+		if ! "$_check" "$1"; then
+			break
+		fi
+		_dest+=("$1")
+		_img_got=1
+		shift
+	done
+	_ABA_LIST_REST=("$@")
+}
+
+_images_conf_reject_ref() {
+	aba_abort "Invalid image reference: $1" \
+		"Expected format: registry/repo/image:tag  or  registry/repo/image@sha256:digest" \
+		"Examples:" \
+		"  registry.redhat.io/ubi9/ubi:latest" \
+		"  quay.io/openshift/hello-openshift:1.2.0" \
+		"  registry.redhat.io/rhel9/support-tools@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+}
+
+# Append refs to one images.conf. Every ref is checked before the file is touched.
+# $1 path. Remaining args are refs.
+_images_conf_append() {
+	local _file="$1" _img _added=0
+	shift
+	for _img in "$@"; do
+		_image_ref_ok "$_img" || _images_conf_reject_ref "$_img"
+	done
+	touch "$_file" || aba_abort "Cannot write $_file"
+	for _img in "$@"; do
+		if grep -qxF "$_img" "$_file" 2>/dev/null; then
+			aba_info "Image already in $_file: $_img"
+		else
+			echo "$_img" >> "$_file" || aba_abort "Cannot write $_file"
+			_added=$(( _added + 1 ))
+			aba_info "Added to $_file: $_img"
+		fi
+	done
+	if [ "$_added" -gt 0 ]; then
+		if [ "$_added" -eq 1 ]; then
+			aba_success "$_added image added to $_file"
+		else
+			aba_success "$_added images added to $_file"
+		fi
+	fi
+}
+
+# $1 set name, $2 version (empty for a static set), $3 images.conf path.
+_aba_add_image_set() {
+	local _name="$1" _ver="$2" _file="$3" _count
+	_count=$(image_set_add "$_name" "$_ver" "$_file") || return 1
+	_count=${_count//[[:space:]]/}
+	if [ "$_count" -eq 0 ] 2>/dev/null; then
+		aba_warn "Image set '$_name' has no images (published list is empty)"
+	else
+		aba_success "Image set '$_name' added ($_count images) to images.conf"
+	fi
+}
+
+# --image and --image-set are collected during parse, then applied together
+# so one bad ref does not leave a partial file. No command: stop here.
+# A command such as isc runs after the files are written.
+_CLI_IMAGES=()
+_CLI_IMAGE_SETS=()
+_aba_apply_image_flags() {
+	[ "${#_CLI_IMAGES[@]}" -eq 0 ] && [ "${#_CLI_IMAGE_SETS[@]}" -eq 0 ] && return 0
+	local _file _ref _spec _name _ver _i
+	local -a _names=() _vers=()
+	# Check refs before any set work so a bad ref still leaves the file untouched.
+	for _ref in "${_CLI_IMAGES[@]}"; do
+		_image_ref_ok "$_ref" || _images_conf_reject_ref "$_ref"
+	done
+	for _spec in "${_CLI_IMAGE_SETS[@]}"; do
+		_name=${_spec%%:*}
+		if [ "$_name" = "$_spec" ]; then
+			_ver=
+		else
+			_ver=${_spec#*:}
+			[ -n "$_ver" ] || aba_abort "missing version in image set '$_spec'"
+		fi
+		[ -n "$_name" ] || aba_abort "missing argument after option --image-set"
+		_image_set_known "$_name" || aba_abort "Failed to add image set '$_name'" \
+			"Available sets: ocp, virt, ai"
+		_names+=("$_name")
+		_vers+=("$_ver")
+	done
+	_file=$(_images_conf_selected)
+	if [ "${#_CLI_IMAGES[@]}" -gt 0 ]; then
+		_images_conf_append "$_file" "${_CLI_IMAGES[@]}"
+	fi
+	_i=0
+	while [ "$_i" -lt "${#_names[@]}" ]; do
+		_aba_add_image_set "${_names[$_i]}" "${_vers[$_i]}" "$_file" || aba_abort "Failed to add image set '${_names[$_i]}'"
+		_i=$(( _i + 1 ))
+	done
+}
+
+# ops= and op_sets= are one value each. --ops replaces that value with the
+# words that follow it. --op adds one name to the same value. A bad name
+# has to fail before either flag writes, and --help exits inside the parse
+# loop, so the write waits until the next argument is not one of these flags.
+_CLI_OPS=()
+_CLI_OP_SETS=()
+_CLI_OPS_SET=
+_CLI_OP_SETS_SET=
+_CLI_OPS_USED=
+_CLI_OP_SETS_USED=
+
+_aba_take_op() {
+	_valid_operator_name "$1" || aba_abort "invalid operator name '$1' — must be lowercase alphanumeric with hyphens (e.g. advanced-cluster-management, 3scale-operator)"
+}
+
+_aba_take_op_set() {
+	if [ -s "$ABA_ROOT/templates/operator-set-$1" ] || [ "$1" = "all" ]; then
+		return 0
+	fi
+	aba_warn "No such operator set: $1" >&2
+	aba_info -n "Available operator sets are: all " >&2
+	local _f
+	for _f in "$ABA_ROOT"/templates/operator-set-*; do
+		[ -f "$_f" ] && echo -n "${_f##*operator-set-} "
+	done >&2
+	echo >&2
+	echo_white "(as defined in files: aba/templates/operator-set-*)" >&2
+	exit 1
+}
+
+_aba_flush_ops() {
+	[ -n "${_CLI_OPS_SET:-}" ] || return 0
+	local _list=
+	if [ "${#_CLI_OPS[@]}" -gt 0 ]; then
+		_list=$(echo "${_CLI_OPS[@]}" | xargs | tr -s " " | tr " " ",")
+		replace-value-conf -n ops -v $_list -f $ABA_ROOT/aba.conf
+	else
+		replace-value-conf -n ops -v '' -f $ABA_ROOT/aba.conf
+	fi
+	_CLI_OPS_SET=
+}
+
+_aba_flush_op_sets() {
+	[ -n "${_CLI_OP_SETS_SET:-}" ] || return 0
+	local _list= _n
+	if [ "${#_CLI_OP_SETS[@]}" -gt 0 ]; then
+		for _n in "${_CLI_OP_SETS[@]}"; do
+			[ "$_list" ] && _list="$_list,$_n" || _list=$_n
+		done
+		replace-value-conf -n op_sets -v $_list -f $ABA_ROOT/aba.conf
+	else
+		replace-value-conf -n op_sets -v '' -f $ABA_ROOT/aba.conf
+	fi
+	_CLI_OP_SETS_SET=
+}
+
+# Write a pending operator list before this argument is handled.
+# --help exits in this loop, so the write cannot wait until parse returns.
+_aba_flush_op_flags_for() {
+	case "$1" in
+		--op|--operator|--ops|--operators|-O) ;;
+		*) _aba_flush_ops ;;
+	esac
+	case "$1" in
+		--op-set|--operator-set|--op-sets|--operator-sets|-P) ;;
+		*) _aba_flush_op_sets ;;
+	esac
+}
+
 aba_parse_args() {
 while [ "$*" ] 
 do
@@ -632,12 +841,14 @@ do
 	# Treat bare "help" the same as "--help" (prevents destructive fallthrough to Make)
 	[ "$1" = "help" ] && set -- "--help" "${@:2}"
 
+	_aba_flush_op_flags_for "$1"
+
 	# Switches that only record a choice and consume themselves.
 	# The words that take a value, or that choose the verb, stay below.
 	case "$1" in
 		--dummy-not-used-opt)
 			# Left by the first pass where -d, --debug, --distribution, or
-			# --imageset was removed. It is only a stop for list options.
+			# --imageset-import was removed. It is only a stop for list options.
 			shift
 			continue
 			;;
@@ -874,15 +1085,8 @@ do
 		[ -z "$_img_action" ] && aba_abort "Usage: aba image {add|remove|list|set} [<image:tag> ...]"
 		shift
 
-		# -d: the directory that was entered (WORK_DIR). Its original
-		# relative string is not a path from here.
-		# No -d, and this directory is a mirror: its own images.conf.
-		# Otherwise the repo file next to aba.conf.
-		if [ "$target_dir" ] || grep -qs '^# Mirror Makefile' "$WORK_DIR/Makefile"; then
-			_img_file="$WORK_DIR/images.conf"
-		else
-			_img_file="$ABA_ROOT/images.conf"
-		fi
+		# -d, or a mirror as the current directory, selects that mirror's file.
+		_img_file=$(_images_conf_selected)
 
 		case "$_img_action" in
 			set)
@@ -896,23 +1100,18 @@ do
 							"Available sets: ocp, virt, ai"
 						_set_name="$1"
 						_set_ver="${2:-}"
-						_count=$(image_set_add "$_set_name" "$_set_ver") || \
+						_aba_add_image_set "$_set_name" "$_set_ver" "$_img_file" || \
 							aba_abort "Failed to add image set '$_set_name'"
-						if [ "$_count" -eq 0 ] 2>/dev/null; then
-							aba_warn "Image set '$_set_name' has no images (published list is empty)"
-						else
-							aba_success "Image set '$_set_name' added ($_count images) to images.conf"
-						fi
 						;;
 					remove|rm)
 						[ $# -eq 0 ] && aba_abort "Usage: aba image set remove <set-name>"
 						_set_name="$1"
-						image_set_remove "$_set_name" || \
+						image_set_remove "$_set_name" "$_img_file" || \
 							aba_abort "Image set '$_set_name' not found in images.conf"
 						aba_success "Image set '$_set_name' removed from images.conf"
 						;;
 					list|ls)
-						_output=$(image_set_list)
+						_output=$(image_set_list "$_img_file")
 						if [ -z "$_output" ]; then
 							echo "No image sets available."
 						else
@@ -932,29 +1131,7 @@ do
 			add)
 				[ $# -eq 0 ] && aba_abort "Usage: aba image add <image:tag> [<image:tag> ...]"
 				# Validate all images before creating/modifying files (#1169, #1170)
-				for _img in "$@"; do
-					if ! echo "$_img" | grep -qE '^[a-zA-Z0-9][-a-zA-Z0-9.]*(/[-a-zA-Z0-9._]+)+(:[a-zA-Z0-9][-a-zA-Z0-9._]*|@sha256:[0-9a-fA-F]{64})?$'; then
-						aba_abort "Invalid image reference: $_img" \
-							"Expected format: registry/repo/image:tag  or  registry/repo/image@sha256:digest" \
-							"Examples:" \
-							"  registry.redhat.io/ubi9/ubi:latest" \
-							"  quay.io/openshift/hello-openshift:1.2.0" \
-							"  registry.redhat.io/rhel9/support-tools@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-					fi
-				done
-				touch "$_img_file" || aba_abort "Cannot write $_img_file"
-				_added=0
-				for _img in "$@"; do
-					# Skip if already present (exact match)
-					if grep -qxF "$_img" "$_img_file" 2>/dev/null; then
-						aba_info "Image already in $_img_file: $_img"
-					else
-						echo "$_img" >> "$_img_file" || aba_abort "Cannot write $_img_file"
-						_added=$(( _added + 1 ))
-						aba_info "Added to $_img_file: $_img"
-					fi
-				done
-				[ $_added -gt 0 ] && aba_success "$_added $( (( _added == 1 )) && echo image || echo images) added to $_img_file"
+				_images_conf_append "$_img_file" "$@"
 				exit 0
 				;;
 			remove|rm)
@@ -972,8 +1149,12 @@ do
 						aba_warn "Image not found in $_img_file: $_img"
 					fi
 				done
-				if [ $_removed -gt 0 ]; then
-					aba_success "$_removed $( (( _removed == 1 )) && echo image || echo images) removed from $_img_file"
+				if [ "$_removed" -gt 0 ]; then
+					if [ "$_removed" -eq 1 ]; then
+						aba_success "$_removed image removed from $_img_file"
+					else
+						aba_success "$_removed images removed from $_img_file"
+					fi
 					exit 0
 				else
 					exit 1
@@ -981,15 +1162,12 @@ do
 				;;
 			list|ls)
 				cd "$ABA_ROOT"
-				if [ "$target_dir" ] || grep -qs '^# Mirror Makefile' "$WORK_DIR/Makefile"; then
-					_mirror_dir="$WORK_DIR"
-				else
-					_mirror_dir="."
-				fi
-				_merged=$(_merge_images_conf "$_mirror_dir")
+				# List unions the repo file and the mirror file. Which mirror
+				# directory that is, is the same choice the edit commands make.
+				_merged=$(_merge_images_conf "$(dirname "$(_images_conf_selected)")")
 				if [ "$_merged" = "[]" ]; then
 					echo "No additional images configured."
-					echo "Add images with: aba image add <image:tag>"
+					echo "Add images with: aba --image <image:tag>"
 				else
 					echo "$_merged" | python3 -c "
 import sys, json
@@ -1047,10 +1225,9 @@ for i in imgs:
 		shift 2
 	elif [ "$1" = "--version" -o "$1" = "-v" ]; then
 		opt=$1
-		# No argument → show ABA version (standard CLI convention)
+		# No argument → same text as --aba-version (aba -c fast -v).
 		if [[ -z "${2+x}" ]]; then
-			echo "aba $ABA_VERSION"
-			exit 0
+			_aba_print_version
 		fi
 		arg=$2
 		ver=$arg
@@ -1132,7 +1309,7 @@ for i in imgs:
 		# save does not install a registry. Create the config file in a mirror
 		# directory. A cluster directory uses the symlink, or still needs one.
 		if [ ! -f "$WORK_DIR/mirror.conf" ] && grep -q "Mirror Makefile" "$WORK_DIR/Makefile" 2>/dev/null; then
-			make -sC "$WORK_DIR" mirror.conf force=yes
+			_aba_make_mirror_conf
 		fi
 		[ ! -f "$WORK_DIR/mirror.conf" ] && \
 			aba_abort "No mirror.conf found. Run from a mirror or cluster directory: aba -d <mirror|cluster> $opt ..."
@@ -1189,7 +1366,7 @@ for i in imgs:
 			fi
 		fi
 		# force will skip over asking to edit the conf file
-		make -sC $WORK_DIR mirror.conf force=yes
+		_aba_make_mirror_conf
 		replace-value-conf -n reg_host -v "$2" -f $WORK_DIR/mirror.conf
 		shift 2
 	elif [ "$1" = "--reg-ssh-key" -o "$1" = "-k" ]; then
@@ -1202,7 +1379,7 @@ for i in imgs:
 			aba_abort "invalid SSH key path '$reg_ssh_key' — must be an absolute path (starting with '/' or '~')"
 		fi
 		# force will skip over asking to edit the conf file
-		make -sC $WORK_DIR mirror.conf force=yes
+		_aba_make_mirror_conf
 		replace-value-conf -n reg_ssh_key -v "$reg_ssh_key" -f $WORK_DIR/mirror.conf
 		shift
 	elif [ "$1" = "--reg-ssh-user" -o "$1" = "-U" ]; then
@@ -1215,7 +1392,7 @@ for i in imgs:
 			aba_abort "invalid SSH username '$reg_ssh_user_val' — must start with a letter or underscore, followed by alphanumeric, dots, hyphens, or underscores"
 		fi
 		# force will skip over asking to edit the conf file
-		make -sC $WORK_DIR mirror.conf force=yes
+		_aba_make_mirror_conf
 		replace-value-conf -n reg_ssh_user -v "$reg_ssh_user_val" -f $WORK_DIR/mirror.conf
 		shift
 	elif [ "$1" = "--data-dir" ]; then
@@ -1246,7 +1423,7 @@ for i in imgs:
 					"Password must be at least 8 characters with no whitespace and not include: \"'\`\$"
 		fi
 		# force will skip over asking to edit the conf file
-		make -sC $WORK_DIR mirror.conf force=yes
+		_aba_make_mirror_conf
 		replace-value-conf -n reg_pw -v "'$reg_pw_value'" -f $WORK_DIR/mirror.conf
 		shift 2
 	elif [ "$1" = "--reg-path" ]; then
@@ -1256,7 +1433,7 @@ for i in imgs:
 		[[ "$_rp" =~ ^/ ]] || _rp="/$_rp"
 		_reg_path_abort_if_slash "$_rp"
 		# force will skip over asking to edit the conf file
-		make -sC $WORK_DIR mirror.conf force=yes
+		_aba_make_mirror_conf
 		replace-value-conf -n reg_path -v "$_rp" -f $WORK_DIR/mirror.conf
 		shift 2
 	elif [ "$1" = "--pull-secret-mirror" ]; then
@@ -1335,47 +1512,57 @@ for i in imgs:
 		case "$2" in vmw|kvm|bm) ;; *) aba_abort "invalid platform '$2' (use: vmw, kvm, bm)" ;; esac
 		replace-value-conf -n platform -v "$2" -f $ABA_ROOT/aba.conf
 		shift 2
-	elif [ "$1" = "--op-sets" -o "$1" = "-P" ]; then
-		# If no arg after --op-sets
+	elif [ "$1" = "--op-sets" -o "$1" = "-P" -o "$1" = "--operator-sets" ]; then
+		# No name clears op_sets. Names replace the value. --op-set appends one.
+		# --operator-sets is this same flag. The list stops only at the next flag.
+		_CLI_OP_SETS=()
+		_CLI_OP_SETS_SET=1
+		_CLI_OP_SETS_USED=1
 		if [[ "$2" =~ ^- || -z "$2" ]]; then
-			# Remove value
-			replace-value-conf -n op_sets -v '' -f $ABA_ROOT/aba.conf
-			shift
-		else
-			shift
-			# Step through non-opt params, check the set exists and add to the list ...
-			#while [ "$1" ] && ! echo "$1" | grep -q -e "^-"
-			while [[ -n "$1" && "$1" != -* ]]; do
-				if [ -s "$ABA_ROOT/templates/operator-set-$1" -o "$1" = "all" ]; then
-					[ "$op_set_list" ] && op_set_list="$op_set_list,$1" || op_set_list=$1
-				else
-					aba_warn "No such operator set: $1" >&2
-				aba_info -n "Available operator sets are: all " >&2
-				for _f in "$ABA_ROOT"/templates/operator-set-*; do [ -f "$_f" ] && echo -n "${_f##*operator-set-} "; done >&2
-				echo >&2
-				echo_white "(as defined in files: aba/templates/operator-set-*)" >&2
-
-					exit 1
-				fi
-				shift
-			done
-			replace-value-conf -n op_sets -v $op_set_list -f $ABA_ROOT/aba.conf
-		fi
-	elif [ "$1" = "--ops" -o "$1" = "-O" ]; then
-		if [[ "$2" =~ ^- || -z "$2" ]]; then
-			# Remove value
-			replace-value-conf -n ops -v '' -f $ABA_ROOT/aba.conf
 			shift
 		else
 			shift
 			while [[ -n "$1" && "$1" != -* ]]; do
-				_valid_operator_name "$1" || aba_abort "invalid operator name '$1' — must be lowercase alphanumeric with hyphens (e.g. advanced-cluster-management, 3scale-operator)"
-				ops_list="$ops_list $1"
+				_aba_take_op_set "$1"
+				_CLI_OP_SETS+=("$1")
 				shift
 			done
-			ops_list=$(echo $ops_list | xargs | tr -s " " | tr " " ",")  # Trim white space and add ','
-			replace-value-conf -n ops -v $ops_list -f $ABA_ROOT/aba.conf
 		fi
+	elif [ "$1" = "--op-set" -o "$1" = "--operator-set" ]; then
+		# One set. The next word is the command, not another set.
+		[[ -z "$2" || "$2" =~ ^- ]] && aba_abort "missing argument after option $1"
+		_aba_take_op_set "$2"
+		[ -n "${_CLI_OP_SETS_SET:-}" ] || _CLI_OP_SETS=()
+		_CLI_OP_SETS_SET=1
+		_CLI_OP_SETS_USED=1
+		_CLI_OP_SETS+=("$2")
+		shift 2
+	elif [ "$1" = "--ops" -o "$1" = "-O" -o "$1" = "--operators" ]; then
+		# No name clears ops. Names replace the value. --op appends one.
+		# --operators is the same flag. isc matches an operator name, so this
+		# list still stops only at the next flag. Put the command first.
+		_CLI_OPS=()
+		_CLI_OPS_SET=1
+		_CLI_OPS_USED=1
+		if [[ "$2" =~ ^- || -z "$2" ]]; then
+			shift
+		else
+			shift
+			while [[ -n "$1" && "$1" != -* ]]; do
+				_aba_take_op "$1"
+				_CLI_OPS+=("$1")
+				shift
+			done
+		fi
+	elif [ "$1" = "--op" -o "$1" = "--operator" ]; then
+		# One operator. The next word is the command, not another operator.
+		[[ -z "$2" || "$2" =~ ^- ]] && aba_abort "missing argument after option $1"
+		_aba_take_op "$2"
+		[ -n "${_CLI_OPS_SET:-}" ] || _CLI_OPS=()
+		_CLI_OPS_SET=1
+		_CLI_OPS_USED=1
+		_CLI_OPS+=("$2")
+		shift 2
 	elif [ "$1" = "--verify" ]; then
 		[[ "$2" =~ ^- || -z "$2" ]] && aba_abort "missing argument after option $1"
 		case "$2" in
@@ -1599,6 +1786,30 @@ for i in imgs:
 		fi
 		_set_cluster_conf ssh_key_file "$ssh_key_val" "$_flag"
 		shift
+	elif [ "$1" = "--image" -o "$1" = "--img" ]; then
+		# One ref per flag. The next word is the command (isc), not another image.
+		# A bad ref is still taken here. Apply rejects it and writes nothing.
+		[[ -z "$2" || "$2" =~ ^- ]] && aba_abort "missing argument after option $1"
+		_CLI_IMAGES+=("$2")
+		shift 2
+	elif [ "$1" = "--images" -o "$1" = "--imgs" ]; then
+		# Several refs. A non-ref stays the command.
+		_img_flag=$1
+		shift
+		_aba_take_list _image_ref_ok _CLI_IMAGES "$@"
+		set -- "${_ABA_LIST_REST[@]}"
+		[ -n "$_img_got" ] || aba_abort "missing argument after option $_img_flag"
+	elif [ "$1" = "--image-set" -o "$1" = "--img-set" ]; then
+		[[ -z "$2" || "$2" =~ ^- ]] && aba_abort "missing argument after option $1"
+		_CLI_IMAGE_SETS+=("$2")
+		shift 2
+	elif [ "$1" = "--image-sets" -o "$1" = "--img-sets" ]; then
+		# Several sets. A word that is not a known set stays the next argument.
+		_img_flag=$1
+		shift
+		_aba_take_list _image_set_known _CLI_IMAGE_SETS "$@"
+		set -- "${_ABA_LIST_REST[@]}"
+		[ -n "$_img_got" ] || aba_abort "missing argument after option $_img_flag"
 	elif [ "$1" = "--mirror-name" ]; then
 		# Deprecated alias for --image-source <mirror-dir-name>
 		[[ -z "$2" || "$2" =~ ^- ]] && aba_abort "missing argument after option $1"
@@ -1662,7 +1873,7 @@ for i in imgs:
 				shift
 				exec $ABA_ROOT/scripts/cluster-import.sh "$@"
 				;;
-			tui|ssh|run|bundle|bundle-primed|info|login|shell|terminal|term|getco|unstick|day2|day2-ntp|day2-osus|day2-virt|upgrade|upgrade-mon|shutdown|startup|rescue|create|ls|start|stop|kill|poweroff|delete|refresh|upload|install|write-usb|deploy-primed|deploy|transfer-primed|transfer)
+			tui|ssh|run|bundle|bundle-primed|info|login|setpassword|shell|terminal|term|getco|unstick|day2|day2-ntp|day2-osus|day2-virt|upgrade|upgrade-mon|shutdown|startup|rescue|create|ls|start|stop|kill|poweroff|delete|refresh|upload|install|write-usb|deploy-primed|deploy|transfer-primed|transfer)
 					# These are processed directly in code below, bypassing Make
 					:
 					;;
@@ -1684,15 +1895,24 @@ for i in imgs:
 		shift 
 	fi
 done
+	_aba_flush_ops
+	_aba_flush_op_sets
 }
 
-# --imageset was stored before this parse so -v cannot start a fetch first.
+# --imageset-import was stored before this parse so -v cannot start a fetch first.
 if [ -n "${_CLI_IMAGESET:-}" ]; then
 	aba_isc_install_user_file "$_CLI_IMAGESET"
 fi
 
 aba_parse_args "$@"
 
+# Image flags write images.conf, then a command such as isc runs.
+# Operator flags were written during parse. With no command, stop.
+# Do not fall through into the interactive installer.
+_aba_apply_image_flags
+if [ -z "$cur_target" ] && { [ "${#_CLI_IMAGES[@]}" -gt 0 ] || [ "${#_CLI_IMAGE_SETS[@]}" -gt 0 ] || [ -n "${_CLI_OPS_USED:-}" ] || [ -n "${_CLI_OP_SETS_USED:-}" ]; }; then
+	exit 0
+fi
 
 # Set $platform from aba.conf. An installed cluster keeps its platform in
 # state.sh, which wins and sets _from_state=1.
@@ -1774,7 +1994,7 @@ if [ "$cur_target" ]; then
 	# A partial aba/<name> (directory there, cluster.conf gone) is restored
 	# in place from its backup. Restoring into a child would nest <name>/<name>.
 	case $cur_target in
-		info|login|shell|terminal|term|getco|unstick|day2|day2-ntp|day2-osus|day2-virt|upgrade|upgrade-mon|shutdown|startup|rescue|create|ls|kill|poweroff|delete|refresh|upload|write-usb|deploy-primed|deploy)
+		info|login|setpassword|shell|terminal|term|getco|unstick|day2|day2-ntp|day2-osus|day2-virt|upgrade|upgrade-mon|shutdown|startup|rescue|create|ls|kill|poweroff|delete|refresh|upload|write-usb|deploy-primed|deploy)
 			if [ ! -f cluster.conf ]; then
 				_cn=$(basename "$PWD")
 				_recreated=false
@@ -1800,32 +2020,20 @@ if [ "$cur_target" ]; then
 			;;
 	esac
 
-	# Command succeeded, so the cluster is clearly installed — create the marker
-	_post_check_install() {
-		if [[ ! -f .install-complete ]]; then
-			touch .install-complete
-			[[ ! -L clusterstate ]] && ( externalize_cluster_state ) 2>/dev/null || true
-			aba_debug "Created .install-complete marker (post-command)."
-		fi
-	}
-
-	# Auto-detect install completion for commands that operate on installed clusters
+	# Auto-detect install completion. An ISO with no .install-started is not probed.
 	case $cur_target in
 		day2|day2-ntp|day2-osus|day2-virt|upgrade|upgrade-mon|shutdown|startup|rescue|unstick)
-			_cn=$(basename "$PWD")
-			_bd=$(grep '^base_domain=' cluster.conf 2>/dev/null | head -1 | cut -d= -f2 | sed 's/[[:space:]]*#.*//' | xargs)
-			_kc=$(cluster_kubeconfig "$_cn" "$_bd" 2>/dev/null)
-			if [[ ! -f .install-complete && -n "$_kc" ]]; then
+			if cluster_install_pending "$PWD"; then
 				for _aci_try in 1 2 3; do
 					auto_complete_install "$PWD" 2>/dev/null || true
 					[[ -f .install-complete ]] && break
 					[[ $_aci_try -lt 3 ]] && sleep 5
 				done
-			fi
-			# If still not marked after auto-detect, warn and ask
-			if [[ ! -f .install-complete && -n "$_kc" ]]; then
-				aba_warn "Cluster has not completed installation."
-				ask "Cluster has not completed installation, continue anyway" || exit 1
+				# Still installing. Ask before talking to a cluster that is not ready.
+				if [[ ! -f .install-complete ]]; then
+					aba_warn "Cluster has not completed installation."
+					ask "Cluster has not completed installation, continue anyway" || exit 1
+				fi
 			fi
 			;;
 	esac
@@ -1887,23 +2095,36 @@ if [ "$cur_target" ]; then
 			$ABA_ROOT/scripts/show-cluster-login.sh
 			exit
 		;;
+		setpassword)
+			# A password on the command line would be ignored and left in the shell history.
+			if [ -n "${BUILD_COMMAND:-}" ]; then
+				aba_abort "setpassword reads the new password from standard input." \
+					"Pipe it in: printf '%s\n' '<password>' | aba -d <cluster> setpassword"
+			fi
+			$ABA_ROOT/scripts/cluster-set-password.sh
+			exit
+		;;
 		shell)
 			source <(normalize-cluster-conf)
-			_kc=$(cluster_kubeconfig 2>/dev/null)
-			[ -z "$_kc" ] && _kc="$PWD/iso-agent-based/auth/kubeconfig"
-			echo "export KUBECONFIG=$_kc"
+			# iso-agent-based/kubeconfig in this cluster directory, overwritten
+			# each time. The user can open that path. It is not auth/kubeconfig
+			# or auth.backup: an expiring token must not become their current
+			# context. ~/.aba/tmp is an ABA working area and is not shown.
+			# --no-api: the admin certificate is already in that file. Reaching
+			# the API is aba startup's retry, once the machines are on.
+			use_cluster_auth --keep --no-api || aba_abort "No kubeconfig found. Is the cluster installed?"
+			printf 'export KUBECONFIG=%q\n' "$KUBECONFIG"
 			exit
 		;;
 	terminal|term)
 		exec $ABA_ROOT/scripts/cluster-terminal.sh
 	;;
-	getco)
+		getco)
 			ensure_oc
 			source <(normalize-cluster-conf)
-			_kc=$(cluster_kubeconfig 2>/dev/null)
-			[ -z "$_kc" ] && _kc="$PWD/iso-agent-based/auth/kubeconfig"
-			cluster_api_reachable "$_kc" || aba_abort "Cluster API is not reachable. Is the cluster running?"
-			OC="oc --kubeconfig $_kc"
+			use_cluster_auth || aba_abort "No kubeconfig found. Is the cluster installed?"
+			cluster_api_reachable "$KUBECONFIG" || aba_abort "Cluster API is not reachable. Is the cluster running?"
+			OC="oc --kubeconfig $KUBECONFIG"
 			aba_debug "Running: $OC get clusterversion"
 			$OC get clusterversion
 			echo
@@ -1926,25 +2147,25 @@ if [ "$cur_target" ]; then
 		day2)
 			_rc=0
 			$ABA_ROOT/scripts/day2.sh || _rc=$?
-			[ "$_rc" -eq 0 ] && _post_check_install
+			[ "$_rc" -eq 0 ] && auto_complete_install "$PWD"
 			exit $_rc
 		;;
 		day2-ntp)
 			_rc=0
 			$ABA_ROOT/scripts/day2-config-ntp.sh || _rc=$?
-			[ "$_rc" -eq 0 ] && _post_check_install
+			[ "$_rc" -eq 0 ] && auto_complete_install "$PWD"
 			exit $_rc
 		;;
 		day2-osus)
 			_rc=0
 			$ABA_ROOT/scripts/day2-config-osus.sh || _rc=$?
-			[ "$_rc" -eq 0 ] && _post_check_install
+			[ "$_rc" -eq 0 ] && auto_complete_install "$PWD"
 			exit $_rc
 		;;
 		day2-virt)
 			_rc=0
 			$ABA_ROOT/scripts/day2-config-virt.sh || _rc=$?
-			[ "$_rc" -eq 0 ] && _post_check_install
+			[ "$_rc" -eq 0 ] && auto_complete_install "$PWD"
 			exit $_rc
 		;;
 		upgrade)
@@ -1957,7 +2178,7 @@ if [ "$cur_target" ]; then
 			[ "$upgrade_allow_not_recommended" ] && upgrade_args+=($upgrade_allow_not_recommended)
 			_rc=0
 			$ABA_ROOT/scripts/cluster-upgrade.sh "${upgrade_args[@]}" || _rc=$?
-			[ "$_rc" -eq 0 ] && _post_check_install
+			[ "$_rc" -eq 0 ] && auto_complete_install "$PWD"
 
 			# --wait: keep monitoring until the upgrade completes
 			if [ "$upgrade_wait" ] && [ "$_rc" -eq 0 ]; then

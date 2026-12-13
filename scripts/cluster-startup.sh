@@ -20,16 +20,14 @@ fi
 "$ABA_ROOT/scripts/progress-plan.sh" cluster-startup
 aba_progress "START|su_power"
 
-# Resolve kubeconfig (prefer externalized state under ~/.aba/, fall back to local)
-_kc=$(cluster_kubeconfig)
-if [ -z "$_kc" ]; then
+# Private copy of the install kubeconfig. The admin certificate is the context.
+if ! use_cluster_auth; then
 	aba_progress "FAIL|su_power"
 	aba_progress "ERROR|Cluster not installed"
 	aba_progress "DETAIL|Cannot find kubeconfig"
 	aba_progress "NEXT|Run '$(aba_cmd install)' to install this cluster"
 	aba_abort "Cluster not installed! Cannot find kubeconfig. Run '$(aba_cmd install)' to install this cluster."
 fi
-export KUBECONFIG="$_kc"
 
 #aba_info "Ensuring CLI binaries are installed"
 "$ABA_ROOT/scripts/cli-install-all.sh" --wait oc
@@ -87,8 +85,13 @@ _bm_startup_stop() {
 	exit 1
 }
 
+# Power-on is only the ask or the BMC power command. The API wait is the
+# next progress step. Waiting here left "Wait for Cluster API" at N/A and
+# the bar at 0% for the whole 20 minutes.
+_bm_api_down=
 if [ "$platform" = "bm" ]; then
 	if ! _cluster_startup_api_up; then
+		_bm_api_down=1
 		if bmc_has_hosts; then
 			# ask -y: Enter and ask=false power the nodes on.
 			# aba -y sets ASK_OVERRIDE, so ask() answers yes and powers them on too.
@@ -97,18 +100,6 @@ if [ "$platform" = "bm" ]; then
 		# No BMC hosts: still prompt when ask=false. aba -y answers yes and waits.
 		elif ! ask -y --always "$(_bm_startup_ask)"; then
 			_bm_startup_stop
-		fi
-		aba_info "Waiting for cluster API endpoint to become alive at $server_url ..."
-		_wait_rc=0
-		aba_wait_show "Waiting for cluster API (Ctrl-C to abort)" 5 1200 _cluster_startup_api_up || _wait_rc=$?
-		if [ "$_wait_rc" -eq 130 ] || [ "$_wait_rc" -eq 143 ]; then
-			aba_info "Aborted. Power on the servers and re-run 'aba startup' to uncordon nodes."
-			exit 0
-		elif [ "$_wait_rc" -ne 0 ]; then
-			aba_progress "FAIL|su_power"
-			aba_progress "ERROR|Cluster API not available at $server_url after 20 min"
-			aba_progress "NEXT|Power on all servers and try again"
-			aba_abort "Cluster API not available at $server_url after 20 min. Power on all servers and try again."
 		fi
 	fi
 elif [ "$platform" = "vmw" ] || [ "$platform" = "kvm" ]; then
@@ -124,8 +115,25 @@ else
 	aba_abort "Unknown platform '$platform' in aba.conf"
 fi
 
-# Have quick check if endpoint is available (cluster may already be running)
-if ! curl --connect-timeout 10 --retry 2 -skIL "$server_url" >/dev/null; then
+aba_progress "DONE|su_power"
+aba_progress "START|su_api"
+
+# Bare metal already probed the API. That probe failed, so wait here, on
+# su_api, instead of probing once more and skipping the step label.
+if [ "$_bm_api_down" ]; then
+	aba_info "Waiting for cluster API endpoint to become alive at $server_url ..."
+	_wait_rc=0
+	aba_wait_show "Waiting for cluster API (Ctrl-C to abort)" 5 1200 _cluster_startup_api_up || _wait_rc=$?
+	if [ "$_wait_rc" -eq 130 ] || [ "$_wait_rc" -eq 143 ]; then
+		aba_info "Aborted. Power on the servers and re-run 'aba startup' to uncordon nodes."
+		exit 0
+	elif [ "$_wait_rc" -ne 0 ]; then
+		aba_progress "FAIL|su_api"
+		aba_progress "ERROR|Cluster API not available at $server_url after 20 min"
+		aba_progress "NEXT|Power on all servers and try again"
+		aba_abort "Cluster API not available at $server_url after 20 min. Power on all servers and try again."
+	fi
+elif ! curl --connect-timeout 10 --retry 2 -skIL "$server_url" >/dev/null; then
 	aba_info "Waiting for cluster API endpoint to become alive at $server_url ..."
 	_wait_rc=0
 	aba_wait_show "Waiting for cluster API (Ctrl-C to abort)" 5 600 _cluster_startup_wait_api || _wait_rc=$?
@@ -133,7 +141,7 @@ if ! curl --connect-timeout 10 --retry 2 -skIL "$server_url" >/dev/null; then
 		aba_info "Aborted. Re-run 'aba startup' to uncordon nodes and complete startup."
 		exit 0
 	elif [ "$_wait_rc" -ne 0 ]; then
-		aba_progress "FAIL|su_power"
+		aba_progress "FAIL|su_api"
 		aba_progress "ERROR|Cluster API not available at $server_url after 10 min"
 		aba_progress "NEXT|Check that VMs are powered on: aba ls"
 		aba_progress "NEXT|Check cluster health"
@@ -144,8 +152,9 @@ fi
 
 OC="oc --kubeconfig $KUBECONFIG"
 
-aba_progress "DONE|su_power"
-aba_progress "START|su_api"
+# The copy was armed before the API was up, so a rejected certificate could
+# not fall back to auth.backup then. The API is up now.
+_aba_auth_try_backup "$KUBECONFIG"
 
 # Auth check — abort immediately if we can't authenticate (expired certs, bad creds, etc.)
 aba_debug "Running: $OC whoami --request-timeout=10s"
@@ -154,9 +163,9 @@ if ! _oc_err=$($OC whoami --request-timeout='10s' 2>&1 >/dev/null); then
 	aba_progress "FAIL|su_api"
 	aba_progress "ERROR|Cannot authenticate to cluster at $server_url"
 	[ -n "$_oc_err" ] && aba_progress "DETAIL|$_oc_err"
-	aba_progress "NEXT|Check if cluster certificates have expired"
+	aba_progress "NEXT|The admin certificate in the cluster kubeconfig was not accepted"
 	aba_abort "Cannot authenticate to cluster at $server_url" \
-		"If certificates have expired, see: https://docs.redhat.com/en/documentation/openshift_container_platform/4.17/html/backup_and_restore/control-plane-backup-and-restore#dr-recovering-expired-certs"
+		"Authentication failed. The admin certificate and auth.backup were not accepted."
 fi
 
 _cluster_startup_oc_get_nodes() {
@@ -242,7 +251,7 @@ check_and_approve_csrs() {
 
 (check_and_approve_csrs) &>/dev/null & 
 pid=$!
-trap '_rc=$?; trap - ERR; kill $pid &>/dev/null; wait $pid 2>/dev/null; exit $_rc' EXIT
+trap '_rc=$?; release_cluster_auth; trap - ERR; kill $pid &>/dev/null; wait $pid 2>/dev/null; exit $_rc' EXIT
 
 aba_progress "DONE|su_nodes"
 

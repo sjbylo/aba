@@ -19,6 +19,54 @@ VERBOSE=0
 PASS=0
 FAIL=0
 _cleanup_files=()
+_deps_aside_dir=""
+_deps_moved=()
+_planted=""
+
+# Older cases count only the operators that were named. A dependency file
+# already on this machine would add more, so it is set aside until the end.
+_stash_deps() {
+	local f base
+	_deps_aside_dir=$(mktemp -d /tmp/test-isc-deps-XXXXXX)
+	shopt -s nullglob
+	for f in "$ABA_ROOT"/.index/*-operator-deps-v* "$ABA_ROOT"/catalogs/*-operator-deps-v*; do
+		[ -f "$f" ] || continue
+		base=$(basename "$f")
+		if [[ "$f" == "$ABA_ROOT/.index/"* ]]; then
+			mv "$f" "$_deps_aside_dir/index-$base"
+			_deps_moved+=("index:$base")
+		else
+			mv "$f" "$_deps_aside_dir/catalogs-$base"
+			_deps_moved+=("catalogs:$base")
+		fi
+	done
+	shopt -u nullglob
+}
+
+_restore_deps() {
+	local item kind base dest src
+	if [ -n "${_planted:-}" ] && [ -f "${_planted:-}" ]; then
+		rm -f "$_planted"
+	fi
+	if [ ${#_deps_moved[@]} -gt 0 ]; then
+		for item in "${_deps_moved[@]}"; do
+			kind=${item%%:*}
+			base=${item#*:}
+			if [ "$kind" = index ]; then
+				dest="$ABA_ROOT/.index/$base"
+				src="$_deps_aside_dir/index-$base"
+			else
+				dest="$ABA_ROOT/catalogs/$base"
+				src="$_deps_aside_dir/catalogs-$base"
+			fi
+			[ -e "$dest" ] || mv "$src" "$dest"
+		done
+	fi
+	[ -n "${_deps_aside_dir:-}" ] && rm -rf "$_deps_aside_dir"
+	_deps_aside_dir=""
+	_planted=""
+	_deps_moved=()
+}
 
 # --- test helpers ---
 
@@ -156,7 +204,9 @@ generate_isc() {
 	# Run in mirror/ with force to always regenerate
 	local rc=0
 	_isc_stderr="$tmpdir/stderr.log"
-	(cd "$MIRROR_DIR" && INFO_ABA= "$ABA_ROOT/scripts/reg-create-imageset-config.sh" -f force) \
+	# Unset INFO_ABA stays quiet, matching the old explicit empty value.
+	# A caller that exported INFO_ABA=1 wants the required-by lines.
+	(cd "$MIRROR_DIR" && INFO_ABA="${INFO_ABA-}" "$ABA_ROOT/scripts/reg-create-imageset-config.sh" -f force) \
 		2>"$_isc_stderr" || rc=$?
 
 	# Restore original configs immediately
@@ -178,6 +228,7 @@ generate_isc() {
 }
 
 final_cleanup() {
+	_restore_deps
 	for d in "${_cleanup_files[@]}"; do
 		rm -rf "$d"
 	done
@@ -224,6 +275,7 @@ fi
 echo "ISC Generation Functional Tests"
 echo "Using OCP version: $OCP_VER (indexes: v$OCP_MAJOR)"
 echo ""
+_stash_deps
 
 # ============================================================================
 echo "=== Test 1: Basic ISC — no operators ==="
@@ -492,6 +544,81 @@ assert_contains "cincinnati has v1 channel" "$_isc" 'name: "v1"'
 assert_contains "cli-manager has tech-preview channel" "$_isc" 'name: "tech-preview"'
 
 [[ $VERBOSE -eq 1 ]] && echo "--- ISC ---" && cat "$_isc" && echo "---"
+
+# ============================================================================
+echo ""
+echo "=== Test 14: required operators are added to the image set ==="
+# ============================================================================
+_idx="$ABA_ROOT/.index/redhat-operator-index-v${OCP_MAJOR}"
+if ! grep -q '^devworkspace-operator ' "$_idx" || ! grep -q '^local-storage-operator ' "$_idx"; then
+	FAIL=$(( FAIL + 1 ))
+	echo "  FAIL: v${OCP_MAJOR} index is missing devworkspace-operator or local-storage-operator"
+else
+	_planted="$ABA_ROOT/.index/redhat-operator-deps-v${OCP_MAJOR}"
+	printf '%s\n' \
+		'web-terminal devworkspace-operator' \
+		'devworkspace-operator local-storage-operator' \
+		> "$_planted"
+	export INFO_ABA=1
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=" "ops=web-terminal" "excl_platform=" "excl_operators=" "excl_additional="
+	assert_contains "Has web-terminal" "$_isc" "name: web-terminal"
+	assert_contains "Has devworkspace-operator" "$_isc" "name: devworkspace-operator"
+	assert_contains "Has local-storage-operator" "$_isc" "name: local-storage-operator"
+	assert_eq "devworkspace-operator once" "1" "$(count_in_file 'name: devworkspace-operator' "$_isc")"
+	assert_eq "local-storage-operator once" "1" "$(count_in_file 'name: local-storage-operator' "$_isc")"
+	assert_eq "Three operators" "3" "$(count_operators "$_isc")"
+	if grep -q 'Adding devworkspace-operator (required by web-terminal)' "$_isc_stderr" \
+		&& grep -q 'Adding local-storage-operator (required by devworkspace-operator)' "$_isc_stderr"; then
+		PASS=$(( PASS + 1 ))
+		echo "  PASS: Says which operator required the dependency"
+	else
+		FAIL=$(( FAIL + 1 ))
+		echo "  FAIL: Missing required-by message"
+		[[ $VERBOSE -eq 1 ]] && cat "$_isc_stderr"
+	fi
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=" "ops=web-terminal" "excl_platform=" "excl_operators=" "excl_additional="
+	assert_eq "Second run still lists devworkspace-operator once" "1" "$(count_in_file 'name: devworkspace-operator' "$_isc")"
+	unset INFO_ABA
+
+	# The whole catalog is already included. The dependency file is not read.
+	printf '%s\n' 'web-terminal zz-not-a-package' > "$_planted"
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=all" "ops=" "excl_platform=" "excl_operators=" "excl_additional="
+	assert_not_contains "op_sets=all ignores the dependency file" "$_isc" "zz-not-a-package"
+	if grep -q 'zz-not-a-package' "$_isc_stderr"; then
+		FAIL=$(( FAIL + 1 ))
+		echo "  FAIL: op_sets=all mentioned the dependency"
+	else
+		PASS=$(( PASS + 1 ))
+		echo "  PASS: op_sets=all does not mention the dependency"
+	fi
+
+	# A required name that is not in the index is skipped.
+	printf '%s\n' 'web-terminal zz-not-in-catalog' > "$_planted"
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=" "ops=web-terminal" "excl_platform=" "excl_operators=" "excl_additional="
+	assert_contains "Has web-terminal" "$_isc" "name: web-terminal"
+	assert_not_contains "Unknown requirement is not added" "$_isc" "zz-not-in-catalog"
+	assert_eq "Only the named operator" "1" "$(count_operators "$_isc")"
+	if grep -q "Operator 'zz-not-in-catalog' (required by 'web-terminal') not found" "$_isc_stderr"; then
+		PASS=$(( PASS + 1 ))
+		echo "  PASS: Unknown requirement is warned and skipped"
+	else
+		FAIL=$(( FAIL + 1 ))
+		echo "  FAIL: Unknown requirement produced no warning"
+		[[ $VERBOSE -eq 1 ]] && cat "$_isc_stderr"
+	fi
+
+	# No dependency file leaves the image set as the names that were typed.
+	rm -f "$_planted"
+	_planted=""
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=" "ops=web-terminal" "excl_platform=" "excl_operators=" "excl_additional="
+	assert_contains "Has web-terminal" "$_isc" "name: web-terminal"
+	assert_not_contains "No dependency file does not add devworkspace-operator" "$_isc" "devworkspace-operator"
+	assert_eq "Only the named operator without a dependency file" "1" "$(count_operators "$_isc")"
+
+	# This script rewrites mirror/data/imageset-config.yaml. Leave the ocp set,
+	# which is what the cases above already checked, not the one-operator case.
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=ocp" "ops=" "excl_platform=" "excl_operators=" "excl_additional=" >/dev/null
+fi
 
 # ============================================================================
 # Summary

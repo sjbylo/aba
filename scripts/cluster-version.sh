@@ -15,11 +15,10 @@ ensure_oc
 
 source <(normalize-cluster-conf)
 
-_kc=$(cluster_kubeconfig)
-[ -z "$_kc" ] && aba_abort "kubeconfig not found for this cluster"
+use_cluster_auth || aba_abort "kubeconfig not found for this cluster"
 
-cluster_api_reachable "$_kc" || exit 0
+cluster_api_reachable "$KUBECONFIG" || exit 0
 
-oc --kubeconfig "$_kc" --request-timeout=10s get clusterversion version \
+oc --kubeconfig "$KUBECONFIG" --request-timeout=10s get clusterversion version \
 	-o 'jsonpath={.status.history[?(@.state=="Completed")].version}' 2>/dev/null \
 	| awk '{print $1}'

@@ -99,6 +99,7 @@ aba_progress "DONE|ci_mon"
 
 # --- Externalize cluster state (ADR-007) ---
 externalize_cluster_state
+remove_previous_iso_kubeconfig
 
 source <(normalize-aba-conf)
 source <(normalize-cluster-conf)

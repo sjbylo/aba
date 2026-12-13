@@ -87,6 +87,10 @@ cmd_build() {
 
 	if [ ${#versions[@]} -eq 0 ]; then
 		cp "$ABA_ROOT"/catalogs/*-operator-index-v* "$builddir/catalogs/"
+		for f in "$ABA_ROOT"/catalogs/*-operator-deps-v*; do
+			[ -f "$f" ] || continue
+			cp "$f" "$builddir/catalogs/"
+		done
 	else
 		for ver in "${versions[@]}"; do
 			local found=0
@@ -94,6 +98,10 @@ cmd_build() {
 				[ -f "$f" ] && cp "$f" "$builddir/catalogs/" && found=1
 			done
 			[ $found -eq 0 ] && echo "Warning: no catalogs found for version $ver" >&2
+			for f in "$ABA_ROOT"/catalogs/*-operator-deps-v"${ver}"; do
+				[ -f "$f" ] || continue
+				cp "$f" "$builddir/catalogs/"
+			done
 		done
 	fi
 

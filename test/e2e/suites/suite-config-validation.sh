@@ -310,6 +310,50 @@ e2e_run "Restore aba.conf and mirror.conf" \
 test_end 0
 
 # ============================================================================
+# 5b. ops=web-terminal adds devworkspace-operator to the image set
+# ============================================================================
+# multicluster-engine above is already named in operator-set-acm. This case
+# is the requirement that is not in the ops= line. A cached catalog download
+# does not re-run, and a host with no internet must not be sent to the
+# registry, so the one known edge is recorded here when the file lacks it.
+test_begin "ops=web-terminal adds its required operator"
+
+e2e_run "Backup aba.conf and mirror.conf" \
+	"cp aba.conf aba.conf.bak && cp mirror/mirror.conf mirror/mirror.conf.bak"
+
+e2e_run "Set ops=web-terminal and clear op_sets" \
+	"sed -i 's/^op_sets=.*/op_sets=/' aba.conf && sed -i 's/^ops=.*/ops=web-terminal/' aba.conf && sed -i '/^op_sets=/d;/^ops=/d' mirror/mirror.conf"
+
+e2e_run "Record the web-terminal requirement when the catalog file lacks it" \
+	"ver=\$(grep '^ocp_version=' aba.conf | head -1 | cut -d= -f2 | cut -d. -f1,2); f=\".index/redhat-operator-deps-v\$ver\"; mkdir -p .index; if [ ! -f \"\$f.e2e-bak\" ] && [ ! -f \"\$f.e2e-missing\" ]; then if [ -f \"\$f\" ]; then cp \"\$f\" \"\$f.e2e-bak\"; else : > \"\$f.e2e-missing\"; fi; fi; grep -qx 'web-terminal devworkspace-operator' \"\$f\" 2>/dev/null || echo 'web-terminal devworkspace-operator' >> \"\$f\""
+
+e2e_run "Generate ISC for ops=web-terminal" \
+	"aba --force -d mirror imagesetconf"
+
+e2e_run "ISC names web-terminal" \
+	"grep -q 'name: web-terminal' mirror/data/imageset-config.yaml"
+
+e2e_run "ISC names devworkspace-operator required by web-terminal" \
+	"grep -q 'name: devworkspace-operator' mirror/data/imageset-config.yaml"
+
+e2e_run "devworkspace-operator appears once" \
+	"test \"\$(grep -c 'name: devworkspace-operator' mirror/data/imageset-config.yaml)\" = 1"
+
+e2e_run_must_fail "ISC does not include the rest of the ocp set" \
+	"grep -q 'name: cincinnati-operator' mirror/data/imageset-config.yaml"
+
+e2e_run "aba.conf ops stays the name that was typed" \
+	"grep -qx 'ops=web-terminal' aba.conf"
+
+e2e_run "Restore the dependency file" \
+	"ver=\$(grep '^ocp_version=' aba.conf | head -1 | cut -d= -f2 | cut -d. -f1,2); f=\".index/redhat-operator-deps-v\$ver\"; if [ -f \"\$f.e2e-missing\" ]; then rm -f \"\$f\" \"\$f.e2e-missing\"; elif [ -f \"\$f.e2e-bak\" ]; then mv \"\$f.e2e-bak\" \"\$f\"; fi"
+
+e2e_run "Restore aba.conf and mirror.conf" \
+	"cp aba.conf.bak aba.conf && cp mirror/mirror.conf.bak mirror/mirror.conf && rm -f aba.conf.bak mirror/mirror.conf.bak"
+
+test_end 0
+
+# ============================================================================
 # 6. cluster.conf CLI flag override (re-run aba cluster -n with different flags)
 # ============================================================================
 test_begin "cluster.conf CLI flag override"

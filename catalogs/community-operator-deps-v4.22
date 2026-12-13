@@ -1,0 +1,15 @@
+dbaas-operator ack-rds-controller
+eclipse-che devworkspace-operator
+krkn-operator-acm krkn-operator
+kuadrant-operator authorino-operator
+kuadrant-operator cert-manager
+kuadrant-operator dns-operator
+kuadrant-operator limitador-operator
+l5-operator crunchy-postgres-operator
+ndmspc-operator keycloak-operator
+ndmspc-operator knative-operator
+ndmspc-operator sailoperator
+pelorus-operator grafana-operator
+pelorus-operator prometheus
+rabbitmq-messaging-topology-operator rabbitmq-cluster-operator
+silicom-sts-operator special-resource-operator

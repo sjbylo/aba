@@ -74,7 +74,10 @@ echo "--- Group 2: Dispatch from cluster dir (sno/) ---"
 
 # 2a. 'aba shell' outputs the KUBECONFIG export
 out=$(aba --dir sno shell 2>&1 || true)
-if echo "$out" | grep -q "export KUBECONFIG=.*iso-agent-based/auth/kubeconfig"; then
+# The path aba shell prints is the working file in the cluster directory.
+# The stored install kubeconfig stays out of that export.
+if echo "$out" | grep -q "export KUBECONFIG=.*iso-agent-based/kubeconfig" \
+	&& ! echo "$out" | grep -q "iso-agent-based/auth/kubeconfig"; then
 	test_pass "'aba --dir sno shell' outputs KUBECONFIG path"
 else
 	test_fail "'aba --dir sno shell' unexpected output: $(echo "$out" | tail -3)"

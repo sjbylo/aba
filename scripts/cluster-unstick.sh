@@ -15,12 +15,11 @@ ensure_oc
 
 source <(normalize-cluster-conf)
 
-_kc=$(cluster_kubeconfig)
-[ -z "$_kc" ] && aba_abort "kubeconfig not found for this cluster"
+use_cluster_auth || aba_abort "kubeconfig not found for this cluster"
 
-cluster_api_reachable "$_kc" || aba_abort "Cluster API is not reachable. Is the cluster running?"
+cluster_api_reachable "$KUBECONFIG" || aba_abort "Cluster API is not reachable. Is the cluster running?"
 
-OC="oc --kubeconfig $_kc"
+OC="oc --kubeconfig $KUBECONFIG"
 
 STUCK_THRESHOLD=300  # 5 minutes in seconds
 

@@ -143,8 +143,9 @@ sleep 3
 tui_assert_appears "Test Progress\|progress\|Install packages" "Progress dialog appeared" 10
 tui_screenshot "pi-a1-progress"
 
-# A2: Wait for completion (all steps done)
-tui_assert_appears "All steps completed\|Succeeded\|Done\|Output" "Progress completed" 30
+# A2: Wait for the success dialog. "Succeeded" is already on the live gauge
+# while a later step is still running, and that used to count as completion.
+if tui_assert_appears "All steps completed" "Progress completed" 30; then
 tui_screenshot "pi-a2-completed"
 
 _scr=$(tui_capture)
@@ -217,6 +218,7 @@ tui_assert_contains "Done\|All steps" "Back at success dialog after pager"
 # A9: Dismiss with Done
 tui_keys Enter
 sleep 2
+fi
 
 # ============================================================================
 # Test B: Failed progress — error path
@@ -321,12 +323,11 @@ $_TUI_SSH "chmod +x /tmp/aba-progress-test-slow.sh"
 $_TUI_SSH "tmux kill-session -t $_TUI_SESSION 2>/dev/null; true"
 $_TUI_SSH "tmux new-session -d -s $_TUI_SESSION -x $_TUI_WIDTH -y $_TUI_HEIGHT \
 	'bash /tmp/aba-progress-wrapper.sh \"bash /tmp/aba-progress-test-slow.sh\" \"Test Live\"; sleep 30'"
-sleep 5
 
-# C1: Verify progress is showing
-_scr=$(tui_capture)
-if echo "$_scr" | grep -qi "First step\|Second step\|Progress\|Test Live"; then
-	tui_pass "Progress dialog running" "$_scr"
+# C1: The dialog is not painted at 5s. Wait for the step text the screenshot
+# already showed on the failed run. Do not treat a bare gauge word as success.
+if tui_wait_for "First step\|Second step\|Test Live" 30; then
+	tui_pass "Progress dialog running" "$_TUI_WAIT_PANE"
 else
 	echo "  ✗ FAIL: Progress dialog state unclear"
 	_TUI_FAIL=$(( _TUI_FAIL + 1 ))

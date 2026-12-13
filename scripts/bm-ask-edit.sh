@@ -141,7 +141,7 @@ _bm_mac_report() {
 	_rpt=$(macs_report)
 	if _bm_in_tui; then
 		_rpt=${_rpt/macs.conf:/MAC addresses (macs.conf):}
-		_rpt=${_rpt// — missing slots are ${BM_MAC_PLACEHOLDER}/}
+		_rpt=${_rpt//$'\n  missing slots are ${BM_MAC_PLACEHOLDER}'/}
 	fi
 	printf '%s\n' "$_rpt"
 }

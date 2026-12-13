@@ -566,7 +566,10 @@ if [ "$CLI_COMMAND" = "restart" ]; then
 	_source_tar=""
 	if [ -n "${CLI_DEV:-}" ]; then
 		echo "  [3/4] Developer deploy: source + harness ..."
-		_source_tar=$(_make_source_tar "$_ABA_ROOT")
+		_source_tar=$(_make_source_tar "$_ABA_ROOT") || {
+			echo "    FAILED to build source tarball" >&2
+			exit 1
+		}
 		_deploy_size=$(du -h "$_source_tar" | cut -f1)
 		echo "    Source tarball: $_deploy_size"
 	else

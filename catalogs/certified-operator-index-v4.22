@@ -12,11 +12,12 @@ appdynamics-operator AppDynamics Operator for Kubernetes alpha
 appian-operator Appian operator alpha
 appsentinels-sslsniffer-operator AppSentinels SSL Sniffer alpha
 aqua-operator-certified Aqua Security Operator 2022.4
+aviz-operator Aviz Operator alpha
 axera-operator Axera Microsegmentation & NDR alpha
 cfm-operator Cloudera Flow Management - Kubernetes Operator for Apache NiFi stable
 cilium-enterprise Isovalent Enterprise for Cilium 1.16
 cisco-intersight Cisco Intersight stable
-clife Isovalent Networking for Kubernetes 1.19
+clife Isovalent Networking for Kubernetes 1.20
 cloudcasa-operator CloudCasa Operator stable
 cloudera-streams-messaging-kubernetes-operator Cloudera Streams Messaging - Kubernetes Operator for Apache Kafka stable
 cloudnative-pg CloudNativePG stable-v1
@@ -83,6 +84,7 @@ infoscale-sds-operator InfoScale™ SDS Operator fast
 instana-agent-operator Instana Agent Operator stable
 intel-device-plugins-operator Intel Device Plugins Operator stable
 intel-tdx-dcap-operator Intel TDX DCAP Operator stable
+iomete-operator IOMETE Operator stable
 ipm-controller Intel® Infrastructure Power Manager stable
 k10-kasten-operator-rhmp Veeam Kasten stable
 k8s-triliovault Trilio for Kubernetes 5.4.x

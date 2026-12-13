@@ -66,6 +66,9 @@ run_test() {
 	sed -i "s/^excl_operators=.*/excl_operators=$excl_o/" "$_tmp/aba.conf"
 	sed -i "s/^excl_additional=.*/excl_additional=$excl_a/" "$_tmp/aba.conf"
 	sed -i "s/^op_sets=.*/op_sets=$ops_val/" "$_tmp/aba.conf"
+	# The copied aba.conf may list operators in ops=. This test uses op_sets
+	# as the only "operators configured" switch.
+	sed -i "s/^ops=.*/ops=/" "$_tmp/aba.conf"
 
 	if [ "$imgs" = "yes" ]; then
 		echo "registry.redhat.io/ubi9/ubi-micro:latest" > "$_tmp/images.conf"

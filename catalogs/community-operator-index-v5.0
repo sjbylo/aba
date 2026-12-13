@@ -73,6 +73,7 @@ ack-ssm-controller AWS Controllers for Kubernetes - Amazon SSM alpha
 ack-wafv2-controller AWS Controllers for Kubernetes - Amazon WAFV2 alpha
 aerospike-kubernetes-operator Aerospike Kubernetes Operator stable
 ahv-to-ove-operator AHV to OVE Migration Operator alpha
+aibom-operator Project AIBOM alpha
 airflow-helm-operator Airflow Helm Operator alpha
 alvearie-imaging-ingestion Alvearie Imaging Ingestion Operator alpha
 analytics-operator Observability Analytics alpha
@@ -92,6 +93,7 @@ attune Attune stable
 authorino-operator Authorino Operator stable
 automotive-infra Automotive-CI alpha
 aws-efs-operator AWS EFS Operator stable
+aws-neuron-operator Aws Neuron Operator Fast
 awss3-operator-registry AWS S3 Operator alpha
 azure-service-operator Azure Service Operator stable
 beegfs-csi-driver-operator BeeGFS CSI Driver stable
@@ -157,6 +159,7 @@ hyperfoil-bundle Hyperfoil alpha
 ibmcloud-operator IBM Cloud Operator stable
 ibm-security-verify-access-operator IBM Security Verify Access Operator stable
 ibm-spectrum-scale-csi-operator IBM Spectrum Scale CSI Plugin Operator stable
+infinispan Infinispan Operator stable
 integrity-shield-operator K8s Integrity Shield alpha-0.3.3
 ipfs-operator IPFS Operator alpha
 istio-workspace-operator Istio Workspace alpha
@@ -168,19 +171,23 @@ k8s-overcommit K8s Overcommit Operator stable
 kairos-operator Kairos Operator stable
 keda [DEPRECATED] KEDA alpha
 keepalived-operator Keepalived Operator alpha
+kepler-operator Kepler alpha
 keycloak-operator Keycloak Operator fast
 keycloak-permissions-operator Keycloak Permissions Operator alpha
 klusterlet Klusterlet stable
 kogito-operator Kogito 1.x
 koku-metrics-operator Koku Metrics Operator beta
 kollect Kollect stable
+konflux-operator Konflux stable-v0.2
 konveyor-operator Konveyor Operator konveyor-0.11
 korrel8r Korrel8r stable
 kubebrowser KubeBrowser Operator fast
 kubernetes-imagepuller-operator Kubernetes Image Puller Operator stable
 l5-operator L5 Operator alpha
+layer7-operator Layer7 Operator preview
 lbconfig-operator External Load-Balancer Configuration Operator beta
 lib-bucket-provisioner lib-bucket-provisioner alpha
+libredb-studio-operator LibreDB Studio alpha
 limitador-operator Limitador stable
 logging-operator Logging Operator beta
 logicmonitor-openshift-operator LogicMonitor Container Monitoring alpha
@@ -212,11 +219,12 @@ nsm-operator nsm-operator alpha
 oadp-operator OADP Operator stable
 observability-operator Observability Operator stable
 oci-ccm-operator oci-ccm-operator alpha
-oc-mirror oc-mirror Operator candidate-v0.1
+oc-mirror oc-mirror Operator stable-v0.2
 ocp-kea-dhcp Kea DHCP Operator alpha
 odoo-operator Odoo Operator alpha
 openclaw-operator OpenClaw Operator stable
 openebs OpenEBS alpha
+openshift-integration-operator OpenShift Integration Operator candidate-v0
 openshift-node-upgrade-mutex-operator OpenShift Node Upgrade Mutex Operator alpha
 openshift-qiskit-operator QiskitPlayground alpha
 opentelemetry-operator Community OpenTelemetry Operator alpha
@@ -231,12 +239,15 @@ prometheus-exporter-operator Prometheus Exporter Operator alpha
 prometheus Prometheus Operator beta
 pubsubplus-eventbroker-operator Solace PubSub+ Event Broker Operator stable
 pulp-operator Pulp Project beta
+rabbitmq-cluster-operator RabbitMQ-cluster-operator stable
+rabbitmq-messaging-topology-operator rabbitmq-messaging-topology-operator stable
 redis-operator Redis Operator stable
 redkey-operator Redkey Operator stable
 reportportal-operator reportportal-operator alpha
 resource-locker-operator Resource Locker Operator alpha
 rhoas-operator OpenShift Application Services (RHOAS) beta
 ripsaw benchmark-operator alpha
+rsct-operator RSCT Operator for IBM Power Systems alpha
 ruptura-operator Ruptura Operator stable
 sailoperator Sail Operator stable
 sap-commerce-operator SAP Commerce Operator alpha
@@ -275,6 +286,7 @@ universal-crossplane Upbound Universal Crossplane (UXP) stable
 varnish-operator Varnish Operator alpha
 vault-config-operator Vault Config Operator alpha
 verticadb-operator VerticaDB Operator v2-stable
+victoriametrics-operator VictoriaMetrics Operator beta
 volume-expander-operator Volume Expander Operator alpha
 wandb-operator Weights & Biases Operator stable
 windup-operator Windup Operator alpha

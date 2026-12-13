@@ -150,18 +150,49 @@ _bm_wait_agent() {
 
 _bm_set_cluster_name() {
 	local name="$1"
-	_scr=$(tui_capture)
-	# Exact field match — "Cluster name:.*sno" must not match sno4
-	if tui_cluster_name_is "$name" "$_scr"; then
-		return 0
-	fi
-	tui_keys N; sleep 0.4
-	tui_keys Enter; sleep 0.8
-	tui_keys C-u; sleep 0.2
-	$_TUI_SSH "tmux send-keys -t $_TUI_SESSION -l '$name'" 2>/dev/null
-	sleep 0.3
-	tui_keys Enter
-	tui_wait_gone "Enter cluster name" 8 || sleep 1
+	local _try _scr
+	# Return only when Basics shows this name and the input box is gone.
+	# The next step sends T. That key must not land in the name field.
+	for _try in 1 2 3; do
+		_scr=$(tui_capture)
+		# This yesno is --defaultno: Enter selects Back and the name never sticks.
+		if echo "$_scr" | grep -qi "Continue anyway"; then
+			tui_confirm_yes
+			sleep 0.8
+			continue
+		fi
+		if ! echo "$_scr" | grep -qi "Enter cluster name\|invalid cluster name" \
+			&& tui_cluster_name_is "$name" "$_scr"; then
+			return 0
+		fi
+		if echo "$_scr" | grep -qi "invalid cluster name"; then
+			tui_keys Enter
+			sleep 0.6
+			_scr=$(tui_capture)
+		fi
+		if ! echo "$_scr" | grep -qi "Enter cluster name"; then
+			tui_keys N; sleep 0.4
+			tui_keys Enter; sleep 0.8
+		fi
+		tui_keys C-u; sleep 0.2
+		$_TUI_SSH "tmux send-keys -t $_TUI_SESSION -l '$name'" 2>/dev/null
+		sleep 0.4
+		tui_keys Enter
+		if ! tui_wait_gone "Enter cluster name" 8; then
+			tui_keys Enter
+			tui_wait_gone "Enter cluster name" 5 || true
+		fi
+		_scr=$(tui_capture)
+		if echo "$_scr" | grep -qi "invalid cluster name"; then
+			tui_keys Enter
+			sleep 0.6
+			continue
+		fi
+		if tui_cluster_name_is "$name" "$_scr"; then
+			return 0
+		fi
+	done
+	return 1
 }
 
 # One unique MAC per line. prefix is the third octet (1a compact, 2a standard).
@@ -187,7 +218,12 @@ _bm_type_gates() {
 	}
 	_open_install
 	tui_wait_for "Basics\|Cluster Name\|Name" 10
-	_bm_set_cluster_name "$name"
+	if ! _bm_set_cluster_name "$name"; then
+		echo "  ✗ FAIL: $name was not set before choosing the type"
+		_TUI_FAIL=$(( _TUI_FAIL + 1 ))
+		tui_screenshot "bm-${name}-name"
+		return 0
+	fi
 	if tui_force_type "$_lab_type"; then
 		tui_pass "$name type is $_lab_type"
 	else
@@ -233,61 +269,12 @@ _bm_type_gates() {
 	tui_wait_for "Review\|Install" 15 || true
 	tui_keys Enter
 	sleep 2
-	# MAC check is asked during Generate configs. It may overlay the progress
-	# dialog, or only be visible via Output if the yesno is slow to appear.
-	_saw_ask=0
-	for _wa in $(seq 1 60); do
-		_scr=$(tui_capture)
-		# Live Output is closed with Space. q leaves this view up, and the
-		# log text contains "placeholder", which is not the yes/no dialog.
-		if echo "$_scr" | grep -q "ABA Live Output"; then
-			tui_keys Space
-			sleep 1
-			continue
-		fi
-		if echo "$_scr" | grep -qiE "Bare-metal MAC check|placeholder"; then
-			_saw_ask=1
-			break
-		fi
-		# Peek Output while Generate configs is stuck In Progress
-		if echo "$_scr" | grep -qi "Generate configs.*In Progress\|Overall Progress"; then
-			if (( _wa % 10 == 0 )); then
-				tui_keys Space 2>/dev/null || true
-				sleep 1
-				_scr=$(tui_capture)
-				tui_screenshot "bm-${name}-ask-output-${_wa}"
-				if echo "$_scr" | grep -q "ABA Live Output" \
-					&& echo "$_scr" | grep -qiE "Bare-metal MAC check|placeholder"; then
-					# The ask is in the log. Close the log and wait until the
-					# yes/no is the front dialog. Tab-Enter here hits Quit.
-					tui_keys Space
-					sleep 1
-					continue
-				fi
-				if echo "$_scr" | grep -q "ABA Live Output"; then
-					tui_keys Space
-					sleep 1
-				fi
-			fi
-		fi
-		sleep 3
-	done
-	# The yes/no is often only in Live Output on the last peek. Closing that
-	# view ends the loop, so the dialog on the next frame is never seen.
-	if [[ "$_saw_ask" -eq 0 ]]; then
-		for _extra in $(seq 1 20); do
-			_scr=$(tui_capture)
-			if echo "$_scr" | grep -q "ABA Live Output"; then
-				tui_keys Space
-				sleep 1
-				continue
-			fi
-			if echo "$_scr" | grep -qi "Bare-metal MAC check"; then
-				_saw_ask=1
-				break
-			fi
-			sleep 2
-		done
+	# The MAC question is a Yes/No dialog. The same words in the command log
+	# are not that dialog, and opening the log hides the buttons.
+	if tui_wait_button "No" 180; then
+		_saw_ask=1
+	else
+		_saw_ask=0
 	fi
 	if [[ "$_saw_ask" -eq 1 ]]; then
 		tui_pass "$name fresh placeholders ask"
@@ -386,11 +373,16 @@ _bm_fix_in_wizard() {
 	echo "--- $name: correct $need MACs in the wizard, then build the ISO ---"
 	_open_install
 	tui_wait_for "Basics\|Cluster Name\|Name" 15
-	_bm_set_cluster_name "$name"
-	tui_press_button "Next" || tui_keys Tab Enter
+	if ! _bm_set_cluster_name "$name"; then
+		echo "  ✗ FAIL: $name was not set before the MAC list"
+		_TUI_FAIL=$(( _TUI_FAIL + 1 ))
+		tui_screenshot "bm-${name}-name-fix"
+		return 0
+	fi
+	tui_press_button "Next"
 	sleep 2
 	tui_wait_for "Network\|Machine\|Starting" 15
-	tui_press_button "Next" || tui_keys Tab Enter
+	tui_press_button "Next"
 	sleep 2
 	tui_wait_for "Interface\|Ports\|MAC" 15
 	_bm_replace_macs "$@"
@@ -404,7 +396,7 @@ _bm_fix_in_wizard() {
 	else
 		tui_pass "$name accepts $need MACs" "$_scr"
 	fi
-	tui_press_button "Next" || tui_keys Tab Enter
+	tui_press_button "Next"
 	sleep 2
 	tui_wait_for "Review\|Install" 20 || true
 	tui_press_button "Install" || tui_keys Enter
@@ -457,7 +449,7 @@ _bm_fix_in_wizard() {
 	if [ "$_saw" -eq 1 ]; then
 		tui_pass "$name built the agent ISO"
 		# No servers for this cluster. No stops the run; the ISO is the result.
-		tui_press_button "No" 2>/dev/null || tui_keys Tab Enter 2>/dev/null || true
+		tui_press_button "No" || true
 		sleep 2
 		tui_press_button "Dismiss" 2>/dev/null || tui_press_button "Done" 2>/dev/null || tui_keys Enter 2>/dev/null || true
 		sleep 1
@@ -581,14 +573,14 @@ tui_wait_for "Review\|Install" 15
 tui_screenshot "bm-04-review"
 tui_keys Enter
 sleep 2
-if ! tui_wait_for "Bare-metal MAC check\|placeholder" 180; then
+if ! tui_wait_button "No" 180; then
 	echo "  ✗ FAIL: fresh placeholders did not ask"
 	_TUI_FAIL=$(( _TUI_FAIL + 1 ))
 	tui_screenshot "bm-04-no-ask"
 else
 	tui_pass "fresh placeholders ask"
 	tui_screenshot "bm-04-ask"
-	tui_press_button "No" || tui_keys Tab Enter
+	tui_press_button "No"
 	sleep 2
 fi
 

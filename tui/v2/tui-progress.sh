@@ -371,6 +371,9 @@ _tp_color_alerts() {
 			_path="${_line#"$_indent"}"
 			_line="${_indent}"$'\\Zb'"${_path}"$'\\Zn'
 		else
+			# Yes: and No: are the choice labels. Bold only the label.
+			_line=${_line//Yes:/\\ZbYes:\\Zn}
+			_line=${_line//No:/\\ZbNo:\\Zn}
 			# NOT READY contains the word READY. Hide it until READY is painted.
 			_line=${_line//NOT READY/$'\1'}
 			_line=${_line//PARTIAL/$'\2'}

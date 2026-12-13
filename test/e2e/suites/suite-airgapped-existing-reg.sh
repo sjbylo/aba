@@ -68,10 +68,7 @@ test_begin "Setup: install aba and configure"
 
 e2e_install_aba
 
-e2e_run "Remove oc-mirror caches (conN)" \
-    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror -prune -exec rm -rf {} +; sudo find /root /home -path '*/aba/*' -type d -name .oc-mirror -prune -exec rm -rf {} +"
-e2e_run_remote -q "Remove oc-mirror caches (disN)" \
-    "sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror -prune -exec rm -rf {} +; sudo find /root /home -path '*/aba/*' -type d -name .oc-mirror -prune -exec rm -rf {} +"
+suite_cleanup_oc_mirror_cache --remote
 
 suite_configure_aba
 suite_verify_aba_conf
@@ -83,7 +80,7 @@ e2e_run "Set VC_FOLDER" \
 e2e_run "Set NTP servers (IP only for install)" "aba --ntp $NTP_IP"
 e2e_run "Verify aba.conf: ntp_servers" "grep '^ntp_servers=.*$NTP_IP' aba.conf"
 e2e_run "Set operator sets" \
-    "echo kiali-ossm > templates/operator-set-abatest && aba --op-sets abatest"
+    "echo kiali-ossm > templates/operator-set-abatest && aba --op-set abatest"
 e2e_run "Verify aba.conf: op_sets" "grep '^op_sets=abatest' aba.conf"
 
 _e2e_delete_leftover_cluster_remote "$SNO"
@@ -97,7 +94,7 @@ e2e_run "Set VC_FOLDER (re-apply)" \
     "sed -i 's#^[# ]*VC_FOLDER=.*#VC_FOLDER=${VC_FOLDER:-/Datacenter/vm/aba-e2e}#g' vmware.conf"
 e2e_run "Set NTP servers (re-apply, IP only)" "aba --ntp $NTP_IP"
 e2e_run "Set operator sets (re-apply)" \
-    "echo kiali-ossm > templates/operator-set-abatest && aba --op-sets abatest"
+    "echo kiali-ossm > templates/operator-set-abatest && aba --op-set abatest"
 
 test_end
 
@@ -119,7 +116,7 @@ e2e_run "Set reg_host to pool registry on conN" \
     "sed -i 's/^reg_host=.*/reg_host=${CON_HOST}/g' mirror/mirror.conf"
 e2e_run "Set reg_port to pool registry port" \
     "sed -i 's/^reg_port=.*/reg_port=${POOL_REG_PORT}/g' mirror/mirror.conf"
-e2e_run "Set operator sets in mirror.conf" "aba --op-sets abatest"
+e2e_run "Set operator sets in mirror.conf" "aba --op-set abatest"
 e2e_diag "Show mirror.conf" "grep -E '^\w' mirror/mirror.conf"
 
 e2e_run "Register pool registry with ABA" \
@@ -183,12 +180,13 @@ test_begin "Tar-pipe transfer to bastion"
 # messages leak to stdout and corrupt the tar stream (see install >&2 fix).
 e2e_run "Remove dialog RPM to force dnf path" \
     "sudo dnf remove -y dialog"
+# install-rpms.sh cds to the repo root, so the log is .dnf-install.log there.
 e2e_run "Remove stale dnf log" \
-    "rm -f mirror/.dnf-install.log"
+    "rm -f .dnf-install.log"
 e2e_run "Verify tar stdout purity under dnf install" \
     "aba -d mirror tar --out - 2>/tmp/e2e-tar-stderr.log | tar tf - > /dev/null"
 e2e_run "Verify dnf install actually ran" \
-    "test -s mirror/.dnf-install.log"
+    "test -s .dnf-install.log"
 e2e_run "Verify dialog was reinstalled" \
     "rpm -q dialog"
 
@@ -417,7 +415,7 @@ test_begin "ACM: install operators"
 # found" when platform is present but the delta tar has no release images.
 # oc-mirror only saves the delta since the last mirrorToDisk, so including
 # already-mirrored operators (kiali-ossm) adds negligible overhead.
-e2e_run "Set op_sets=acm" "aba --op-sets acm"
+e2e_run "Set op_sets=acm" "aba --op-set acm"
 
 OCP_VER_MAJOR=$(grep '^ocp_version=' aba.conf | cut -d= -f2 | awk '{print $1}' | cut -d. -f1-2)
 e2e_run "Create config with all operators for save+load" \

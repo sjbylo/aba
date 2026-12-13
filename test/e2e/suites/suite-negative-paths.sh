@@ -55,8 +55,7 @@ test_begin "Setup: install and configure"
 
 e2e_install_aba
 
-e2e_run "Remove oc-mirror caches" \
-	"sudo find /root/ /home/ -maxdepth 3 -type d -name .oc-mirror -prune -exec rm -rf {} +; sudo find /root /home -path '*/aba/*' -type d -name .oc-mirror -prune -exec rm -rf {} +"
+suite_cleanup_oc_mirror_cache
 
 e2e_run "Verify / available space > ${E2E_MIN_DISK_GB}GB after reset" \
 	"avail_gb=\$(df / --output=avail -BG | tail -1 | tr -d ' G'); echo \"[setup] / available: \${avail_gb}GB\"; [ \$avail_gb -gt ${E2E_MIN_DISK_GB} ]"
@@ -187,7 +186,7 @@ test_begin "Bundle errors"
 e2e_run "Backup aba.conf for bundle tests" "cp aba.conf aba.conf.good"
 
 e2e_run_must_fail "Invalid op-set name" \
-	"aba bundle --op-sets nonexistent-set-xyz"
+	"aba bundle --op-set nonexistent-set-xyz"
 e2e_run "Restore aba.conf" "cp aba.conf.good aba.conf"
 
 e2e_run_must_fail "Bundle to read-only path" \

@@ -26,4 +26,32 @@ fi
 # Ensure oc is available (only wait for oc, not all CLIs)
 ensure_oc >&2
 
-echo "oc login -u kubeadmin -p '$_pw' --insecure-skip-tls-verify $(grep server "$_kc" | awk '{print $NF}' | head -1)"
+# oc login writes the kubeconfig it is pointed at. It adds a kube:admin
+# bearer token and makes that the current context. The token expires in
+# about a day, so the next oc whoami is Unauthorized while the admin
+# certificate is still in the file. A stored cluster file (install auth,
+# auth.backup, or ~/.aba/clusters) must not receive that token: auth.backup
+# is the unmodified file the fallback copies back, and a token written
+# there leaves no clean file.
+# Resolve the path first so a relative name is still that stored file.
+# Unset KUBECONFIG, a private ~/.aba/tmp copy, or iso-agent-based/kubeconfig
+# (the file aba shell prints) keeps the usual target. That last file is
+# the one the user has, so the token belongs there.
+_login_kc=""
+if [ -n "${KUBECONFIG:-}" ]; then
+	_kc_real=$(readlink -f "$KUBECONFIG" 2>/dev/null || printf '%s\n' "$KUBECONFIG")
+	case "$_kc_real" in
+		"$HOME/.aba/tmp/"*)
+			;;
+		"$HOME/.aba/clusters/"*/kubeconfig|*/iso-agent-based/auth/kubeconfig|*/iso-agent-based/auth.backup/kubeconfig)
+			_login_kc="$HOME/.kube/config"
+			;;
+	esac
+fi
+
+_server=$(grep server "$_kc" | awk '{print $NF}' | head -1)
+if [ -n "$_login_kc" ]; then
+	echo "oc login -u kubeadmin -p '$_pw' --insecure-skip-tls-verify --kubeconfig $_login_kc $_server"
+else
+	echo "oc login -u kubeadmin -p '$_pw' --insecure-skip-tls-verify $_server"
+fi

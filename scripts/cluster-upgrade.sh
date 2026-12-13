@@ -75,11 +75,7 @@ aba_progress "START|ug_preflight"
 # Preflight: kubeconfig (prefer externalized state, fall back to local)
 # Check this before writing container auth, so a missing cluster does not
 # rewrite ~/.docker/config.json.
-KUBECONFIG=$(cluster_kubeconfig)
-if [ -z "$KUBECONFIG" ]; then
-	aba_abort "kubeconfig not found. Expected at ~/.aba/clusters/$cluster_name.$base_domain/kubeconfig or iso-agent-based/auth/kubeconfig"
-fi
-export KUBECONFIG
+use_cluster_auth || aba_abort "kubeconfig not found. Expected at ~/.aba/clusters/$cluster_name.$base_domain/kubeconfig or iso-agent-based/auth/kubeconfig"
 
 # Ensure container auth is configured (skopeo needs mirror creds in ~/.docker/config.json)
 "$ABA_ROOT/scripts/create-containers-auth.sh" --load >/dev/null
