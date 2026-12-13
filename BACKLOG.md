@@ -4443,3 +4443,19 @@ Ask before writing the mirror record when the two addresses differ, unless `-y` 
 
 **Reproducer:** Run `aba setup dns` so `/etc/dnsmasq.d/aba-upstream.conf` exists and `aba.conf` has `dns_servers=198.51.100.10`. In the TUI cluster network dialog, set DNS servers to `203.0.113.8`. The dialog accepts it. `<cluster>/cluster.conf` gets `dns_servers=203.0.113.8`. No warning mentions auto-DNS.
 
+---
+
+## #B135: day2 applies ClusterCatalog when the cluster has the CRD
+
+**Severity:** MEDIUM
+**Status:** Planned
+**Added:** 2026-12-13
+
+**Problem:** After a mirror that includes operators, oc-mirror v2.1.0 writes two catalog objects. `aba day2` applies the CatalogSource (`working-dir/cluster-resources/cs-*.yaml`). It does not apply the ClusterCatalog (`cc-*.yaml`). On OpenShift 5, OLM v1 reads ClusterCatalog. That path does not see the mirrored catalog until someone applies the file by hand. OperatorHub still uses the CatalogSource.
+
+**Root cause:** `scripts/day2.sh` selects `cs-*-index*yaml` only. oc-mirror's `generateCatalogResources` always writes both files when operators are mirrored, including for a 4.x catalog. The ClusterCatalog is `olm.operatorframework.io/v1`, kind `ClusterCatalog`, with `spec.source.type: Image` and `spec.source.image.ref` set to the mirrored catalog. A 4.x cluster does not have that CRD unless catalogd is installed. The yaml file on disk is not proof the cluster can accept it.
+
+**Proposed fix:** After the CatalogSource step, if the cluster has the CRD (`oc explain clustercatalog.olm.operatorframework.io` succeeds), `oc apply` each `working-dir/cluster-resources/cc-*.yaml`. If the CRD is missing, skip the files and do not warn. Keep applying CatalogSources. Do not fail day2 because a `cc-*.yaml` exists on a cluster that has no CRD.
+
+**Workaround:** On a cluster that has the CRD, apply the file yourself: `oc apply -f mirror/data/working-dir/cluster-resources/cc-redhat-operator-index-v5-0.yaml`.
+
