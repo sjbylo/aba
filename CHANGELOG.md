@@ -1,4 +1,11 @@
-## [Unreleased](https://github.com/sjbylo/aba/compare/v1.4.12...HEAD)
+## [Unreleased](https://github.com/sjbylo/aba/compare/v1.5.0...HEAD)
+
+---
+
+## [1.5.0](https://github.com/sjbylo/aba/releases/tag/v1.5.0) - 2026-12-13
+
+A single command can be used to generate an ISC file with release, operators and additional images and install the mirror and sync. The mirror image set now also includes auto-resolved operator dependencies
+
 
 Name images and operators on the command line. The image set also includes their dependencies.
 
