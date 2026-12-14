@@ -4570,14 +4570,14 @@ resolve_cluster_channel() {
 			# Only trust the ISC channel if its maxVersion image is in the mirror.
 			# This prevents setting the cluster to a channel whose images haven't
 			# been loaded yet (e.g. ISC updated for upgrade, but 'aba load' not run).
-			# Check .available first to avoid a 15s timeout when the mirror isn't installed.
+			# Check .available first to avoid a 90s timeout when the mirror isn't installed.
 			local _mirror_dir="${isc_file%/data/imageset-config.yaml}"
 			local _repo="$reg_host:$reg_port$reg_path/openshift/release-images"
 			local _arch
 			_arch=$(uname -m)
 			if [ ! -f "$_mirror_dir/.available" ]; then
 				aba_debug "resolve_cluster_channel: mirror not installed ($_mirror_dir/.available missing) — using aba.conf"
-			elif timeout 15 skopeo inspect "docker://${_repo}:${isc_max}-${_arch}" >/dev/null 2>&1; then
+			elif timeout 90 skopeo inspect --retry-times 2 --retry-delay 5s "docker://${_repo}:${isc_max}-${_arch}" >/dev/null 2>&1; then
 				prefix="${isc_ch%-*}"
 				aba_debug "resolve_cluster_channel: ISC channel=$isc_ch (maxVersion $isc_max verified in mirror)"
 			else
@@ -6177,8 +6177,8 @@ catalog_image_minor() {
 		_skopeo_args+=(--cert-dir "$_cert_dir")
 	fi
 
-	aba_debug "Running: skopeo inspect --format '{{index .Labels \"com.redhat.index.delivery.version\"}}' ${_skopeo_args[*]} docker://$_image"
-	_label=$(skopeo inspect --format '{{index .Labels "com.redhat.index.delivery.version"}}' "${_skopeo_args[@]}" "docker://$_image") || _label=""
+	aba_debug "Running: skopeo inspect --retry-times 2 --retry-delay 5s --format '{{index .Labels \"com.redhat.index.delivery.version\"}}' ${_skopeo_args[*]} docker://$_image"
+	_label=$(skopeo inspect --retry-times 2 --retry-delay 5s --format '{{index .Labels "com.redhat.index.delivery.version"}}' "${_skopeo_args[@]}" "docker://$_image") || _label=""
 	[ "$_cert_dir" ] && rm -rf "$_cert_dir"
 
 	_label="${_label#v}"

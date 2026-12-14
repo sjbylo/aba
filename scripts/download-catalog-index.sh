@@ -163,12 +163,12 @@ _get_content_layer_digest() {
 
 	# Resolve manifest list to host architecture ($ARCH set by include_all.sh)
 	local _arch_digest _manifest _layer_count
-	_arch_digest=$(skopeo inspect --raw "$_ref" 2>/dev/null | \
+	_arch_digest=$(skopeo inspect --retry-times 2 --retry-delay 5s --raw "$_ref" 2>/dev/null | \
 		jq -r '.manifests[]? | select(.platform.architecture=="'"${ARCH:-amd64}"'") | .digest')
 
 	if [[ -z "$_arch_digest" ]]; then
 		# Not a manifest list (single-arch image) — get layers directly
-		_manifest=$(skopeo inspect --raw "$_ref" 2>/dev/null)
+		_manifest=$(skopeo inspect --retry-times 2 --retry-delay 5s --raw "$_ref" 2>/dev/null)
 		_layer_count=$(echo "$_manifest" | jq '.layers | length' 2>/dev/null)
 		if [[ "${_layer_count:-0}" -ge 4 ]]; then
 			echo "$_manifest" | jq -r '.layers[-1].digest'
@@ -179,7 +179,7 @@ _get_content_layer_digest() {
 
 	# Get arch-specific manifest
 	local _base_ref="${_ref%:*}"                    # strip :tag → registry/repo
-	_manifest=$(skopeo inspect --raw "${_base_ref}@${_arch_digest}" 2>/dev/null)
+	_manifest=$(skopeo inspect --retry-times 2 --retry-delay 5s --raw "${_base_ref}@${_arch_digest}" 2>/dev/null)
 	_layer_count=$(echo "$_manifest" | jq '.layers | length' 2>/dev/null)
 	if [[ -z "$_layer_count" ]] || [[ "$_layer_count" -lt 4 ]]; then
 		return 1
