@@ -282,7 +282,7 @@ e2e_run "Disable OC_MIRROR_SINCE (enable differential mode)" \
 
 e2e_run "Verify catalog index exists in registry (from initial save/load)" \
     "cd mirror && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && \
-     skopeo list-tags --tls-verify=false docker://\${reg_host}:\${reg_port}\${reg_path}/redhat/redhat-operator-index | grep -q Tags"
+     skopeo list-tags --retry-times 3 --retry-delay 5s --tls-verify=false docker://\${reg_host}:\${reg_port}\${reg_path}/redhat/redhat-operator-index | grep -q Tags"
 
 # Add a second operator set and do a differential save
 e2e_run "Set cumulative op_sets (abatest + mesh3)" "aba --operator-sets abatest mesh3"
@@ -302,13 +302,13 @@ e2e_run -r 3 2 "Differential save and load (delta only, pushes to remote registr
 e2e_run "Verify kiali-ossm in remote registry (from initial load)" \
     "cd mirror && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && \
      _base=\${reg_host}:\${reg_port}\${reg_path}/redhat/redhat-operator-index && \
-     for _t in \$(skopeo list-tags --tls-verify=false docker://\$_base | python3 -c 'import sys,json; [print(t) for t in json.load(sys.stdin)[\"Tags\"]]'); do \
+     for _t in \$(skopeo list-tags --retry-times 3 --retry-delay 5s --tls-verify=false docker://\$_base | python3 -c 'import sys,json; [print(t) for t in json.load(sys.stdin)[\"Tags\"]]'); do \
        oc-mirror list operators --v2 --catalog \${_base}:\$_t 2>/dev/null | grep -q kiali-ossm && exit 0; \
      done; echo 'kiali-ossm not found in any catalog tag'; exit 1"
 e2e_run "Verify servicemeshoperator3 in remote registry (from delta load)" \
     "cd mirror && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && \
      _base=\${reg_host}:\${reg_port}\${reg_path}/redhat/redhat-operator-index && \
-     for _t in \$(skopeo list-tags --tls-verify=false docker://\$_base | python3 -c 'import sys,json; [print(t) for t in json.load(sys.stdin)[\"Tags\"]]'); do \
+     for _t in \$(skopeo list-tags --retry-times 3 --retry-delay 5s --tls-verify=false docker://\$_base | python3 -c 'import sys,json; [print(t) for t in json.load(sys.stdin)[\"Tags\"]]'); do \
        oc-mirror list operators --v2 --catalog \${_base}:\$_t 2>/dev/null | grep -q servicemeshoperator3 && exit 0; \
      done; echo 'servicemeshoperator3 not found in any catalog tag'; exit 1"
 

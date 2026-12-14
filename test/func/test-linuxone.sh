@@ -70,19 +70,23 @@ _skip() { log "  - SKIP: $1"; RESULTS+=("SKIP  $1"); SKIP=$((SKIP + 1)); }
 _abort() { log "  ✗ ABORT: $1 — $2"; RESULTS+=("ABORT $1  ($2)"); FAIL=$((FAIL + 1)); ABORT=1; }
 
 r() {
-	# z/VM networking has intermittent pauses; retry once on SSH failure.
-	local _out _rc=0
-	_out=$(ssh -n -o BatchMode=yes -o ServerAliveInterval=30 -o ConnectTimeout=30 \
-		-o StrictHostKeyChecking=no -o LogLevel=ERROR "$HOST" "$*" 2>&1) || _rc=$?
-	if [ $_rc -eq 255 ]; then
-		log "  (SSH retry after transient failure)"
-		sleep 3
+	# z/VM drops SSH while the guest is up. One retry, 3s later, was
+	# shorter than the outage that failed the openshift-install arch check.
+	local _out _rc=0 _try=1 _max=6
+	while [ "$_try" -le "$_max" ]; do
 		_rc=0
 		_out=$(ssh -n -o BatchMode=yes -o ServerAliveInterval=30 -o ConnectTimeout=30 \
 			-o StrictHostKeyChecking=no -o LogLevel=ERROR "$HOST" "$*" 2>&1) || _rc=$?
-	fi
+		if [ "$_rc" -ne 255 ]; then
+			echo "$_out"
+			return "$_rc"
+		fi
+		log "  (SSH attempt $_try/$_max failed, retrying)"
+		_try=$(( _try + 1 ))
+		[ "$_try" -le "$_max" ] && sleep 15
+	done
 	echo "$_out"
-	return $_rc
+	return "$_rc"
 }
 
 run_test() {

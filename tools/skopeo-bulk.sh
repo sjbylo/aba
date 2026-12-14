@@ -79,7 +79,7 @@ cmd_save() {
 		echo "[$total] Saving: $img"
 		echo "     -> $subdir"
 
-		if skopeo copy --all \
+		if skopeo copy --retry-times 3 --retry-delay 5s --all \
 			"docker://$img" \
 			"dir:$subdir" \
 			$auth_flag $remove_sigs; then
@@ -143,7 +143,7 @@ cmd_load() {
 		echo "[$total] Loading: $(basename "$subdir")"
 		echo "     -> docker://$dest_ref"
 
-		if skopeo copy --all \
+		if skopeo copy --retry-times 3 --retry-delay 5s --all \
 			"dir:${subdir%/}" \
 			"docker://$dest_ref" \
 			--dest-tls-verify="$tls_verify" \

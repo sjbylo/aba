@@ -372,7 +372,7 @@ echo "  Imageset config written to $SYNC_DIR/imageset-config.yaml"
 # Skip if already synced for this version AND the images are still there.
 DONE_MARKER="$SYNC_DIR/.synced-${version}"
 if [[ -f "$DONE_MARKER" ]]; then
-    if skopeo inspect --authfile "$POOL_AUTH" "docker://${reg_host}:${REG_PORT}${REG_PATH}/openshift/release-images:${version}-$(uname -m)" >/dev/null; then
+    if skopeo inspect --retry-times 3 --retry-delay 5s --authfile "$POOL_AUTH" "docker://${reg_host}:${REG_PORT}${REG_PATH}/openshift/release-images:${version}-$(uname -m)" >/dev/null; then
         echo "[4/4] Already synced for ${version} (verified) -- skipping"
     else
         echo "[4/4] Done-marker exists but release image not found -- re-syncing"

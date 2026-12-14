@@ -101,7 +101,7 @@ detect_prerelease_versions() {
 		fi
 		# Probe the registry: does the catalog tag exist?
 		probe_ref="docker://registry.redhat.io/redhat/redhat-operator-index:v${candidate}"
-		if skopeo inspect --raw "$probe_ref" &>/dev/null; then
+		if skopeo inspect --retry-times 3 --retry-delay 5s --raw "$probe_ref" &>/dev/null; then
 			prerelease+=("$candidate")
 		fi
 	done
@@ -177,13 +177,13 @@ _get_content_layer_digest() {
 
 	# Resolve manifest list to amd64 architecture
 	local arch_digest
-	arch_digest=$(skopeo inspect --raw "$remote_ref" 2>/dev/null | \
+	arch_digest=$(skopeo inspect --retry-times 3 --retry-delay 5s --raw "$remote_ref" 2>/dev/null | \
 		jq -r '.manifests[]? | select(.platform.architecture=="amd64") | .digest')
 
 	# If not a manifest list (single-arch image), get manifest directly
 	if [[ -z "$arch_digest" ]]; then
 		local manifest
-		manifest=$(skopeo inspect --raw "$remote_ref" 2>/dev/null)
+		manifest=$(skopeo inspect --retry-times 3 --retry-delay 5s --raw "$remote_ref" 2>/dev/null)
 		local layer_count
 		layer_count=$(echo "$manifest" | jq '.layers | length' 2>/dev/null)
 		if [[ "$layer_count" -ge 4 ]]; then
@@ -196,7 +196,7 @@ _get_content_layer_digest() {
 	# Get arch-specific manifest
 	local base_ref="${remote_ref%:*}"
 	local manifest
-	manifest=$(skopeo inspect --raw "${base_ref}@${arch_digest}" 2>/dev/null)
+	manifest=$(skopeo inspect --retry-times 3 --retry-delay 5s --raw "${base_ref}@${arch_digest}" 2>/dev/null)
 
 	# Safety: expect at least 4 layers (standard FBC images have 5)
 	local layer_count
