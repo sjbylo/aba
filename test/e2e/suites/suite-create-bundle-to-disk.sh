@@ -768,7 +768,7 @@ metadata:
   name: e2e-wave-test
 YAML
          cat > $_E2E_CLUSTER/day2-custom-manifests/10-ns/.wait <<'WAIT'
---for=jsonpath='{.status.phase}'=Active namespace/e2e-wave-test --timeout=30s
+--for=jsonpath={.status.phase}=Active namespace/e2e-wave-test --timeout=30s
 WAIT
          cat > $_E2E_CLUSTER/day2-custom-manifests/20-cm/cm.yaml <<'YAML'
 apiVersion: v1
