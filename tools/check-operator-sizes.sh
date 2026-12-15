@@ -18,7 +18,7 @@ set -u
 
 catalog=redhat-operator
 version=4.22
-arch=amd64
+arch=
 sizes=
 blobs=
 previous=
@@ -26,6 +26,7 @@ min_change=10
 
 usage() {
 	echo "Usage: check-operator-sizes.sh --sizes FILE --blobs FILE [--version VER] [--catalog NAME] [--arch ARCH] [--previous FILE] [--min-change PERCENT]" >&2
+	echo "  --arch defaults to this machine (amd64, arm64, ppc64le, or s390x)." >&2
 }
 
 while [ $# -gt 0 ]; do
@@ -58,6 +59,13 @@ fi
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd -P)
 ROOT=$(cd "$SCRIPT_DIR/.." && pwd -P)
+# shellcheck source=size-arch.sh
+. "$SCRIPT_DIR/size-arch.sh"
+_raw=$arch
+arch=$(size_resolve_arch "$_raw") || {
+	echo "--arch ${_raw:-$(uname -m)} is not amd64, arm64, ppc64le, or s390x." >&2
+	exit 1
+}
 if [ -z "$previous" ]; then
 	previous="$ROOT/catalogs/sizes/${catalog}-v${version}-${arch}.blobs"
 fi

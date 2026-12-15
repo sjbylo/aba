@@ -1,5 +1,9 @@
 ## [Unreleased](https://github.com/sjbylo/aba/compare/v1.5.0...HEAD)
 
+### Changed
+
+- **`--arch` selects the release for one command** — `aba bundle --arch s390x` builds that release, the CLI tarballs, and the registry installers. `aba save --arch` and `aba sync --arch` mirror that release. The next command follows this machine. The architecture is not stored in `aba.conf`.
+
 ---
 
 ## [1.5.0](https://github.com/sjbylo/aba/releases/tag/v1.5.0) - 2026-12-13

@@ -21,6 +21,25 @@ LIST_TYPES = {
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
+def skopeo_retry_delay():
+	# RHEL 8 skopeo 1.14 rejects --retry-delay. That flag arrived in 1.18.
+	vals = {}
+	try:
+		with open("/etc/os-release") as fh:
+			for line in fh:
+				line = line.strip()
+				if not line or line.startswith("#") or "=" not in line:
+					continue
+				key, val = line.split("=", 1)
+				vals[key] = val.strip().strip('"')
+	except OSError:
+		pass
+	major = vals.get("VERSION_ID", "").split(".", 1)[0]
+	if vals.get("ID") == "rhel" and major == "8":
+		return []
+	return ["--retry-delay", "5s"]
+
+
 def channel_heads(entries):
 	# The head is a channel entry that no other entry replaces or skips.
 	replaced = set()
@@ -72,6 +91,18 @@ def is_list(doc):
 	if media in LIST_TYPES:
 		return True
 	return "manifests" in doc and "layers" not in doc and "fsLayers" not in doc
+
+
+def host_platform_arch():
+	machine = os.uname().machine
+	return {
+		"x86_64": "amd64",
+		"amd64": "amd64",
+		"aarch64": "arm64",
+		"arm64": "arm64",
+		"ppc64le": "ppc64le",
+		"s390x": "s390x",
+	}.get(machine, "amd64")
 
 
 def platform_wanted(manifest, arch):
@@ -400,7 +431,8 @@ def make_fetch(auth):
 					cmd = [
 						"timeout", "60",
 						"skopeo", "inspect", "--raw",
-						"--retry-times", "3", "--retry-delay", "5s",
+						"--retry-times", "3",
+						*skopeo_retry_delay(),
 						"--authfile", auth,
 						"docker://" + ref,
 					]
@@ -610,7 +642,7 @@ def compare_main():
 	sizes = load_sizes(os.environ.get("MAN_SIZES") or "")
 	logs = os.environ.get("MAN_LOGS") or ""
 	configs = os.environ.get("MAN_CONFIGS") or ""
-	arch = os.environ.get("MAN_ARCH") or "amd64"
+	arch = os.environ.get("MAN_ARCH") or host_platform_arch()
 	fetch, failed = make_fetch(os.environ.get("MAN_AUTH") or "")
 	workers = parallel_workers()
 	print("manifest fetches in parallel: %d" % workers, file=sys.stderr)
@@ -768,7 +800,7 @@ def size_main():
 	channels = load_index(os.environ.get("MAN_INDEX") or "")
 	logs = os.environ.get("MAN_LOGS") or ""
 	configs = os.environ.get("MAN_CONFIGS") or ""
-	arch = os.environ.get("MAN_ARCH") or "amd64"
+	arch = os.environ.get("MAN_ARCH") or host_platform_arch()
 	out_dir = os.environ.get("MAN_OUT") or ""
 	measured_path = os.environ.get("MAN_BLOBS") or ""
 	per, shared, shared_bytes = load_blobs(measured_path)

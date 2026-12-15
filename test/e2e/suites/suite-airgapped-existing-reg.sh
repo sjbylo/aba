@@ -389,7 +389,7 @@ e2e_run_remote -r 3 2 "Load vote-app images" \
 e2e_run_remote -q "Remove loaded archives" "cd ~/aba && rm -f mirror/data/mirror_*.tar"
 
 e2e_run_remote "Verify vote-app image in mirror (skopeo)" \
-    "cd ~/aba && source <(grep -E '^reg_host=|^reg_port=|^reg_path=' mirror/mirror.conf) && skopeo inspect --retry-times 3 --retry-delay 5s --tls-verify=false docker://\$reg_host:\$reg_port\$reg_path/sjbylo/flask-vote-app:latest"
+    "cd ~/aba && source <(grep -E '^reg_host=|^reg_port=|^reg_path=' mirror/mirror.conf) && { . /etc/os-release; [ \"\$ID\" = rhel ] && [ \"\${VERSION_ID%%.*}\" = 8 ] && opt_skopeo_retry_delay= || opt_skopeo_retry_delay='--retry-delay 5s'; skopeo inspect --retry-times 3 \$opt_skopeo_retry_delay --tls-verify=false docker://\$reg_host:\$reg_port\$reg_path/sjbylo/flask-vote-app:latest; }"
 
 e2e_run_remote "Apply day2 config (vote-app mirror resources)" \
     "cd ~/aba && aba --dir $SNO day2"

@@ -21,13 +21,14 @@ set -u
 
 catalog=redhat-operator
 version=
-arch=amd64
+arch=
 from=
 dest=
 min_change=10
 
 usage() {
 	echo "Usage: refresh-operator-sizes.sh --version VER [--catalog NAME] [--arch ARCH] [--from DIR] [--dest DIR] [--min-change PERCENT]" >&2
+	echo "  --arch defaults to this machine (amd64, arm64, ppc64le, or s390x)." >&2
 }
 
 while [ $# -gt 0 ]; do
@@ -50,6 +51,13 @@ fi
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd -P)
 ROOT=$(cd "$SCRIPT_DIR/.." && pwd -P)
+# shellcheck source=size-arch.sh
+. "$SCRIPT_DIR/size-arch.sh"
+_raw=$arch
+arch=$(size_resolve_arch "$_raw") || {
+	echo "--arch ${_raw:-$(uname -m)} is not amd64, arm64, ppc64le, or s390x." >&2
+	exit 1
+}
 if [ -z "$from" ]; then
 	from="$HOME/aba-operator-mirror-sizes/${catalog}-v${version}"
 fi

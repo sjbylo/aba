@@ -22,7 +22,7 @@ aba_progress "START|reg_download"
 aba_info "Installing Docker registry on remote host $reg_host ..."
 
 # Ensure Docker image tarball exists
-_docker_image="$(aba_installer_dir docker)/docker-reg-image.tgz"
+_docker_image="$(aba_installer_dir docker)/docker-reg-image-${ARCH}.tgz"
 if [ ! -f "$_docker_image" ]; then
 	aba_info "Downloading Docker registry image ..."
 	make -s download-docker-image
@@ -32,7 +32,7 @@ fi
 $_ssh "rpm -q httpd-tools openssl || $SUDO dnf install httpd-tools openssl -y" >> .remote_host_check.out 2>&1
 
 aba_info "Copying Docker registry image to remote host ..."
-$_scp "$_docker_image" "$_target:$remote_dir/docker-reg-image.tgz"
+$_scp "$_docker_image" "$_target:$remote_dir/docker-reg-image-${ARCH}.tgz"
 
 aba_progress "DONE|reg_download"
 aba_progress "START|reg_install"
@@ -55,7 +55,7 @@ else
 	aba_info "  ssh $reg_ssh_user@$reg_host: podman run -d -p ${reg_port}:5000 --name registry-${reg_port} docker.io/library/registry:latest"
 	if ! $_ssh "
 		set -e
-		podman load -i $remote_dir/docker-reg-image.tgz
+		podman load -i $remote_dir/docker-reg-image-${ARCH}.tgz
 		mkdir -p '$REGISTRY_DATA_DIR' '$REGISTRY_CERTS_DIR' '$REGISTRY_AUTH_DIR'
 
 		htpasswd -Bbn '$reg_user' '$reg_pw' > '$REGISTRY_AUTH_DIR/htpasswd'

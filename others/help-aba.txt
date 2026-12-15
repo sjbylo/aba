@@ -89,6 +89,7 @@ Options:
   -a, --ask                             # Prompt user when needed, permanently
   -Y, --yes-permanent                   # Permanently accept defaults (writes ask=false to aba.conf)
   -o, --out <file|->                    # Output Install Bundle to destination, e.g. file or stdout (-). See 'aba bundle -h'
+      --arch <amd64|arm64|ppc64le|s390x> # Release for this bundle, save, or sync. The next command follows this machine.
   -f, --force                           # Only used with 'aba reset --force' and 'aba bundle --force'
   -V, --vmware                          # Apply this VMware config file (for govc)
       --verify <all|conf|off>           # Control validation: all (default), conf (config only), off (skip)

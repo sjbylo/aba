@@ -1186,6 +1186,17 @@ for i in imgs:
 				aba_abort "Unknown image action '$_img_action'. Usage: aba image {add|remove|list|set}"
 				;;
 		esac
+	elif [ "$1" = "--arch" ]; then
+		# One run. Not written to aba.conf. x86_64 is the amd64 release.
+		opt=$1
+		shift
+		[[ -z "${1:-}" || "$1" == -* ]] && aba_abort "missing argument after option $opt"
+		if ! ABA_ARCH=$(mirror_arch_platform "$1"); then
+			aba_abort "--arch $1 is not amd64, arm64, ppc64le, or s390x."
+		fi
+		export ABA_ARCH
+		aba_debug "This run uses architecture $ABA_ARCH"
+		shift
 	elif [ "$1" = "--out" -o "$1" = "-o" ]; then
 		opt=$1
 		shift
@@ -1905,6 +1916,23 @@ if [ -n "${_CLI_IMAGESET:-}" ]; then
 fi
 
 aba_parse_args "$@"
+
+# --arch is this command only. bundle also fetches that architecture's CLIs
+# and registry installers. save and sync mirror that release.
+if [ -n "${ABA_ARCH:-}" ]; then
+	case "${cur_target:-}" in
+		bundle|bundle-primed)
+			# stderr: aba bundle --out - keeps stdout as the tar.
+			aba_info "This run builds the $ABA_ARCH release, CLI tarballs, and registry installers." >&2
+			;;
+		save|sync)
+			aba_info "This run mirrors the $ABA_ARCH release." >&2
+			;;
+		*)
+			aba_abort "--arch applies to bundle, save, and sync."
+			;;
+	esac
+fi
 
 # Image flags write images.conf, then a command such as isc runs.
 # Operator flags were written during parse. With no command, stop.

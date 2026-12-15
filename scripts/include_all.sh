@@ -65,6 +65,12 @@ _OMR_IMAGE="${OMR_IMAGE:-registry.redhat.io/openshift/mirror-registry-rhel9:v3.0
 _OMR_LOG_FLAG=""
 [ "${DEBUG_ABA:-}" ] && _OMR_LOG_FLAG="-log-level debug"
 
+# RHEL 8 skopeo 1.14 rejects --retry-delay. That flag arrived in 1.18.
+# --retry-times stays. An empty value adds no argument.
+_aba_os=$(. /etc/os-release 2>/dev/null || true; printf '%s %s' "${ID:-}" "${VERSION_ID:-}")
+[ "${_aba_os%% *}" = rhel ] && [[ "${_aba_os#* }" == 8* ]] && opt_skopeo_retry_delay="" || opt_skopeo_retry_delay="--retry-delay 5s"
+unset _aba_os
+
 # ===========================
 # YAML / JSON
 # ===========================
@@ -631,6 +637,67 @@ fetch_value() {
 		val="${val:1:${#val}-2}"
 	fi
 	printf '%s\n' "$val"
+}
+
+# oc-mirror platform name. Empty follows this machine. x86_64 is amd64.
+# Prints the name, or nothing. Returns 1 when the name is not one oc-mirror accepts.
+mirror_arch_platform() {
+	case "${1:-}" in
+		"") ;;
+		amd64|arm64|ppc64le|s390x) printf '%s\n' "$1" ;;
+		x86_64) printf '%s\n' amd64 ;;
+		*) return 1 ;;
+	esac
+}
+
+# uname -m form of an oc-mirror platform. Client URL paths use this
+# (x86_64, aarch64). Filenames use the platform name (amd64, arm64).
+mirror_arch_uname() {
+	case "${1:-}" in
+		amd64) printf '%s\n' x86_64 ;;
+		arm64) printf '%s\n' aarch64 ;;
+		ppc64le|s390x) printf '%s\n' "$1" ;;
+		*) return 1 ;;
+	esac
+}
+
+# --arch for this command. Empty follows this machine.
+# A mirror_arch= line in a config file is not used.
+apply_mirror_arch() {
+	local _ma="${ABA_ARCH:-}"
+	if ! mirror_arch=$(mirror_arch_platform "$_ma"); then
+		aba_abort "--arch $_ma is not amd64, arm64, ppc64le, or s390x."
+	fi
+	export mirror_arch
+}
+
+# Pull architecture $2 of image $1 and save it to $3.
+# $4 "gzip" writes a gzipped docker archive. Anything else is podman save -o.
+# The name is pointed back at the image that was tagged before the pull,
+# so this host's store does not keep the other architecture.
+podman_save_arch() {
+	local image="$1" arch="$2" output="$3" mode="${4:-}"
+	local prev="" new="" rc=0
+	prev=$(podman image inspect --format '{{.Id}}' "$image" 2>/dev/null || true)
+	podman pull --arch "$arch" "$image" || return 1
+	new=$(podman image inspect --format '{{.Id}}' "$image") || return 1
+	if [ "$mode" = gzip ]; then
+		if ! (set -o pipefail; podman save "$new" | gzip > "${output}.tmp") || ! gzip -t "${output}.tmp"; then
+			rm -f "${output}.tmp"
+			rc=1
+		else
+			mv "${output}.tmp" "$output"
+		fi
+	else
+		podman save -o "$output" "$new" || rc=1
+	fi
+	if [ "$prev" != "$new" ]; then
+		if [ -n "$prev" ]; then
+			podman tag "$prev" "$image" || true
+		fi
+		podman rmi "$new" >/dev/null 2>&1 || true
+	fi
+	return "$rc"
 }
 
 # Major number from an OCP version ("4.21.14" or "5.0.3" → "4" / "5").
@@ -4577,7 +4644,7 @@ resolve_cluster_channel() {
 			_arch=$(uname -m)
 			if [ ! -f "$_mirror_dir/.available" ]; then
 				aba_debug "resolve_cluster_channel: mirror not installed ($_mirror_dir/.available missing) — using aba.conf"
-			elif timeout 90 skopeo inspect --retry-times 2 --retry-delay 5s "docker://${_repo}:${isc_max}-${_arch}" >/dev/null 2>&1; then
+			elif timeout 90 skopeo inspect --retry-times 2 $opt_skopeo_retry_delay "docker://${_repo}:${isc_max}-${_arch}" >/dev/null 2>&1; then
 				prefix="${isc_ch%-*}"
 				aba_debug "resolve_cluster_channel: ISC channel=$isc_ch (maxVersion $isc_max verified in mirror)"
 			else
@@ -5293,7 +5360,7 @@ _aba_mirror_estimate_bytes() {
 	fi
 	estimator="$ABA_ROOT/scripts/estimate-isc-size.sh"
 	[ -x "$estimator" ] && [ -s "$isc" ] || return 0
-	est=$("$estimator" --shell --isc "$isc" 2>/dev/null) || return 0
+	est=$("$estimator" --shell --isc "$isc" --arch "${ABA_ARCH:-${ARCH:-amd64}}" 2>/dev/null) || return 0
 	line=$(printf '%s\n' "$est" | sed -n 's/^estimate_bytes=//p' | head -1)
 	printf '%s\n' "$line"
 }
@@ -6177,8 +6244,8 @@ catalog_image_minor() {
 		_skopeo_args+=(--cert-dir "$_cert_dir")
 	fi
 
-	aba_debug "Running: skopeo inspect --retry-times 2 --retry-delay 5s --format '{{index .Labels \"com.redhat.index.delivery.version\"}}' ${_skopeo_args[*]} docker://$_image"
-	_label=$(skopeo inspect --retry-times 2 --retry-delay 5s --format '{{index .Labels "com.redhat.index.delivery.version"}}' "${_skopeo_args[@]}" "docker://$_image") || _label=""
+	aba_debug "Running: skopeo inspect --retry-times 2 $opt_skopeo_retry_delay --format '{{index .Labels \"com.redhat.index.delivery.version\"}}' ${_skopeo_args[*]} docker://$_image"
+	_label=$(skopeo inspect --retry-times 2 $opt_skopeo_retry_delay --format '{{index .Labels "com.redhat.index.delivery.version"}}' "${_skopeo_args[@]}" "docker://$_image") || _label=""
 	[ "$_cert_dir" ] && rm -rf "$_cert_dir"
 
 	_label="${_label#v}"

@@ -38,7 +38,7 @@ else
 	_fail "download-omr-image does not pull ${image}"
 fi
 
-if printf '%s\n' "$dry" | grep -q '/omr/omr-image.tgz'; then
+if printf '%s\n' "$dry" | grep -q '/omr/omr-image-'; then
 	_ok "download-omr-image saves into mirror/omr"
 else
 	_fail "download-omr-image does not save into mirror/omr"

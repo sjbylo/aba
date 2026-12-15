@@ -78,6 +78,22 @@ check "no doubled digest was requested" \
 check "size file keeps the digest ref" \
 	"$(awk '/ray@sha256:parent/ { print $2 }' "$tmp/sizes")" "220"
 
+echo "=== one architecture ==="
+out=$(tools/measure-additional-image-sizes.sh --arch amd64 --file "$tmp/one" \
+	quay.io/ex/disk:latest)
+check "amd64 counts only that architecture" \
+	"$(printf '%s\n' "$out" | awk '{ print $2 }')" "150"
+out=$(tools/measure-additional-image-sizes.sh --arch arm64 --file "$tmp/one-arm" \
+	quay.io/ex/disk:latest)
+check "arm64 counts only that architecture" \
+	"$(printf '%s\n' "$out" | awk '{ print $2 }')" "170"
+err=$(tools/measure-additional-image-sizes.sh --arch s390x 2>&1 || true)
+check "default size file is named with the architecture" \
+	"$(printf '%s\n' "$err" | grep -c 'additional-images-s390x')" "1"
+bad=$(tools/measure-additional-image-sizes.sh --arch x86 quay.io/ex/disk:latest 2>&1 || true)
+check "unknown architecture is rejected" \
+	"$(printf '%s\n' "$bad" | grep -c 'not amd64')" "1"
+
 if [ "$fail" -eq 0 ]; then
 	echo "ALL PASSED"
 	exit 0

@@ -22,7 +22,7 @@ aba_progress "START|reg_download"
 aba_info "Installing Docker registry on localhost ..."
 
 # Pre-load Docker registry image from tarball (for air-gapped environments)
-_docker_image="$(aba_installer_dir docker)/docker-reg-image.tgz"
+_docker_image="$(aba_installer_dir docker)/docker-reg-image-${ARCH}.tgz"
 if [ -f "$_docker_image" ]; then
 	aba_info "Loading Docker registry image from $_docker_image ..."
 	podman load -i "$_docker_image"

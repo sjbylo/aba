@@ -459,7 +459,7 @@ _okd_payload_ref_from_release_txt() {
 	fi
 	case "$os" in
 	multi|multi\ *)
-		raw="$(timeout 90 skopeo inspect --retry-times 2 --retry-delay 5s --raw "docker://${spec}" 2>/dev/null)" || {
+		raw="$(timeout 90 skopeo inspect --retry-times 2 $opt_skopeo_retry_delay --raw "docker://${spec}" 2>/dev/null)" || {
 			echo "Cannot read the manifest list of $spec" >&2
 			return 2
 		}

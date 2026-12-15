@@ -17,7 +17,7 @@ reg_install_begin "$_OMR_VENDOR"
 aba_progress "DONE|reg_env"
 
 _OMR_BIN_DIR=$(aba_installer_dir omr)
-_OMR_IMAGE_FILE="$_OMR_BIN_DIR/omr-image.tgz"
+_OMR_IMAGE_FILE="$_OMR_BIN_DIR/omr-image-${ARCH}.tgz"
 _OMR_BIN="$_OMR_BIN_DIR/mirror-registry"
 mkdir -p "$_OMR_BIN_DIR"
 

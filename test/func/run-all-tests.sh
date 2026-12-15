@@ -327,6 +327,7 @@ env_tests=(
 	test/func/test-govc-error-handling.sh  # Needs real govc + vCenter + VM
 	test/func/test-infra-auto.sh           # Needs root/sudo, dnsmasq, chrony
 	test/func/test-linuxone.sh             # Must run on s390x LinuxONE host
+	test/func/test-mirror-arch-archive.sh  # mirror_arch archive, then load on LinuxONE
 	test/func/test-mirror-stop-start.sh    # Needs running mirror registry
 	test/func/test-catalog-helpers.sh      # Downloads real catalogs from registry.redhat.io
 	test/func/test-tui-version-tips-spot.sh  # TUI version menu vs fetch_* tips (tmux)

@@ -24,7 +24,7 @@ aba_progress "START|reg_download"
 aba_info "Installing $_OMR_VENDOR registry on remote host $reg_host ..."
 
 _bin_dir=$(aba_installer_dir omr)
-_image_file="$_bin_dir/omr-image.tgz"
+_image_file="$_bin_dir/omr-image-${ARCH}.tgz"
 _bin="$_bin_dir/mirror-registry"
 
 if [ ! -f "$_image_file" ]; then

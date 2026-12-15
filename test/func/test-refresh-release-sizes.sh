@@ -132,6 +132,15 @@ after=$(cksum "$tmp/dest6/redhat-operator-v4.22-amd64.blobs")
 check "dry run leaves the current file" "$after" "$before"
 check "dry run does not create the new file" "$(test -f "$tmp/dest6/redhat-operator-v5.1-amd64.blobs" && echo yes || echo no)" "no"
 
+dry=$(tools/refresh-release-sizes.sh --dry-run --arch s390x --versions 4.22 --dest "$tmp/dest6")
+dry_rc=$?
+check "s390x dry run exits 0" "$dry_rc" "0"
+printf '%s\n' "$dry" | grep -q "redhat-operator-v4.22-s390x.blobs  add, no current file"
+check "s390x dry run names the s390x file" "$?" "0"
+check "s390x dry run does not touch the amd64 file" "$(cksum "$tmp/dest6/redhat-operator-v4.22-amd64.blobs")" "$after"
+bad=$(tools/refresh-release-sizes.sh --dry-run --arch x86 --versions 4.22 --dest "$tmp/dest6" 2>&1 || true)
+check "refresh rejects an unknown architecture" "$(printf '%s\n' "$bad" | grep -c 'not amd64')" "1"
+
 echo
 if [ "$fail" -eq 0 ]; then
 	echo "ALL PASSED"

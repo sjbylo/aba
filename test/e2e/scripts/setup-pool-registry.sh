@@ -371,8 +371,13 @@ echo "  Imageset config written to $SYNC_DIR/imageset-config.yaml"
 
 # Skip if already synced for this version AND the images are still there.
 DONE_MARKER="$SYNC_DIR/.synced-${version}"
+# RHEL 8 skopeo 1.14 rejects --retry-delay. That flag arrived in 1.18.
+_aba_os=$(. /etc/os-release 2>/dev/null || true; printf '%s %s' "${ID:-}" "${VERSION_ID:-}")
+[ "${_aba_os%% *}" = rhel ] && [[ "${_aba_os#* }" == 8* ]] && opt_skopeo_retry_delay="" || opt_skopeo_retry_delay="--retry-delay 5s"
+unset _aba_os
+
 if [[ -f "$DONE_MARKER" ]]; then
-    if skopeo inspect --retry-times 3 --retry-delay 5s --authfile "$POOL_AUTH" "docker://${reg_host}:${REG_PORT}${REG_PATH}/openshift/release-images:${version}-$(uname -m)" >/dev/null; then
+    if skopeo inspect --retry-times 3 $opt_skopeo_retry_delay --authfile "$POOL_AUTH" "docker://${reg_host}:${REG_PORT}${REG_PATH}/openshift/release-images:${version}-$(uname -m)" >/dev/null; then
         echo "[4/4] Already synced for ${version} (verified) -- skipping"
     else
         echo "[4/4] Done-marker exists but release image not found -- re-syncing"

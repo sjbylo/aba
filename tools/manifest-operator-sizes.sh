@@ -35,7 +35,7 @@ blobs=
 sizes=
 logs=
 auth=$HOME/.docker/config.json
-arch=amd64
+arch=
 parallel=8
 self_test=
 ops=()
@@ -58,7 +58,7 @@ Options:
                    instead of the catalog index.
   --blobs FILE     Measured blobs.tsv (operator, digest, bytes).
   --sizes FILE     Measured sizes.txt, for the tar file size column.
-  --arch ARCH      Also sum this one architecture (default: amd64).
+  --arch ARCH      Also sum this one architecture (default: this machine).
   --parallel N     Manifest fetches at once (default: 8).
   --authfile FILE  Registry auth (default: ~/.docker/config.json)
   --ops, -O        Operator names.
@@ -137,6 +137,13 @@ if [ -n "$configs" ] && [ ! -d "$configs" ]; then
 	echo "Configs directory not found: $configs" >&2
 	exit 1
 fi
+# shellcheck source=size-arch.sh
+. "$SCRIPT_DIR/size-arch.sh"
+_raw=$arch
+arch=$(size_resolve_arch "$_raw") || {
+	echo "--arch ${_raw:-$(uname -m)} is not amd64, arm64, ppc64le, or s390x." >&2
+	exit 1
+}
 case "$arch" in
 	""|*[!a-z0-9]*) echo "--arch must be an architecture name" >&2; exit 1 ;;
 esac

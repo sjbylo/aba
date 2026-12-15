@@ -255,6 +255,16 @@ run "$tmp/img.yaml"
 check "guest image bytes" "$additional_bytes" "5000"
 check "alpha plus guest, no pad" "$estimate_bytes" "6100"
 
+echo "=== additional images follow --arch ==="
+eval "$(scripts/estimate-isc-size.sh --shell --sizes-dir "$tmp/sizes" --arch s390x --isc "$tmp/img.yaml")"
+check "missing arch file uses the all-architecture list" "$additional_bytes" "5000"
+printf '%s\n' "registry.example/guest:1 900" > "$tmp/sizes/additional-images-s390x"
+eval "$(scripts/estimate-isc-size.sh --shell --sizes-dir "$tmp/sizes" --arch s390x --isc "$tmp/img.yaml")"
+check "s390x guest uses additional-images-s390x" "$additional_bytes" "900"
+printf 'alpha\tsha256:a\t100\n' > "$tmp/sizes/redhat-operator-v4.22-s390x.blobs"
+eval "$(scripts/estimate-isc-size.sh --shell --sizes-dir "$tmp/sizes" --arch s390x --isc "$tmp/img.yaml")"
+check "s390x operator reads the s390x blob index" "$known" "1"
+
 echo "=== stale blob snapshot versus operators after they change ==="
 # The blob file is a snapshot. Each case runs that snapshot, then a file
 # that matches the operators after the change. The gap is the whole effect.

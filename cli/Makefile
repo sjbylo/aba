@@ -25,6 +25,11 @@ SCRIPTS   = $(ABA_ROOT)/scripts
 
 os     := $(strip $(shell uname -o))
 arch   := $(strip $(shell uname -m))
+# Bundle for another architecture. arch stays the URL-path form (x86_64, aarch64).
+# The ARCH mapping below is the filename form. Unset keeps this host.
+ifneq ($(ABA_CLI_ARCH),)
+arch := $(shell bash -c '. $(SCRIPTS)/include_all.sh && mirror_arch_uname "$(ABA_CLI_ARCH)"')
+endif
 os_ver := $(strip $(shell grep '^VERSION_ID=' /etc/os-release | cut -d '=' -f2 | tr -d '"' | grep -o -E "[0-9]+\.[0-9]+"))
 
 ##########################
@@ -132,7 +137,8 @@ endif
 # PID in temp name prevents collision between concurrent make processes.
 # On curl failure or checksum mismatch: retries once. On second failure: exits 1.
 define atomic-download
-	@_tmp=.$@.tmp.$$$$; \
+	@_sum_name="$(if $(3),$(3),$@)"; \
+	_tmp=.$@.tmp.$$$$; \
 	rm -f $$_tmp $$_tmp.sha256; \
 	for _try in 1 2 3; do \
 		curl -f --retry 8 $(CURL_PROGRESS) -o $$_tmp -L $(1) || \
@@ -141,7 +147,7 @@ define atomic-download
 			  echo "[ABA] Retrying download of $@ in 5s..."; sleep 5; continue; }; \
 		echo -n "[ABA] Verifying checksum for $@: "; \
 		curl -f --retry 8 -sL -o $$_tmp.sha256 $(2) && \
-		_expected=$$(grep "  $@$$" $$_tmp.sha256 | awk '{print $$1}') && \
+		_expected=$$(grep "  $$_sum_name$$" $$_tmp.sha256 | awk '{print $$1}') && \
 		_actual=$$(sha256sum $$_tmp | awk '{print $$1}') && \
 		[ -n "$$_expected" ] && [ "$$_expected" = "$$_actual" ] && \
 		echo "valid!" && rm -f $$_tmp.sha256 && break || \
@@ -241,24 +247,25 @@ rhel9_oc_url      	:= https://mirror.openshift.com/pub/openshift-v$(ocp_major)/$
 rhel8_oc_tar_file	:= openshift-client-$(os)-$(ARCH)-rhel8-$(ocp_version).tar.gz
 rhel8_oc_url		:= https://mirror.openshift.com/pub/openshift-v$(ocp_major)/$(arch)/clients/$(ocp_client_dir)/$(ocp_version)/$(rhel8_oc_tar_file)
 
-openshift_install_file	:= openshift-install-$(os)-$(ocp_version).tar.gz
+# The file on disk always names the architecture. OpenShift publishes the
+# asset without one, so the checksum file lists that published name.
+openshift_install_file	:= openshift-install-$(os)-$(ARCH)-$(ocp_version).tar.gz
+openshift_install_cdn	:= openshift-install-$(os)-$(ocp_version).tar.gz
 openshift_install_url	:= https://mirror.openshift.com/pub/openshift-v$(ocp_major)/$(arch)/clients/$(ocp_client_dir)/$(ocp_version)
 
-# Keep this ifeq. The OpenShift CDN URLs above stay in Make; only OKD replaces them.
-# OKD publishes CLI tarballs on GitHub. The base URL and the installer
-# filename come from the distribution that aba.conf names. Make's cwd is
-# cli/, so ../scripts is the repo scripts directory. Parse time runs even
-# for version-independent targets. An empty ocp_version must not call the
-# helpers; ${1:?} would abort the shell.
+# Keep this ifeq. The OpenShift CDN URLs above stay in Make; only OKD replaces
+# the URL and the published asset name. The file we store still names the
+# architecture. Make's cwd is cli/, so ../scripts is the repo scripts
+# directory. Parse time runs even for version-independent targets. An empty
+# ocp_version must not call the helpers; ${1:?} would abort the shell.
 ifeq ($(distribution),okd)
   ifneq ($(strip $(ocp_version)),)
     openshift_install_url	:= $(shell bash -c 'source $(ABA_ROOT)/scripts/dist.sh; dist_load; dist_cli_base_url "$(ocp_version)"')
-    openshift_install_file	:= $(shell bash -c 'source $(ABA_ROOT)/scripts/dist.sh; dist_load; dist_cli_install_file "$(os)" "$(ARCH)" "$(ocp_version)"')
+    openshift_install_cdn	:= $(shell bash -c 'source $(ABA_ROOT)/scripts/dist.sh; dist_load; dist_cli_install_file "$(os)" "$(ARCH)" "$(ocp_version)"')
     rhel9_oc_url		:= $(openshift_install_url)/$(rhel9_oc_tar_file)
     rhel8_oc_url		:= $(openshift_install_url)/$(rhel8_oc_tar_file)
   endif
 endif
-
 
 ########################################################################
 ##@ Download Targets
@@ -312,9 +319,16 @@ endif
 kn_tar_file := kn-$(cdn_os)-$(ARCH).tar.gz
 tkn_tar_file := tkn-$(cdn_os)-$(ARCH).tar.gz
 helm_tar_file := helm-$(cdn_os)-$(ARCH).tar.gz
-opm_tar_rhel9 := opm-linux-rhel9.tar.gz
-opm_tar_default := opm-linux.tar.gz
-local_opm_tar := $(if $(filter rhel9,$(rhel_ver)),$(opm_tar_rhel9),$(opm_tar_default))
+# The published opm assets have no architecture. The file we store always does.
+opm_cdn_rhel9 := opm-linux-rhel9.tar.gz
+opm_cdn_default := opm-linux.tar.gz
+opm_tar_rhel9 := opm-linux-rhel9-$(ARCH).tar.gz
+opm_tar_default := opm-linux-$(ARCH).tar.gz
+ifeq ($(filter rhel9,$(rhel_ver)),rhel9)
+opm_tar_file := $(opm_tar_rhel9)
+else
+opm_tar_file := $(opm_tar_default)
+endif
 virtctl_file := virtctl-$(ARCH)
 # OpenShift GitOps argocd CLI (RH Content Gateway). Always resolve newest stable at download time
 # (no latest/ symlink on CGW). Local filename is unversioned like kn/tkn.
@@ -377,10 +391,11 @@ $(rhel8_oc_tar_file):
 	@echo [ABA] Downloading $(rhel8_oc_url)
 	$(call atomic-download,$(rhel8_oc_url),$(openshift_install_url)/sha256sum.txt)
 
-# openshift-install tarball
+# openshift-install tarball. The checksum file names the CDN file, which is
+# not the local name when this download is for another architecture.
 $(openshift_install_file):
-	@echo [ABA] Downloading $(openshift_install_url)/$(openshift_install_file)
-	$(call atomic-download,$(openshift_install_url)/$(openshift_install_file),$(openshift_install_url)/sha256sum.txt)
+	@echo [ABA] Downloading $(openshift_install_url)/$(openshift_install_cdn)
+	$(call atomic-download,$(openshift_install_url)/$(openshift_install_cdn),$(openshift_install_url)/sha256sum.txt,$(openshift_install_cdn))
 
 # oc-mirror is not the client from the OpenShift channel.
 # The tested release is this pub/cgw pin. Do not use floating latest.
@@ -432,12 +447,12 @@ opm_base_url = https://mirror.openshift.com/pub/openshift-v4/$(arch)/clients/ocp
 opm_sha256sum = $(opm_base_url)/sha256sum.txt
 
 $(opm_tar_default):
-	@echo [ABA] Downloading $(opm_base_url)/$@
-	$(call optional-download,$(opm_base_url)/$@,$(opm_sha256sum))
+	@echo [ABA] Downloading $(opm_base_url)/$(opm_cdn_default)
+	$(call optional-download,$(opm_base_url)/$(opm_cdn_default),$(opm_sha256sum),$(opm_cdn_default))
 
 $(opm_tar_rhel9):
-	@echo [ABA] Downloading $(opm_base_url)/$@
-	$(call optional-download,$(opm_base_url)/$@,$(opm_sha256sum))
+	@echo [ABA] Downloading $(opm_base_url)/$(opm_cdn_rhel9)
+	$(call optional-download,$(opm_base_url)/$(opm_cdn_rhel9),$(opm_sha256sum),$(opm_cdn_rhel9))
 
 # virtctl: no RH CDN / no per-binary checksum — one-shot.
 $(virtctl_file):
@@ -653,12 +668,12 @@ helm: ~/bin/helm  ## Install helm to ~/bin
 .PHONY: opm
 opm: ~/bin/opm  ## Install opm to ~/bin
 
-~/bin/opm: $(local_opm_tar) | ~/bin
-	@echo [ABA] Extracting $(local_opm_tar) to ~/bin/opm
+~/bin/opm: $(opm_tar_file) | ~/bin
+	@echo [ABA] Extracting $(opm_tar_file) to ~/bin/opm
 	@_td=$$(mktemp -d ./.tmp.XXXXXX) && \
-	tar -C $$_td --no-same-owner -xmzf $(local_opm_tar) || { rm -rf $$_td; exit 1; }; \
+	tar -C $$_td --no-same-owner -xmzf $(opm_tar_file) || { rm -rf $$_td; exit 1; }; \
 	_bin=$$(find $$_td -type f \( -name 'opm' -o -name 'opm-*' \) | head -1); \
-	[ -n "$$_bin" ] || { echo "[ABA] Error: opm binary not found in $(local_opm_tar)"; rm -rf $$_td; exit 1; }; \
+	[ -n "$$_bin" ] || { echo "[ABA] Error: opm binary not found in $(opm_tar_file)"; rm -rf $$_td; exit 1; }; \
 	chmod +x $$_bin; \
 	$$_bin --help >/dev/null 2>&1 || { echo "[ABA] Error: opm binary invalid"; rm -rf $$_td; exit 1; }; \
 	mv $$_bin $@; \
@@ -717,7 +732,7 @@ out-install-extra-available:
 	@[ -s "$(kn_tar_file)" ] && echo -n "kn " || true
 	@[ -s "$(tkn_tar_file)" ] && echo -n "tkn " || true
 	@[ -s "$(helm_tar_file)" ] && echo -n "helm " || true
-	@[ -s "$(local_opm_tar)" ] && echo -n "opm " || true
+	@[ -s "$(opm_tar_file)" ] && echo -n "opm " || true
 	@[ -s "$(argocd_tar_file)" ] && echo -n "argocd " || true
 	@[ -s "$(roxctl_file)" ] && echo -n "roxctl " || true
 	@echo

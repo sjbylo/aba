@@ -88,8 +88,13 @@ _link_blob() {
 		ln -s "$ROOT/mirror/$_old" "$REPO/mirror/$_dest"
 	fi
 }
-_link_blob omr/omr-image.tgz omr/omr-image.tgz omr-image.tgz
-_link_blob docker/docker-reg-image.tgz docker/docker-reg-image.tgz docker-reg-image.tgz
+case $(uname -m) in
+	x86_64) _img_arch=amd64 ;;
+	aarch64) _img_arch=arm64 ;;
+	*) _img_arch=$(uname -m) ;;
+esac
+_link_blob "omr/omr-image-${_img_arch}.tgz" "omr/omr-image-${_img_arch}.tgz" omr-image.tgz
+_link_blob "docker/docker-reg-image-${_img_arch}.tgz" "docker/docker-reg-image-${_img_arch}.tgz" docker-reg-image.tgz
 [ -n "$_mr" ] && _link_blob "quay/$_mr" "quay/$_mr" "$_mr"
 
 # Copy aba.conf and turn off the release payload and operators. If the

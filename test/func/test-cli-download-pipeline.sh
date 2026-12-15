@@ -356,7 +356,7 @@ section "Test 6: Version change triggers re-download"
 # ──────────────────────────────────────────────────────────────────────
 
 # Use openshift-install for this test (its tarball name embeds ocp_version)
-oi_tar="openshift-install-linux-${OCP_VER}.tar.gz"
+oi_tar="openshift-install-linux-${ARCH}-${OCP_VER}.tar.gz"
 
 # Ensure current version is installed
 run_once -r -i "cli:download:openshift-install:${OCP_VER}" 2>/dev/null || true

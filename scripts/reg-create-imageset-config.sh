@@ -41,6 +41,8 @@ source <(normalize-mirror-conf)
 
 verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
 verify-mirror-conf || aba_abort "Invalid or incomplete mirror.conf. Check the errors above and fix mirror/mirror.conf."
+# --arch selects the release for this run. A mirror_arch= line is ignored.
+apply_mirror_arch
 aba_debug "Configuration validated"
 
 # Note that any existing data/* files will not be deleted

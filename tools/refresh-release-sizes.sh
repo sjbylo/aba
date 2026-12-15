@@ -14,8 +14,12 @@
 #
 #   tools/refresh-release-sizes.sh
 #   tools/refresh-release-sizes.sh --dry-run
+#   tools/refresh-release-sizes.sh --arch s390x
 #   tools/refresh-release-sizes.sh --detect
 #   tools/refresh-release-sizes.sh --check OLD NEW
+#
+# --arch selects the catalogs/sizes filename (redhat-operator-v<ver>-<arch>.blobs).
+# With no --arch, the file is this machine's architecture.
 #
 # --dry-run prints the three minors and the catalogs/sizes file each one
 # would update. It does not size images and it does not copy.
@@ -35,9 +39,11 @@ do_dry=0
 do_check=0
 check_old=
 check_new=
+arch=
 
 usage() {
-	echo "Usage: refresh-release-sizes.sh [--dry-run] [--detect] [--versions V,V,V] [--work DIR] [--dest DIR] [--max-change N] [--check OLD NEW]" >&2
+	echo "Usage: refresh-release-sizes.sh [--dry-run] [--detect] [--arch ARCH] [--versions V,V,V] [--work DIR] [--dest DIR] [--max-change N] [--check OLD NEW]" >&2
+	echo "  --arch defaults to this machine (amd64, arm64, ppc64le, or s390x)." >&2
 }
 
 while [ $# -gt 0 ]; do
@@ -48,6 +54,7 @@ while [ $# -gt 0 ]; do
 		--work) work=$2; shift 2 ;;
 		--dest) dest=$2; shift 2 ;;
 		--max-change) MAX_CHANGE=$2; shift 2 ;;
+		--arch) arch=$2; shift 2 ;;
 		--check)
 			do_check=1
 			check_old=$2
@@ -63,6 +70,13 @@ if ! printf '%s\n' "$MAX_CHANGE" | grep -Eq '^[0-9]+([.][0-9]+)?$'; then
 	echo "--max-change must be a non-negative number" >&2
 	exit 1
 fi
+# shellcheck source=size-arch.sh
+. "$ROOT/tools/size-arch.sh"
+_raw=$arch
+arch=$(size_resolve_arch "$_raw") || {
+	echo "--arch ${_raw:-$(uname -m)} is not amd64, arm64, ppc64le, or s390x." >&2
+	exit 1
+}
 
 # Print the operators that moved and exit 1 when the fresh file is too far
 # from the shipped one. Exit 0 when every shared operator, and their union,
@@ -235,7 +249,11 @@ PY
 
 catalog_exists() {
 	local ver=$1
-	timeout 40 skopeo inspect --retry-times 1 --retry-delay 1s --raw \
+	# RHEL 8 skopeo 1.14 rejects --retry-delay. That flag arrived in 1.18.
+	local _aba_os opt_skopeo_retry_delay
+	_aba_os=$(. /etc/os-release 2>/dev/null || true; printf '%s %s' "${ID:-}" "${VERSION_ID:-}")
+	[ "${_aba_os%% *}" = rhel ] && [[ "${_aba_os#* }" == 8* ]] && opt_skopeo_retry_delay="" || opt_skopeo_retry_delay="--retry-delay 1s"
+	timeout 40 skopeo inspect --retry-times 1 $opt_skopeo_retry_delay --raw \
 		"docker://registry.redhat.io/redhat/redhat-operator-index:v${ver}" >/dev/null 2>&1
 }
 
@@ -343,7 +361,7 @@ if [ "$do_dry" -eq 1 ]; then
 	fi
 	for ver in "${ver_list[@]}"; do
 		[ -n "$ver" ] || continue
-		prev="$dest/redhat-operator-v${ver}-amd64.blobs"
+		prev="$dest/redhat-operator-v${ver}-${arch}.blobs"
 		if [ -f "$prev" ]; then
 			echo "  $ver  $prev  compare with the current file"
 		else
@@ -380,7 +398,7 @@ for ver in "${ver_list[@]}"; do
 		if ! PYTHONUNBUFFERED=1 "$ROOT/tools/size-operators-from-manifests.sh" \
 			--catalog redhat-operator \
 			--version "$ver" \
-			--arch amd64 \
+			--arch "$arch" \
 			--out "$work/$ver"; then
 			echo "Sizing failed for $ver. catalogs/sizes was not changed." >&2
 			echo "Partial output: $work" >&2
@@ -410,10 +428,10 @@ fail=0
 for ver in "${ver_list[@]}"; do
 	[ -n "$ver" ] || continue
 	fresh="$work/$ver/blobs.tsv"
-	prev="$dest/redhat-operator-v${ver}-amd64.blobs"
+	prev="$dest/redhat-operator-v${ver}-${arch}.blobs"
 	echo "=== $ver ==="
 	if [ ! -f "$prev" ]; then
-		echo "  no previous file, will add redhat-operator-v${ver}-amd64.blobs"
+		echo "  no previous file, will add redhat-operator-v${ver}-${arch}.blobs"
 		continue
 	fi
 	if ! gate "$prev" "$fresh"; then
@@ -431,9 +449,9 @@ fi
 for ver in "${ver_list[@]}"; do
 	[ -n "$ver" ] || continue
 	fresh="$work/$ver/blobs.tsv"
-	prev="$dest/redhat-operator-v${ver}-amd64.blobs"
+	prev="$dest/redhat-operator-v${ver}-${arch}.blobs"
 	cp "$fresh" "$prev"
-	echo "Copied redhat-operator-v${ver}-amd64.blobs"
+	echo "Copied redhat-operator-v${ver}-${arch}.blobs"
 done
 
 cleanup

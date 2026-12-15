@@ -27,6 +27,21 @@ _wait_for_cli_downloads() {
 	done
 }
 
+# Host oc-mirror has already saved. Fetch CLIs and registry installers for
+# mirror_arch into names that include that architecture. This host's copies
+# stay where they are. The tar then keeps only the bundle architecture.
+_bundle_arch_prepare() {
+	[ -n "${mirror_arch:-}" ] || return 0
+	[ "$mirror_arch" != "$ARCH" ] || return 0
+	export ABA_CLI_ARCH=$mirror_arch
+	aba_info "Downloading CLI and registry installers for $ABA_CLI_ARCH ..." >&2
+	"$ABA_ROOT/scripts/cli-download-all.sh"
+	cli_download_extra_clis
+	_wait_for_cli_downloads
+	make -s -C mirror "ABA_CLI_ARCH=$ABA_CLI_ARCH" download-quay-tarball
+	make -s -C mirror "ABA_CLI_ARCH=$ABA_CLI_ARCH" download-docker-image download-omr-image
+}
+
 
 aba_debug "Parsing command-line arguments: $#"
 while [[ $# -gt 0 ]]; do
@@ -76,7 +91,12 @@ install_rpms $(cat "$ABA_ROOT/templates/rpms-external.txt") || exit 1
 aba_debug "Normalizing and verifying aba.conf"
 source <(normalize-aba-conf)
 verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
-aba_debug "Configuration verified: ocp_version=$ocp_version ocp_channel=$ocp_channel"
+if [ -f mirror/mirror.conf ]; then
+	# shellcheck disable=SC1090
+	source <(cd mirror && normalize-mirror-conf)
+fi
+apply_mirror_arch
+aba_debug "Configuration verified: ocp_version=$ocp_version ocp_channel=$ocp_channel mirror_arch=${mirror_arch:-}"
 
 "$ABA_ROOT/scripts/progress-plan.sh" bundle
 aba_progress "START|bnd_preflight"
@@ -111,7 +131,7 @@ else
 		_dir=$(dirname "$bundle_dest_file")
 		_base=$(basename "$bundle_dest_file")
 		[[ "$_base" != *"$ocp_version"* ]] && _base="$_base-$ocp_version"
-		[[ "$_base" != *"$ARCH"* ]] && _base="$_base-$ARCH"
+		_ba=${mirror_arch:-$ARCH}; [[ "$_base" != *"$_ba"* ]] && _base="$_base-$_ba"
 		if [ "$light_bundle" ]; then
 			[[ "$_base" != *-lite* ]] && _base="$_base-lite"
 		elif [ ! "${excl_platform:-}" ]; then
@@ -234,6 +254,7 @@ if [ "$bundle_dest_file" = "-" ]; then
 	aba_debug "Waiting for all CLI tarball downloads to complete"
 	_wait_for_cli_downloads || exit 1
 	aba_debug "All CLI tarballs downloaded"
+	_bundle_arch_prepare >&2
 
 	aba_info "Writing install bundle (tar format) to stdout ..." >&2
 	aba_progress "START|bnd_pack"
@@ -273,6 +294,7 @@ if [ "$light_bundle" ]; then
 	aba_debug "Waiting for all CLI tarball downloads to complete"
 	_wait_for_cli_downloads || exit 1
 	aba_debug "All CLI tarballs downloaded"
+	_bundle_arch_prepare >&2
 	
 	rm -f "$bundle_dest_file"
 	aba_progress "START|bnd_pack"
@@ -314,6 +336,7 @@ else
 	aba_debug "Waiting for all CLI tarball downloads to complete"
 	_wait_for_cli_downloads || exit 1
 	aba_debug "All CLI tarballs downloaded"
+	_bundle_arch_prepare >&2
 
 	rm -f "$bundle_dest_file"
 	aba_progress "START|bnd_pack"

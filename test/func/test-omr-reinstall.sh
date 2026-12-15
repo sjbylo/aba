@@ -51,7 +51,12 @@ HOST=$(hostname -f)
 USER=testuser
 PW=TestReinstall2026
 BIN=./mirror/omr/mirror-registry
-IMAGE=./mirror/omr/omr-image.tgz
+case $(uname -m) in
+	x86_64) _img_arch=amd64 ;;
+	aarch64) _img_arch=arm64 ;;
+	*) _img_arch=$(uname -m) ;;
+esac
+IMAGE=./mirror/omr/omr-image-${_img_arch}.tgz
 
 # ---- Helpers ----------------------------------------------------------------
 

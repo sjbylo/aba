@@ -17,6 +17,8 @@ Usage:
         --operators [<operator names>]        # Same as --ops
     -y, --yes                                 # Answer yes to all prompts.
     -f, --force                               # Remove any existing files under mirror/data.
+        --arch <amd64|arm64|ppc64le|s390x>    # Release, CLI tarballs, and registry installers for this run.
+                                              # The next command follows this machine.
         --light (--lite)                      # Create *light* bundle, excluding all aba/mirror/data/mirror_*.tar file(s).
                                               # Manual merging of image-set archive file(s) (ISA) required!
         --primed                              # BETA: include pre-configured settings (cluster dirs, mirror.conf,

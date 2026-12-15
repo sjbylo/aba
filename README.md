@@ -312,7 +312,7 @@ aba
 - Show available OpenShift versions: `aba ocp-versions`
 - Show available operator sets: `aba show-op-sets` (includes `ocp`, `odf`, `virt`, `ai`, `mesh3`, and more)
 
-Running `aba` (or `abatui`) creates the `aba.conf` file. Review and update values such as your preferred platform, base domain, network address, and required operators. If needed, add operators by setting `op_sets=` and/or `ops=` in `aba.conf`.
+Running `aba` (or `abatui`) creates the `aba.conf` file. Review and update values such as your preferred platform, base domain, network address, and required operators. If needed, add operators by setting `op_sets=` and/or `ops=` in `aba.conf`. To bundle another architecture, see [Architecture](#mirror-arch).
 
 **TUI (Text User Interface):** For a guided wizard experience:
 
@@ -521,6 +521,21 @@ aba bundle \
 - Set `--platform`: `bm` (bare-metal), `vmw` (vSphere/ESXi), or `kvm` (KVM/libvirt).
 - Warning: `--force` overwrites any existing image-set files under `aba/mirror/data`.
 - See `aba bundle --help` for more.
+
+<a id="mirror-arch"></a>
+
+#### Architecture
+
+A mirror follows this machine. `--arch` selects a different architecture for one command and is not stored in `aba.conf`. The next command follows this machine again.
+
+`aba bundle --arch s390x` builds the s390x release, the CLI tarballs, and the registry installers. The archive name includes that architecture. `aba save --arch s390x` and `aba sync --arch s390x` mirror that release. The value is `amd64`, `arm64`, `ppc64le`, or `s390x`.
+
+Copy the archive to a host of that architecture, extract it, and load the mirror there. An agent ISO for that architecture is created on a host of that architecture.
+
+```
+# This machine is amd64. This bundle is for s390x.
+aba bundle --arch s390x --out /path/to/bundle.tar
+```
 
 After the bundle is created, verify the files:
 
@@ -1087,7 +1102,7 @@ Use `aba -D iso` for debug output.
 > - **Auditability** — `cat aba.conf` shows the main settings at a glance. Some runtime state (credentials, markers, `~/.aba/config` overrides) lives elsewhere, but the core environment configuration is always in these files.
 >
 > A few flags are **runtime-only** (per-invocation choices that do not modify any config file):
-> `-d` (directory), `-D` (debug), `-y` (suppress prompts for this run), `--light`, `--retry`, `--force`, `--out`, `--step`, `--cmd`, `--help`, and the upgrade flags (`--to`, `--dry-run`, `--shell`, `--skip-day2`).
+> `-d` (directory), `-D` (debug), `-y` (suppress prompts for this run), `--arch`, `--light`, `--retry`, `--force`, `--out`, `--step`, `--cmd`, `--help`, and the upgrade flags (`--to`, `--dry-run`, `--shell`, `--skip-day2`).
 
 > **Tip — Per-mirror operator override:** Set `op_sets=` and/or `ops=` in `mirror.conf` to override global values for that specific mirror. Useful for different operators per team or enclave.
 
@@ -2022,7 +2037,7 @@ Convenience symlinks (`clusterstate`, `regcreds`) in the working directory point
 
 ## Supported Architectures
 
-ABA supports the following architectures, automatically detecting the host and downloading the correct OpenShift binaries:
+ABA supports the following architectures, automatically detecting the host and downloading the correct OpenShift binaries. A mirror follows this machine. Use `aba bundle --arch` to build a bundle for another architecture ([Architecture](#mirror-arch)).
 
 
 | Architecture     | `uname -m` | Status                                              |

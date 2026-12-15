@@ -370,9 +370,9 @@ e2e_run_remote -q "Remove loaded archives" "cd ~/aba && rm -f mirror/data/mirror
 
 # Verify additional images from images.conf are in the registry
 e2e_run_remote "Verify UBI image in registry (from images.conf)" \
-    "cd ~/aba/mirror && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --retry-times 3 --retry-delay 5s --tls-verify=false --authfile ~/.aba/mirror/mirror/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/ubi9/ubi:latest | grep -q latest"
+    "cd ~/aba/mirror && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --retry-times 3 \$opt_skopeo_retry_delay --tls-verify=false --authfile ~/.aba/mirror/mirror/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/ubi9/ubi:latest | grep -q latest"
 e2e_run_remote "Verify support-tools in registry (from mirror/images.conf)" \
-    "cd ~/aba/mirror && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --retry-times 3 --retry-delay 5s --tls-verify=false --authfile ~/.aba/mirror/mirror/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/rhel9/support-tools:latest | grep -q latest"
+    "cd ~/aba/mirror && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --retry-times 3 \$opt_skopeo_retry_delay --tls-verify=false --authfile ~/.aba/mirror/mirror/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/rhel9/support-tools:latest | grep -q latest"
 
 test_end
 
@@ -471,7 +471,7 @@ e2e_run_remote -q "Remove loaded archives" "cd ~/aba && rm -f mirror/data/mirror
 
 # Verify UBI image exists in mirror (fail fast instead of waiting for deploy timeout)
 e2e_run_remote "Verify UBI image in mirror (skopeo)" \
-    "cd ~/aba && source <(grep -E '^reg_host=|^reg_port=|^reg_path=' mirror/mirror.conf) && skopeo inspect --retry-times 3 --retry-delay 5s --tls-verify=false docker://\$reg_host:\$reg_port\$reg_path/ubi9/ubi:latest"
+    "cd ~/aba && source <(grep -E '^reg_host=|^reg_port=|^reg_path=' mirror/mirror.conf) && { . /etc/os-release; [ \"\$ID\" = rhel ] && [ \"\${VERSION_ID%%.*}\" = 8 ] && opt_skopeo_retry_delay= || opt_skopeo_retry_delay='--retry-delay 5s'; skopeo inspect --retry-times 3 \$opt_skopeo_retry_delay --tls-verify=false docker://\$reg_host:\$reg_port\$reg_path/ubi9/ubi:latest; }"
 
 e2e_run_remote "Apply day2 config (UBI mirror resources)" \
     "cd ~/aba && aba --dir $SNO day2"
@@ -505,7 +505,7 @@ e2e_run_remote -q "Remove loaded archives" "cd ~/aba && rm -f mirror/data/mirror
 
 # Verify vote-app image exists in mirror (fail fast instead of waiting for deploy timeout)
 e2e_run_remote "Verify vote-app image in mirror (skopeo)" \
-    "cd ~/aba && source <(grep -E '^reg_host=|^reg_port=|^reg_path=' mirror/mirror.conf) && skopeo inspect --retry-times 3 --retry-delay 5s --tls-verify=false docker://\$reg_host:\$reg_port\$reg_path/sjbylo/flask-vote-app:latest"
+    "cd ~/aba && source <(grep -E '^reg_host=|^reg_port=|^reg_path=' mirror/mirror.conf) && { . /etc/os-release; [ \"\$ID\" = rhel ] && [ \"\${VERSION_ID%%.*}\" = 8 ] && opt_skopeo_retry_delay= || opt_skopeo_retry_delay='--retry-delay 5s'; skopeo inspect --retry-times 3 \$opt_skopeo_retry_delay --tls-verify=false docker://\$reg_host:\$reg_port\$reg_path/sjbylo/flask-vote-app:latest; }"
 
 # Apply oc-mirror generated cluster resources (IDMS/ITMS for vote-app)
 # Without this, the cluster has no mirror config for quay.io/sjbylo.

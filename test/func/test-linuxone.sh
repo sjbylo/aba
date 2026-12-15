@@ -4,7 +4,8 @@
 # Validates core ABA features on an s390x host:
 #   CLI tools, mirror registry, image sync, ISC generation,
 #   additional images, save/load, ISO contents, a bare-metal ISO,
-#   an operator dependency synced by oc-mirror, and a light bundle.
+#   an operator dependency synced by oc-mirror, a light bundle, and
+#   one save with --arch ppc64le in its own mirror directory.
 #   No VM is booted. This host has no usable libvirt/KVM install path.
 #
 # Run from the ABA bastion/workspace host.
@@ -587,6 +588,53 @@ phase_bundle() {
 	r "rm -f /tmp/linuxone-bundle.tar"
 }
 
+# ── --arch for one save, in a directory that is not the s390x mirror ─
+phase_arch() {
+	log "=== Phase 13: --arch ppc64le ==="
+	[ "$ABORT" -eq 1 ] && { _skip "--arch save (prior failure)"; return; }
+	check_disks || true
+	[ "$ABORT" -eq 1 ] && return
+
+	local arch_ok=1 ver
+
+	# This host is s390x. ppc64le is the other architecture. A fresh
+	# directory keeps the s390x mirror that the earlier phases loaded.
+	r "rm -rf ~/aba/archtest"
+	run_critical "Throwaway mirror directory" \
+		"cd ~/aba && aba mirror --name archtest"
+	[ "$ABORT" -eq 1 ] && return
+
+	run_critical_stream "Save the ppc64le release" \
+		"cd ~/aba && aba -y -d archtest --arch ppc64le save > /tmp/aba-arch-save.log 2>&1 || { tail -40 /tmp/aba-arch-save.log; exit 1; }"
+	[ "$ABORT" -eq 1 ] && return
+
+	run_test "--arch told the operator this run is ppc64le" \
+		"grep -q 'This run mirrors the ppc64le release' /tmp/aba-arch-save.log" || arch_ok=0
+	run_test "Image set architecture is only ppc64le" \
+		"awk '/^    architectures:/{p=1; next} p && /^    - /{print; next} p {exit}' ~/aba/archtest/data/imageset-config.yaml | grep -qx '    - ppc64le'" || arch_ok=0
+	run_test "Image set does not use platforms" \
+		"! grep -q '^  platforms:' ~/aba/archtest/data/imageset-config.yaml" || arch_ok=0
+	run_test "aba.conf does not store an architecture" \
+		"! grep -q '^mirror_arch=' ~/aba/aba.conf" || arch_ok=0
+
+	ver=$(r "sed -n 's/^ocp_version=//p' ~/aba/aba.conf | awk '{print \$1}'")
+	ver=$(printf '%s' "$ver" | tr -d '[:space:]')
+	if [ -n "$ver" ]; then
+		# The update graph names every architecture. The release tag in the
+		# save log is the one this run asked for.
+		run_test "Saved release tag is ${ver}-ppc64le" \
+			"grep -q '${ver}-ppc64le' /tmp/aba-arch-save.log" || arch_ok=0
+	else
+		_fail "Saved release tag is ppc64le" "ocp_version is empty"
+		arch_ok=0
+	fi
+
+	# The s390x mirror stays. This directory is only the other architecture.
+	if [ "$arch_ok" -eq 1 ]; then
+		r "rm -rf ~/aba/archtest /tmp/aba-arch-save.log"
+	fi
+}
+
 # ── Teardown: --clean after PASS only ────────────────────────────
 phase_final_cleanup() {
 	if [ "$FAIL" -gt 0 ]; then
@@ -655,6 +703,7 @@ main() {
 	phase_saveload
 	phase_operators
 	phase_bundle
+	phase_arch
 	check_disks || true
 	phase_final_cleanup
 	report

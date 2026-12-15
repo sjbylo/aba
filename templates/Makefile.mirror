@@ -53,6 +53,11 @@ bg        ?=
 # Note: arm64 build may not exist yet. The download rule handles that
 # gracefully with a clear error and workaround suggestion.
 arch   := $(strip $(shell uname -m))
+# Bundle for another architecture. arch stays the uname form; MR_ARCH is the
+# tarball name. Unset keeps this host.
+ifneq ($(ABA_CLI_ARCH),)
+arch := $(shell bash -c '. $(SCRIPTS)/include_all.sh && mirror_arch_uname "$(ABA_CLI_ARCH)"')
+endif
 ifeq ($(arch),x86_64)
   MR_ARCH := amd64
 else ifeq ($(arch),aarch64)
@@ -65,8 +70,8 @@ MR_TARBALL_NAME := mirror-registry-$(MR_ARCH).tar.gz
 # runs in a named mirror directory.
 INSTALLER_MIRROR := $(ABA_ROOT)/mirror
 MR_TARBALL := $(INSTALLER_MIRROR)/quay/$(MR_TARBALL_NAME)
-DOCKER_REG_FILE := $(INSTALLER_MIRROR)/docker/docker-reg-image.tgz
-OMR_FILE := $(INSTALLER_MIRROR)/omr/omr-image.tgz
+DOCKER_REG_FILE := $(INSTALLER_MIRROR)/docker/docker-reg-image-$(MR_ARCH).tgz
+OMR_FILE := $(INSTALLER_MIRROR)/omr/omr-image-$(MR_ARCH).tgz
 
 # Determine registry prerequisite based on vendor and architecture.
 # Docker registry needs only the lightweight Docker image; Quay needs the full mirror-registry tarball.
@@ -337,7 +342,11 @@ $(OMR_FILE):
 	@mkdir -p $(dir $@)
 	@$(SCRIPTS)/create-containers-auth.sh
 	@echo "[ABA] Pulling $(OMR_IMAGE) and saving to $@ ..."
+ifneq ($(ABA_CLI_ARCH),)
+	@bash -c 'source $(SCRIPTS)/include_all.sh && podman_save_arch "$(OMR_IMAGE)" "$(ABA_CLI_ARCH)" "$@"'
+else
 	@podman pull $(OMR_IMAGE) && podman save -o $@ $(OMR_IMAGE)
+endif
 
 .PHONY: install-docker-registry
 install-docker-registry:

@@ -1718,14 +1718,14 @@ reg_omr_require_remote() {
 
 # --- _omr_ensure_binary ----------------------------------------------------
 # Ensure the omr mirror-registry binary exists and is healthy.  Extracts from
-# the podman image (loaded from omr-image.tgz if needed).  Detects and
+# the podman image (loaded from omr-image-$ARCH.tgz if needed).  Detects and
 # replaces a corrupt binary.
 # Used by: reg-install-omr.sh, reg-install-omr-remote.sh, reg_omr_remove().
 _omr_ensure_binary() {
 	local _bin_dir
 	_bin_dir=$(aba_installer_dir omr)
 	local _bin="$_bin_dir/mirror-registry"
-	local _image_file="$_bin_dir/omr-image.tgz"
+	local _image_file="$_bin_dir/omr-image-${ARCH}.tgz"
 	mkdir -p "$_bin_dir"
 
 	# Already exists and healthy?

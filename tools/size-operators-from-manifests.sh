@@ -30,7 +30,7 @@ configs=
 measured=
 out=
 auth=$HOME/.docker/config.json
-arch=amd64
+arch=
 parallel=8
 self_test=
 ops=()
@@ -44,8 +44,8 @@ Usage: size-operators-from-manifests.sh [options] [operator ...]
 
   With no operator names, every operator in the catalog index is sized.
   The redhat-operators catalog is the default (index prefix
-  redhat-operator). amd64 is the platform name in the image
-  manifest. x86_64 means amd64. Results are written under
+  redhat-operator). The size files use this machine's architecture
+  unless --arch is set. x86_64 means amd64. Results are written under
   ./operator-sizes/.
   Fetched manifests are stored in ~/.abatest/manifests, one file
   per digest, and reused on a later run. The files do not expire.
@@ -65,7 +65,7 @@ Options:
                    total against a download you already have.
                    Omit it to size without that check.
   --arch ARCH      Also sum this one architecture.
-                   x86_64 means amd64 (default: amd64).
+                   x86_64 means amd64 (default: this machine).
   --parallel N     Manifest fetches at once (default: 8).
   --authfile FILE  Registry auth (default: ~/.docker/config.json)
   --ops, -O        Operator names. With none, the whole catalog index.
@@ -113,15 +113,15 @@ done
 case "$catalog" in
 	redhat-operators) catalog=redhat-operator ;;
 esac
-case "$arch" in
-	x86_64|amd64) arch=amd64 ;;
-	x86)
-		echo "--arch x86 is not a platform name. Use x86_64 or amd64." >&2
-		exit 1
-		;;
-esac
-
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd -P)
+# shellcheck source=size-arch.sh
+. "$SCRIPT_DIR/size-arch.sh"
+_raw=$arch
+arch=$(size_resolve_arch "$_raw") || {
+	echo "--arch ${_raw:-$(uname -m)} is not amd64, arm64, ppc64le, or s390x." >&2
+	exit 1
+}
+
 ROOT=$(cd "$SCRIPT_DIR/.." && pwd -P)
 index="$ROOT/catalogs/${catalog}-index-v${version}"
 # shellcheck source=manifest-size-mount.sh

@@ -6,11 +6,17 @@ mirror:
 {%- if release_ref %}
     release: {{ release_ref }}
     architectures:
-    - {{ ARCH }}
+    - {{ mirror_arch if mirror_arch else ARCH }}
     graph: false
 {#- graph stays the last key of platform so excl_platform can comment the block #}
 {%- else %}
-{%- if ARCH != 'amd64' and ARCH != 'x86_64' %}
+{#- --arch sets mirror_arch for this run. Empty follows this machine.
+    platforms would filter a multi-arch index, and oc-mirror 2.1.0 then
+    refuses to copy that index on sync and load ("preserve digests"). -#}
+{%- if mirror_arch %}
+    architectures:
+    - {{ mirror_arch }}
+{%- elif ARCH != 'amd64' and ARCH != 'x86_64' %}
     architectures:
     - {{ ARCH }}
 {%- endif %}
