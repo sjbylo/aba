@@ -1,5 +1,9 @@
 ## [Unreleased](https://github.com/sjbylo/aba/compare/v1.5.0...HEAD)
 
+### Added
+
+- **An operator can be pinned to a channel** - `ops=cluster-logging:stable-6.6` mirrors that channel instead of the catalog default. When the pin differs from the catalog default, it is also set as the package's `defaultChannel`. An operator set file line takes the same form. The last pin wins. `--op` and `--ops` accept it too.
+
 ### Changed
 
 - **`--arch` selects the release for one command** — `aba bundle --arch s390x` builds that release, the CLI tarballs, and the registry installers. `aba save --arch` and `aba sync --arch` mirror that release. The next command follows this machine. The architecture is not stored in `aba.conf`.

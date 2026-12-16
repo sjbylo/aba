@@ -1294,7 +1294,7 @@ ABA mirrors Operators alongside the OpenShift platform images. Operators are con
 | Variable | Purpose | Example |
 | -------- | ------- | ------- |
 | `op_sets` | Predefined sets of related operators | `op_sets=ocp,odf,virt` |
-| `ops` | Individual operator package names | `ops=web-terminal,devworkspace-operator` |
+| `ops` | Individual operator package names, optionally `name:channel` | `ops=web-terminal,cluster-logging:stable-6.6` |
 
 **Step-by-step:**
 
@@ -1315,6 +1315,9 @@ ops=web-terminal,devworkspace-operator
 ```
 
 You can use `op_sets`, `ops`, or both together.
+
+To pin an operator to a channel other than the catalog default, write `name:channel`, for example `ops=cluster-logging:stable-6.6`. The image set then holds only that channel, so a Subscription to that channel resolves on a disconnected cluster. When the pin differs from the catalog default, the image set also sets it as the package's `defaultChannel`. A line in an operator set file takes the same form. If an operator is pinned more than once, the last pin wins (set files are read first, then `ops`). aba does not check that the channel exists: oc-mirror reports a channel that is not in the catalog.
+
 These settings control which operators are *mirrored* to your registry and made available in OperatorHub — operators must still be installed via the OpenShift console or `oc apply`.
 
 3. **Mirror the operator images:**
