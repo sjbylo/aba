@@ -1,5 +1,9 @@
 ## [Unreleased](https://github.com/sjbylo/aba/compare/v1.5.0...HEAD)
 
+### Added
+
+- **An operator can be pinned to a channel** - `ops=cluster-logging:stable-6.6` mirrors that channel instead of the catalog default. When the pin differs from the catalog default, it is also set as the package's `defaultChannel`. An operator set file line takes the same form. The last pin wins. `--op` and `--ops` accept it too.
+
 ### Changed
 
 - **ABA can write the sudoers file** — On a terminal, `./install` and `aba` ask whether to set passwordless sudo, then whether to extend the timeout to 5 hours. They skip both questions when this user's timeout is already at least 3 hours. `abatui` asks before its startup list. It skips those questions when the timeout is already at least 3 hours and sudo works without a password, shows that password-protected sudo is configured and that passwordless sudo is recommended, and waits a second before the startup list. After it writes a sudoers file, it waits for Enter. Choosing passwordless sudo removes that user's timeout file, because passwordless sudo does not use it. A timeout that is already that long is left alone. Answering no to both stops the TUI when the timeout is under 30 minutes. A longer timeout continues, and warns that a task stops if sudo asks. The current timeout is shown in minutes or hours. `aba` and `./install` continue and warn that a later step may ask for a password. Root does not need the file. A host that rejects the write shows the reason and stops. `aba -y`, `ask=false`, and `./install -q` do not ask. The installer fetched with curl asks after the repository is cloned, because that is when the questions are on disk.

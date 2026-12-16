@@ -2119,13 +2119,23 @@ macs_report() {
 	done
 }
 
+# Validate the channel of a name:channel operator entry.
+# Catalog channels may hold capitals and dots (e.g. Fast, stable-6.6).
+_valid_channel_name() {
+	[[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
+}
+
 # Validate an operator package name against the catalog indexes.
-# Format: lowercase alphanumeric with hyphens, may start with a digit (e.g. 3scale-operator).
+# Format: lowercase alphanumeric with hyphens, may start with a digit (e.g. 3scale-operator),
+# optionally followed by :channel to pin a channel (e.g. cluster-logging:stable-6.6).
 # Warns (does NOT abort) if the name is not found in any catalog index for the configured OCP version.
 # Returns 0 if the format is valid, 1 if invalid.
 _valid_operator_name() {
-	local name="$1"
+	local name="${1%%:*}"
 	[[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || return 1
+	if [[ "$1" == *:* ]]; then
+		_valid_channel_name "${1#*:}" || return 1
+	fi
 
 	# Derive the version-specific index suffix (e.g. 4.22.0 → v4.22)
 	local _ver_short

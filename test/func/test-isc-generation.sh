@@ -621,6 +621,105 @@ else
 fi
 
 # ============================================================================
+echo ""
+echo "=== Test 15: ops=name:channel pins the operator channel ==="
+# ============================================================================
+# A catalog refresh or the v4.21 fallback moves the default channel, so it is
+# read from the index. The generator does not check the pinned channel
+# against the catalog, so the other channel only has to be well formed.
+_idx="$ABA_ROOT/.index/redhat-operator-index-v${OCP_MAJOR}"
+_def=$(awk '$1 == "cluster-logging" {print $NF; exit}' "$_idx" 2>/dev/null)
+_alt=stable-6.6
+[ "$_def" = "$_alt" ] && _alt=stable-6.5
+if [ -z "$_def" ]; then
+	FAIL=$(( FAIL + 1 ))
+	echo "  FAIL: v${OCP_MAJOR} index is missing cluster-logging"
+else
+	_blk=$(mktemp /tmp/test-isc-blk-XXXXXX)
+	_cleanup_files+=("$_blk")
+	# Print the ISC lines of one package entry, so a check on cluster-logging
+	# does not match loki-operator (same channels) in the same set.
+	_pkg_block() {
+		awk -v p="$1" '$0 ~ "^    - name: " p "( |$)" {f=1; print; next} /^    [-#]/ {f=0} f' "$2" > "$_blk"
+	}
+
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=" "ops=cluster-logging:$_alt" "excl_platform=" "excl_operators=" "excl_additional="
+	_pkg_block cluster-logging "$_isc"
+	assert_contains "Pin to non-default sets defaultChannel" "$_blk" "^      defaultChannel: \"$_alt\"\$"
+	assert_contains "Pin to non-default sets the channel" "$_blk" "^      - name: \"$_alt\"\$"
+	assert_not_contains "Pin to non-default drops the index default" "$_blk" "\"$_def\""
+
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=" "ops=cluster-logging:$_def" "excl_platform=" "excl_operators=" "excl_additional="
+	_pkg_block cluster-logging "$_isc"
+	assert_contains "Pin to the default keeps the channel" "$_blk" "^      - name: \"$_def\"\$"
+	assert_not_contains "Pin to the default has no defaultChannel" "$_blk" 'defaultChannel'
+	_pinned_default=$(md5sum < "$_isc")
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=" "ops=cluster-logging" "excl_platform=" "excl_operators=" "excl_additional="
+	assert_eq "Pin to the default equals no pin" "$_pinned_default" "$(md5sum < "$_isc")"
+	assert_not_contains "No pin has no defaultChannel" "$_isc" 'defaultChannel'
+
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=logging" "ops=cluster-logging:$_alt" "excl_platform=" "excl_operators=" "excl_additional="
+	assert_eq "Set and pin list cluster-logging once" "1" "$(count_in_file 'name: cluster-logging' "$_isc")"
+	_pkg_block cluster-logging "$_isc"
+	assert_contains "Pin from ops applies to the set entry" "$_blk" "^      defaultChannel: \"$_alt\"\$"
+	assert_not_contains "Set entry keeps no default channel" "$_blk" "\"$_def\""
+
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=" "ops=cluster-logging:$_alt,cluster-logging:$_def" "excl_platform=" "excl_operators=" "excl_additional="
+	_pkg_block cluster-logging "$_isc"
+	assert_contains "Last pin wins" "$_blk" "^      - name: \"$_def\"\$"
+	assert_not_contains "Last pin wins, no defaultChannel" "$_blk" 'defaultChannel'
+
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=" "ops=cluster-logging:$_alt,cluster-logging" "excl_platform=" "excl_operators=" "excl_additional="
+	_pkg_block cluster-logging "$_isc"
+	assert_contains "Entry without a pin keeps the pin" "$_blk" "^      defaultChannel: \"$_alt\"\$"
+
+	# The TUI saves ops= into a set file, so a set file line takes the pin too.
+	_pin_set="$ABA_ROOT/templates/operator-set-zz-pin-test"
+	_cleanup_files+=("$_pin_set")
+	printf '%s\n' "cluster-logging:$_alt   # pinned" > "$_pin_set"
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=zz-pin-test" "ops=" "excl_platform=" "excl_operators=" "excl_additional="
+	_pkg_block cluster-logging "$_isc"
+	assert_contains "Set file line pins the channel" "$_blk" "^      defaultChannel: \"$_alt\"\$"
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=zz-pin-test" "ops=cluster-logging:$_def" "excl_platform=" "excl_operators=" "excl_additional="
+	_pkg_block cluster-logging "$_isc"
+	assert_contains "Pin in ops wins over the set file" "$_blk" "^      - name: \"$_def\"\$"
+	assert_not_contains "Pin in ops wins, no defaultChannel" "$_blk" 'defaultChannel'
+
+	# A set file is not checked by verify-aba-conf. A bad pin there must not
+	# reach the JSON or the YAML.
+	printf '%s\n' 'cluster-logging:a:b' 'loki-operator:bad"chan' 'web-terminal:' 'cincinnati-operator' > "$_pin_set"
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=zz-pin-test" "ops=" "excl_platform=" "excl_operators=" "excl_additional="
+	assert_contains "Bad set file pins keep the good line" "$_isc" "name: cincinnati-operator"
+	assert_eq "Bad set file pins are skipped" "1" "$(count_operators "$_isc")"
+	if [ "$(grep -c 'invalid channel' "$_isc_stderr")" -eq 3 ]; then
+		PASS=$(( PASS + 1 ))
+		echo "  PASS: Each bad set file pin is warned"
+	else
+		FAIL=$(( FAIL + 1 ))
+		echo "  FAIL: Expected 3 invalid channel warnings"
+		[[ $VERBOSE -eq 1 ]] && cat "$_isc_stderr"
+	fi
+
+	# A required operator takes the pin too, also when it is named after the
+	# operator that requires it.
+	if ! grep -q '^web-terminal ' "$_idx" || ! grep -q '^devworkspace-operator ' "$_idx"; then
+		FAIL=$(( FAIL + 1 ))
+		echo "  FAIL: v${OCP_MAJOR} index is missing web-terminal or devworkspace-operator"
+	else
+		_planted="$ABA_ROOT/.index/redhat-operator-deps-v${OCP_MAJOR}"
+		printf '%s\n' 'web-terminal devworkspace-operator' > "$_planted"
+		generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=" "ops=web-terminal,devworkspace-operator:next" "excl_platform=" "excl_operators=" "excl_additional="
+		_pkg_block devworkspace-operator "$_isc"
+		assert_contains "Required operator takes the pin" "$_blk" '^      defaultChannel: "next"$'
+		rm -f "$_planted"
+		_planted=""
+	fi
+
+	# Leave the ocp set in mirror/data, as Test 14 does.
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=ocp" "ops=" "excl_platform=" "excl_operators=" "excl_additional=" >/dev/null
+fi
+
+# ============================================================================
 # Summary
 # ============================================================================
 echo ""

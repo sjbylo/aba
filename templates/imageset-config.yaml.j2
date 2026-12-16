@@ -58,6 +58,9 @@ mirror:
 {%- endif %}
     - name: {{ pkg.name }}{% if pkg.comment %}  # {{ pkg.comment }}{% endif %}
 
+{%- if pkg.default_channel %}
+      defaultChannel: "{{ pkg.default_channel }}"
+{%- endif %}
 {%- if pkg.channel %}
       channels:
       - name: "{{ pkg.channel }}"

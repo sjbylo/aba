@@ -13,7 +13,7 @@ Usage:
         --operator <operator>                 # Same as --op
     -P, --op-sets [<list of operator sets>]   # Provide names of sets of operators: ocp, odf, virt, ai etc.
         --operator-sets [<list of sets>]      # Same as --op-sets
-    -O, --ops [<list of operator names>]      # Provide individual operator names.
+    -O, --ops [<list of operator names>]      # Provide individual operator names. <operator>:<channel> pins a channel.
         --operators [<operator names>]        # Same as --ops
     -y, --yes                                 # Answer yes to all prompts.
     -f, --force                               # Remove any existing files under mirror/data.

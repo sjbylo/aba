@@ -170,6 +170,12 @@ _ok  "operator: acm style" _valid_operator_name "advanced-cluster-management"
 _ok  "operator: leading digit" _valid_operator_name "3scale-operator"
 _bad "operator: Upper" _valid_operator_name "ACM"
 _bad "operator: underscore" _valid_operator_name "my_op"
+_ok  "operator: pinned channel" _valid_operator_name "cluster-logging:stable-6.6"
+_ok  "operator: channel with capital" _valid_operator_name "aws-neuron-operator:Fast"
+_bad "operator: empty channel" _valid_operator_name "cluster-logging:"
+_bad "operator: channel with space" _valid_operator_name "cluster-logging:Bad Chan"
+_bad "operator: empty name" _valid_operator_name ":stable-6.6"
+_bad "operator: two pins" _valid_operator_name "cluster-logging:a:b"
 
 echo
 echo "=== normalize round-trip (spot) ==="
