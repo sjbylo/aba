@@ -253,7 +253,8 @@ if [[ -n "${ops:-}" ]]; then
 		_op="${_op##[[:space:]]}"               # trim leading whitespace
 		_op="${_op%%[[:space:]]}"               # trim trailing whitespace
 		[[ -z "$_op" ]] && continue
-		if [[ -n "$_ver_short" ]] && ! grep -q "^${_op}[[:space:]]" "$ABA_ROOT"/.index/*-index-v${_ver_short} 2>/dev/null; then
+		# A name:channel entry keeps its pin as the basket key; the index has the name only.
+		if [[ -n "$_ver_short" ]] && ! grep -q "^${_op%%:*}[[:space:]]" "$ABA_ROOT"/.index/*-index-v${_ver_short} 2>/dev/null; then
 			continue
 		fi
 		OP_BASKET["$_op"]=1
@@ -277,7 +278,7 @@ if [[ -n "${op_sets:-}" ]]; then
 			_line="${_line#"${_line%%[![:space:]]*}"}"    # Trim leading whitespace
 			_line="${_line%"${_line##*[![:space:]]}"}"    # Trim trailing whitespace
 			[[ -z "$_line" ]] && continue
-			if [[ -n "$_ver_short" ]] && ! grep -q "^${_line}[[:space:]]" "$ABA_ROOT"/.index/*-index-v${_ver_short} 2>/dev/null; then
+			if [[ -n "$_ver_short" ]] && ! grep -q "^${_line%%:*}[[:space:]]" "$ABA_ROOT"/.index/*-index-v${_ver_short} 2>/dev/null; then
 				continue
 			fi
 			OP_BASKET["$_line"]=1

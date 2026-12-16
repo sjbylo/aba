@@ -2023,7 +2023,7 @@ _operator_sets() {
 				line="${line#"${line%%[![:space:]]*}"}"     # trim leading whitespace
 				line="${line%"${line##*[![:space:]]}"}"     # trim trailing whitespace
 				[[ -z "$line" ]] && continue
-				if awk -v name="$line" '$1 == name {found=1; exit} END {exit !found}' "$ABA_ROOT"/.index/*-index-v${version_short} 2>/dev/null; then
+				if awk -v name="${line%%:*}" '$1 == name {found=1; exit} END {exit !found}' "$ABA_ROOT"/.index/*-index-v${version_short} 2>/dev/null; then
 					OP_BASKET["$line"]=1
 				elif [[ "$_set_is_new" -eq 1 ]]; then
 					_set_miss+=("$line")
@@ -2156,7 +2156,7 @@ _operator_view_basket() {
 		catalog_label=""
 		# Multi-file grep prepends "filename:line" — extract catalog from the filename
 		# -m1 returns one match per file; head -1 ensures a single result
-		line=$(grep -m1 "^${op}[[:space:]]" \
+		line=$(grep -m1 "^${op%%:*}[[:space:]]" \
 			"$ABA_ROOT"/.index/redhat-operator-index-v${version_short} \
 			"$ABA_ROOT"/.index/certified-operator-index-v${version_short} \
 			"$ABA_ROOT"/.index/community-operator-index-v${version_short} \
