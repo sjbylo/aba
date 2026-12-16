@@ -476,7 +476,7 @@ if grep -q 'kvm_network_kind' scripts/kvm-create.sh && ! grep -q 'bridge=\${KVM_
 else
 	test_fail "kvm-create.sh asks kvm_network_kind for the virt-install flag" "bridge= is still hardcoded"
 fi
-if grep -q 'kvm_network_kind' tui/v2/tui-cluster.sh && grep -q 'aba_warn_sudo' tui/v2/abatui2.sh && grep -q 'aba_warn_sudo' scripts/aba.sh; then
+if grep -q 'kvm_network_kind' tui/v2/tui-cluster.sh && grep -q 'aba_sudo_offer' tui/v2/abatui2.sh && grep -q 'aba_sudo_offer_or_warn' scripts/aba.sh && grep -q 'aba_warn_sudo' scripts/sudo-offer.sh; then
 	test_pass "TUI uses the same network kind and the sudo warning"
 else
 	test_fail "TUI uses the same network kind and the sudo warning" "call sites missing"
@@ -507,7 +507,7 @@ chmod +x "$_mock_dir/sudo"
 	aba_warn_sudo
 	aba_warn_sudo
 ) > "$_test_out" 2>&1
-_warn_count=$(grep -c "Passwordless sudo not configured" "$_test_out" || true)
+_warn_count=$(grep -c "Passwordless sudo is not configured" "$_test_out" || true)
 if [ "$_warn_count" -eq 1 ] && [ -f "$_stamp" ]; then
 	test_pass "aba_warn_sudo warns once and writes the stamp"
 else

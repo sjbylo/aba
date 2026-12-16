@@ -34,7 +34,10 @@ _infra_dns_apply() {
 	aba_tui_sudo_ready
 	result=$(printf '%s\n' "$body" | $SUDO bash -c '
 		conf=$1
-		tmp=$(mktemp)
+		# mktemp in /tmp is user_tmp_t, and mv keeps that label. dnsmasq cannot
+		# read it, so a restart then refuses every lookup. A file created next
+		# to the snippet is dnsmasq_etc_t. A leading dot is ignored until rename.
+		tmp=$(mktemp "$(dirname "$conf")/.aba-dns.XXXXXX")
 		cat > "$tmp"
 		if cmp -s "$tmp" "$conf"; then
 			rm -f "$tmp"

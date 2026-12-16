@@ -19,31 +19,6 @@
 #   - Fixed dialog dimensions where content changes dynamically (e.g. Basics
 #     page) to prevent dialog resize flicker.
 
-printf 'Initializing ABA TUI v2...\n'
-
-# Abort early if the filesystem is full (avoids scattered "No space left" errors)
-if ! _tui_tmpcheck=$(mktemp 2>/dev/null); then
-	printf '\n\033[31mError: Cannot create temporary files — disk may be full.\033[0m\n'
-	printf 'Free some disk space and try again.\n\n'
-	df -h / /tmp 2>/dev/null
-	exit 1
-fi
-rm -f "$_tui_tmpcheck"
-
-printf '  [ ] Loading modules\n'
-printf '  [ ] Checking mirror\n'
-printf '  [ ] Checking packages\n'
-printf '  [ ] Loading config\n'
-
-# Progress tick helper — moves cursor up and overwrites the step with a checkmark
-_TICK_TOTAL=4
-_TICK_N=0
-_tick() {
-	local lines_up=$(( _TICK_TOTAL - _TICK_N ))
-	printf '\033[%dA\r  [✓] %s\033[K\033[%dB\r' "$lines_up" "$1" "$lines_up"
-	_TICK_N=$(( _TICK_N + 1 ))
-}
-
 set -o pipefail
 set +m
 
@@ -117,7 +92,6 @@ trap 'exit 0' HUP TERM INT
 
 # shellcheck disable=SC1091
 source "$ABA_ROOT/scripts/include_all.sh"
-aba_warn_sudo
 
 # OKD has no TUI. A missing distribution stays OpenShift.
 if ! dist_tui_allowed; then
@@ -126,6 +100,39 @@ if ! dist_tui_allowed; then
 	trap - EXIT
 	exit 1
 fi
+
+# The real terminal, before the startup list and before any dialog.
+# The EXIT trap turns every exit into 0, so a quit has to clear it first.
+if ! aba_sudo_offer --tui; then
+	rm -f "$_ABA_TUI_PID_FILE"
+	trap - EXIT
+	exit 1
+fi
+
+printf 'Initializing ABA TUI v2...\n'
+
+# Abort early if the filesystem is full (avoids scattered "No space left" errors)
+if ! _tui_tmpcheck=$(mktemp 2>/dev/null); then
+	printf '\n\033[31mError: Cannot create temporary files — disk may be full.\033[0m\n'
+	printf 'Free some disk space and try again.\n\n'
+	df -h / /tmp 2>/dev/null
+	exit 1
+fi
+rm -f "$_tui_tmpcheck"
+
+printf '  [ ] Loading modules\n'
+printf '  [ ] Checking mirror\n'
+printf '  [ ] Checking packages\n'
+printf '  [ ] Loading config\n'
+
+# Progress tick helper — moves cursor up and overwrites the step with a checkmark
+_TICK_TOTAL=4
+_TICK_N=0
+_tick() {
+	local lines_up=$(( _TICK_TOTAL - _TICK_N ))
+	printf '\033[%dA\r  [✓] %s\033[K\033[%dB\r' "$lines_up" "$1" "$lines_up"
+	_TICK_N=$(( _TICK_N + 1 ))
+}
 
 # Suppress config drift warnings during startup splash screen.
 # tui-lib.sh runs normalize-mirror-conf at source time (top-level code, line ~333)

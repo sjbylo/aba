@@ -409,7 +409,9 @@ aba_warn_sudo() {
 	[ -n "${SUDO:-}" ] || return 0
 	sudo -n true 2>/dev/null && return 0
 	[ -f "$_sudo_warn" ] && return 0
-	echo "Warning: Passwordless sudo not configured. For best results, configure passwordless sudo (recommended) or run as root. With password-based sudo you may be prompted repeatedly." >&2
+	echo "[ABA] Warning: Passwordless sudo is not configured." >&2
+	_aba_sudo_emphasize "[ABA] Passwordless sudo is recommended, or run as root."
+	echo "[ABA] Otherwise sudo may ask for your password again." >&2
 	mkdir -p "$(dirname "$_sudo_warn")"
 	touch "$_sudo_warn"
 }
@@ -437,7 +439,8 @@ aba_tui_sudo_ready() {
 	fi
 	aba_abort "Passwordless sudo is required for this step." \
 		"The progress view cannot ask for a sudo password." \
-		"Configure passwordless sudo, or run this command in a terminal."
+		"Configure passwordless sudo, or run the command" \
+		"in a terminal."
 }
 
 # Local root command. The TUI check is inside aba_tui_sudo_ready.
@@ -447,6 +450,10 @@ aba_sudo() {
 	aba_tui_sudo_ready
 	$SUDO "$@"
 }
+
+# Setup offer. ./install sources the same file before this one is loaded.
+# shellcheck disable=SC1091
+source "$(dirname "${BASH_SOURCE[0]}")/sudo-offer.sh"
 
 #aba_warn() {
 #	local prefix=Warning

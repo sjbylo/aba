@@ -554,12 +554,11 @@ reg_open_firewall() {
 	if [ "${1:-}" = "--ssh" ]; then via_ssh=1; fi
 
 	local where="${via_ssh:+ on $reg_host}"
-	aba_info "Opening firewall port $reg_port${where} ..."
 
 	# Track whether ABA opened the port (written to state.sh by reg_post_install)
 	_reg_fw_opened=""
 
-	local opened=0 offline=0 warn_manual=0
+	local opened=0 offline=0 warn_manual=0 _fw_told=""
 	local _ssh=""
 	if [ "$via_ssh" ]; then
 		_ssh="ssh -i $reg_ssh_key -F $ssh_conf_file $reg_ssh_user@$reg_host --"
@@ -591,6 +590,7 @@ reg_open_firewall() {
 		if [ "$_fw_out" = updated ]; then
 			aba_info "firewalld not active${ipt_where}, opened port $reg_port via iptables."
 			opened=1
+			_fw_told=1
 		elif [ "$_fw_out" != same ]; then
 			warn_manual=1
 		fi
@@ -667,8 +667,13 @@ EOF
 		esac
 	fi
 
-	if [ "$opened" = 1 ] || [ "$offline" = 1 ]; then
+	if [ "$_fw_out" = same ]; then
+		aba_info "Firewall port $reg_port${where} is already open and was left alone."
+	elif [ "$opened" = 1 ] || [ "$offline" = 1 ]; then
 		_reg_fw_opened=1
+		if [ -z "$_fw_told" ]; then
+			aba_info "Opened firewall port $reg_port${where}."
+		fi
 	elif [ "$warn_manual" = 1 ]; then
 		if [ "$via_ssh" ]; then
 			aba_warn "Could not auto-open firewall port $reg_port on $reg_host." \

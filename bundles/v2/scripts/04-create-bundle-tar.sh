@@ -6,6 +6,8 @@ set -x
 source "$(cd "$(dirname "$0")/.." && pwd)/common.sh"
 
 cd "$WORK_DIR/aba"
+# replace-value-conf edits files under $ABA_ROOT. This is the tree under test.
+export ABA_ROOT=$PWD
 
 echo_step "Create the install bundle files ..."
 

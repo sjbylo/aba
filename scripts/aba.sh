@@ -393,7 +393,8 @@ if [ "$(basename "$0")" = "abatui" ] && { [ -s "$ABA_ROOT/aba.conf" ] || [ -z "$
 fi
 
 source "$ABA_ROOT/scripts/include_all.sh"
-aba_warn_sudo
+# A terminal can write sudoers once. -y, ask=false, and a pipe keep the warning.
+aba_sudo_offer_or_warn "$@" || exit $?
 
 # Redact sensitive flags (--reg-password) from argument strings before logging.
 _redact_args() {
@@ -2356,13 +2357,19 @@ if [ "$cur_target" ]; then
 					"A single stage is its own command: aba iso, aba upload, aba create --start, aba mon." \
 					"To create a cluster directory and run a stage: aba cluster -s iso"
 			fi
-			# Guard: install needs a cluster, mirror, or cli directory
+			# Guard: install needs a cluster, mirror, or cli directory.
+			# A mirror directory can exist before mirror.conf. install is what
+			# creates that file. Aborting here repeats the command that failed.
 			if [ ! -f cluster.conf ] && [ ! -f mirror.conf ] && [ "$(basename "$PWD")" != "cli" ]; then
-				aba_abort "'install' requires a cluster or mirror directory." \
-					"To install ABA itself:    ./install" \
-					"To install a mirror:      aba -d mirror install" \
-					"To install a cluster:     aba -d <cluster> install" \
-					"To install CLI tools:     aba -d cli install"
+				if grep -q "Mirror Makefile" Makefile 2>/dev/null; then
+					_aba_make_mirror_conf
+				else
+					aba_abort "'install' requires a cluster or mirror directory." \
+						"To install ABA itself:    ./install" \
+						"To install a mirror:      aba -d mirror install" \
+						"To install a cluster:     aba -d <cluster> install" \
+						"To install CLI tools:     aba -d cli install"
+				fi
 			fi
 			# Idempotent install: if cluster is already installed, succeed
 			# without invoking make (avoids cascading dependency rebuilds

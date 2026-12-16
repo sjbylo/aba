@@ -29,7 +29,13 @@ acquire_lock() {
 
 acquire_lock
 
-cd "$(dirname "$0")"
+# Resolve from the script path. A second cd of "$0" is wrong once we are already in this directory.
+_go_dir="$(cd "$(dirname "$0")" && pwd)"
+cd "$_go_dir"
+
+# include_all.sh exits unless ABA_ROOT is this checkout.
+REPO_ROOT="$(cd "$_go_dir/../.." && pwd)"
+export ABA_ROOT="$REPO_ROOT"
 
 source bundle.conf
 
@@ -167,7 +173,6 @@ vers_track="5.0 4.22"
 
 which notify.sh >/dev/null && NOTIFY=1 || NOTIFY=
 
-REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 source "$REPO_ROOT/test/lib.sh"
 source "$REPO_ROOT/scripts/include_all.sh"
 
