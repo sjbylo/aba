@@ -194,6 +194,8 @@ fi
 
 # * matches every filename, so a bundle for this machine keeps every installer.
 # arm64 archives are also named aarch64.
+# cli/Makefile has no architecture in its name. A cross-arch bundle still
+# needs it: registry install asks that target for the download list.
 _arch_name=${ABA_CLI_ARCH:-*}
 _arch_uname=$_arch_name
 if [ -n "${ABA_CLI_ARCH:-}" ]; then
@@ -273,6 +275,7 @@ file_list=$(find				\
 		   -path "${repo_dir}/mirror/omr/*" \)			\
 		! -name "*${_arch_name}*"				\
 		! -name "*${_arch_uname}*"				\
+		! -name Makefile					\
 		-o							\
 		-name '*.rpm' ! -name "*${_arch_name}*"			\
 	\)								\
