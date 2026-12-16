@@ -117,6 +117,7 @@ trap 'exit 0' HUP TERM INT
 
 # shellcheck disable=SC1091
 source "$ABA_ROOT/scripts/include_all.sh"
+aba_warn_sudo
 
 # OKD has no TUI. A missing distribution stays OpenShift.
 if ! dist_tui_allowed; then

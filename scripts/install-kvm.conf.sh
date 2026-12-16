@@ -23,9 +23,28 @@ _kvm_verify_objects() {
 	fi
 
 	if [ "$KVM_NETWORK" ]; then
-		( $_ssh "test -d '/sys/class/net/$KVM_NETWORK'" 2>/dev/null \
-			&& echo "ok Network bridge '$KVM_NETWORK'" > "$_tmpdir/network" \
-			|| echo "fail Network bridge '$KVM_NETWORK' not found on ${KVM_HOST}" > "$_tmpdir/network" ) &
+		(
+			_kind=""
+			_nk=0
+			_kind=$(kvm_network_kind) || _nk=$?
+			if [ "$_nk" -eq 0 ]; then
+				case "$_kind" in
+					bridge)
+						echo "ok Network bridge '$KVM_NETWORK'" > "$_tmpdir/network"
+						;;
+					network)
+						echo "ok Libvirt network '$KVM_NETWORK'" > "$_tmpdir/network"
+						;;
+					*)
+						echo "fail '$KVM_NETWORK' is not a bridge or a libvirt network on ${KVM_HOST}" > "$_tmpdir/network"
+						;;
+				esac
+			elif [ "$_nk" -eq 2 ]; then
+				echo "fail KVM_NETWORK_TYPE='${KVM_NETWORK_TYPE}' in kvm.conf must be bridge or network" > "$_tmpdir/network"
+			else
+				echo "fail '$KVM_NETWORK' is not a bridge or a libvirt network on ${KVM_HOST}" > "$_tmpdir/network"
+			fi
+		) &
 	fi
 
 	wait

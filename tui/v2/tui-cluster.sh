@@ -506,11 +506,12 @@ _configure_kvm_form() {
 	fi
 
 	# Load current values
-	local k_uri="" k_pool="" k_network="" k_boot="" k_graphics=""
+	local k_uri="" k_pool="" k_network="" k_net_type="" k_boot="" k_graphics=""
 	source <(normalize-kvm-conf) 2>/dev/null || true
 	k_uri="${LIBVIRT_URI:-}"
 	k_pool="${KVM_STORAGE_POOL:-}"
 	k_network="${KVM_NETWORK:-}"
+	k_net_type="${KVM_NETWORK_TYPE:-}"
 	k_boot="${KVM_BOOT_ARGS:-}"
 	k_graphics="${KVM_GRAPHICS_ARGS:-}"
 
@@ -524,7 +525,8 @@ _configure_kvm_form() {
 			--menu "Configure KVM/libvirt connection — select a row to edit:" 0 0 0 \
 			"U"  "Libvirt URI:    $k_uri" \
 			"S"  "Storage pool:   $k_pool" \
-			"N"  "Network bridge: $k_network" \
+			"N"  "Network:       $k_network" \
+			"Y"  "Network type:  ${k_net_type:-auto}" \
 			"B"  "Boot args:      $k_boot" \
 			"G"  "Graphics args:  $k_graphics" \
 			"T"  "── Test Connection ──" \
@@ -559,11 +561,30 @@ _configure_kvm_form() {
 				fi
 				;;
 			N)
-				dlg --backtitle "$(ui_backtitle)" --inputbox "Bridge name on KVM host:" 10 50 "$k_network" 2>"$_TUI_TMP"
+				dlg --backtitle "$(ui_backtitle)" --inputbox "Bridge or libvirt network name:" 10 60 "$k_network" 2>"$_TUI_TMP"
 				if [[ $? -eq 0 ]]; then
 					k_network=$(<"$_TUI_TMP")
 					_tui_reject_squote "$k_network" || continue
 					replace-value-conf -q -n KVM_NETWORK -v "'$k_network'" -f "$conf_path"
+				fi
+				;;
+			Y)
+				dlg --backtitle "$(ui_backtitle)" --inputbox "bridge, network, or empty to detect:" 10 60 "$k_net_type" 2>"$_TUI_TMP"
+				if [[ $? -eq 0 ]]; then
+					k_net_type=$(<"$_TUI_TMP")
+					_tui_reject_squote "$k_net_type" || continue
+					case "$k_net_type" in
+						bridge|network|"") ;;
+						*)
+							dlg --backtitle "$(ui_backtitle)" --msgbox "\nUse bridge, network, or leave the field empty." 0 0
+							continue
+							;;
+					esac
+					if [[ -n "$k_net_type" ]]; then
+						replace-value-conf -q -n KVM_NETWORK_TYPE -v "'$k_net_type'" -f "$conf_path"
+					else
+						replace-value-conf -q -n KVM_NETWORK_TYPE -v "" -f "$conf_path"
+					fi
 				fi
 				;;
 			B)
@@ -638,14 +659,20 @@ _test_kvm_connection() {
 		fi
 	fi
 
-	# Check network bridge exists
+	# Bridge or libvirt network. Same decision as VM creation.
 	if [ -n "${KVM_NETWORK:-}" ]; then
-		if $_ssh "test -d '/sys/class/net/$KVM_NETWORK'" 2>/dev/null; then
+		local _kind="" _nk=0
+		_kind=$(kvm_network_kind) || _nk=$?
+		if [ "$_nk" -eq 0 ] && [ "$_kind" = bridge ]; then
 			local _bridge_state
 			_bridge_state=$($_ssh "cat /sys/class/net/$KVM_NETWORK/operstate" 2>/dev/null)
 			_results="${_results}\n  ✓ Network bridge: ${KVM_NETWORK} (${_bridge_state:-unknown})"
+		elif [ "$_nk" -eq 0 ]; then
+			_results="${_results}\n  ✓ Libvirt network: ${KVM_NETWORK}"
+		elif [ "$_nk" -eq 2 ]; then
+			_errors="${_errors}\n  ✗ KVM_NETWORK_TYPE in kvm.conf must be bridge or network"
 		else
-			_errors="${_errors}\n  ✗ Network bridge: ${KVM_NETWORK} does NOT exist on ${_kvm_host}"
+			_errors="${_errors}\n  ✗ ${KVM_NETWORK} is not a bridge or a libvirt network on ${_kvm_host}"
 		fi
 	fi
 

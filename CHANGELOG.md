@@ -3,6 +3,9 @@
 ### Changed
 
 - **`--arch` selects the release for one command** — `aba bundle --arch s390x` builds that release, the CLI tarballs, and the registry installers. `aba save --arch` and `aba sync --arch` mirror that release. The next command follows this machine. The architecture is not stored in `aba.conf`.
+- **KVM network can be a libvirt network** — VM creation detects a host bridge or a libvirt network. Set `KVM_NETWORK_TYPE=network` in `kvm.conf` when the name is a libvirt network such as `default`.
+- **KVM packages install with the rest** — `libvirt-client` and `virt-install` are on both RPM lists. `./install` installs them with the other packages.
+- **TUI warns when sudo needs a password** — `abatui` prints the same once-per-session warning as `aba`.
 
 ---
 

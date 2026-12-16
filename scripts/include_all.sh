@@ -401,6 +401,19 @@ aba_warn() {
 	done
 }
 
+# Once per boot. /tmp is cleared on reboot, which drops the stamp.
+# aba and abatui both call this. The text stays a plain warning so the
+# TUI startup splash does not swallow it.
+aba_warn_sudo() {
+	local _sudo_warn="/tmp/.aba-${USER:-$(id -un)}/.sudo-warned"
+	[ -n "${SUDO:-}" ] || return 0
+	sudo -n true 2>/dev/null && return 0
+	[ -f "$_sudo_warn" ] && return 0
+	echo "Warning: Passwordless sudo not configured. For best results, configure passwordless sudo (recommended) or run as root. With password-based sudo you may be prompted repeatedly." >&2
+	mkdir -p "$(dirname "$_sudo_warn")"
+	touch "$_sudo_warn"
+}
+
 #aba_warn() {
 #	local prefix=Warning
 #	[ "$1" = "-p" ] && prefix="$2" && shift 2
@@ -3197,6 +3210,49 @@ normalize-kvm-conf()
 	local kvm_host
 	kvm_host=$(echo "$LIBVIRT_URI" | sed -E 's|^[^:]+://([^/]+)/.*|\1|')
 	echo "export KVM_HOST=$kvm_host"
+}
+
+# Print bridge or network for KVM_NETWORK.
+# A host interface of that name is a bridge. Otherwise a libvirt network
+# (virsh net-info) is a network. KVM_NETWORK_TYPE in kvm.conf overrides.
+# Return 0 and print the kind, 1 when the name is neither, 2 when the
+# override is not bridge or network.
+kvm_network_kind() {
+	local kind=${KVM_NETWORK_TYPE:-}
+	case "$kind" in
+		bridge|network) ;;
+		'') kind= ;;
+		*) return 2 ;;
+	esac
+	[ -n "${KVM_NETWORK:-}" ] || return 1
+
+	# Same name as both an interface and a libvirt network stays a bridge
+	# unless kvm.conf says network. That keeps existing bridge labs.
+	if [ "$kind" = bridge ] || [ -z "$kind" ]; then
+		if ssh -F "$HOME/.aba/ssh.conf" "$KVM_HOST" "test -d '/sys/class/net/$KVM_NETWORK'" 2>/dev/null; then
+			printf '%s\n' bridge
+			if [ -n "$kind" ]; then
+				aba_debug "KVM_NETWORK_TYPE=bridge in kvm.conf"
+			else
+				aba_debug "KVM_NETWORK=$KVM_NETWORK is a host interface, using a bridge"
+			fi
+			return 0
+		fi
+		[ "$kind" = bridge ] && return 1
+	fi
+
+	if [ "$kind" = network ] || [ -z "$kind" ]; then
+		if virsh -c "$LIBVIRT_URI" net-info "$KVM_NETWORK" >/dev/null 2>&1; then
+			printf '%s\n' network
+			if [ -n "$kind" ]; then
+				aba_debug "KVM_NETWORK_TYPE=network in kvm.conf"
+			else
+				aba_debug "KVM_NETWORK=$KVM_NETWORK is a libvirt network"
+			fi
+			return 0
+		fi
+	fi
+	return 1
 }
 
 install_rpms() {

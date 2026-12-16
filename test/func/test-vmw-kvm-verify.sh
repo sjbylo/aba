@@ -259,6 +259,7 @@ fi
 # ─────────────────────────────────────────────────────────────────────────────
 echo
 echo "--- _kvm_verify_objects() ---"
+unset KVM_NETWORK_TYPE
 
 # Extract the function from install-kvm.conf.sh
 eval "$(sed -n '/^_kvm_verify_objects()/,/^}/p' scripts/install-kvm.conf.sh)"
@@ -330,12 +331,16 @@ else
 	test_fail "KVM: bad storage pool — warning + abort" "rc=$_rc, output: $(cat "$_test_out")"
 fi
 
-# --- Mock ssh: all fail ---
+# --- Mock ssh: all fail. virsh must fail too, or a libvirt network would pass. ---
 cat > "$_mock_dir/ssh" <<'MOCK'
 #!/bin/bash
 exit 1
 MOCK
-chmod +x "$_mock_dir/ssh"
+cat > "$_mock_dir/virsh" <<'MOCK'
+#!/bin/bash
+exit 1
+MOCK
+chmod +x "$_mock_dir/ssh" "$_mock_dir/virsh"
 
 # Test 11: both fail — both reported
 (
@@ -366,6 +371,151 @@ if [ $_rc -eq 0 ]; then
 	test_pass "KVM: no objects configured — exit 0"
 else
 	test_fail "KVM: no objects configured — exit 0" "rc=$_rc, output: $(cat "$_test_out")"
+fi
+
+# Libvirt network: no host interface, virsh net-info succeeds.
+cat > "$_mock_dir/ssh" <<'MOCK'
+#!/bin/bash
+exit 1
+MOCK
+cat > "$_mock_dir/virsh" <<'MOCK'
+#!/bin/bash
+exit 0
+MOCK
+chmod +x "$_mock_dir/ssh" "$_mock_dir/virsh"
+
+(
+	export PATH="$_mock_dir:$PATH"
+	export DEBUG_ABA=1
+	unset KVM_NETWORK_TYPE
+	KVM_HOST="kvmhost1"
+	LIBVIRT_URI="qemu+ssh://kvmhost1/system"
+	KVM_STORAGE_POOL=""
+	KVM_NETWORK="default"
+	_kvm_verify_objects
+) > "$_test_out" 2>&1
+_rc=$?
+if [ $_rc -eq 0 ] && grep -q "Verified.*Libvirt network" "$_test_out"; then
+	test_pass "KVM: libvirt network — verified, exit 0"
+else
+	test_fail "KVM: libvirt network — verified, exit 0" "rc=$_rc, output: $(cat "$_test_out")"
+fi
+
+# Override says bridge, but only a libvirt network exists.
+(
+	export PATH="$_mock_dir:$PATH"
+	KVM_NETWORK_TYPE=bridge
+	KVM_HOST="kvmhost1"
+	LIBVIRT_URI="qemu+ssh://kvmhost1/system"
+	KVM_STORAGE_POOL=""
+	KVM_NETWORK="default"
+	_kvm_verify_objects
+) > "$_test_out" 2>&1
+_rc=$?
+if [ $_rc -ne 0 ] && grep -q "not a bridge or a libvirt network" "$_test_out"; then
+	test_pass "KVM: KVM_NETWORK_TYPE=bridge rejects a libvirt-only name"
+else
+	test_fail "KVM: KVM_NETWORK_TYPE=bridge rejects a libvirt-only name" "rc=$_rc, output: $(cat "$_test_out")"
+fi
+
+# Bad override.
+(
+	export PATH="$_mock_dir:$PATH"
+	KVM_NETWORK_TYPE=tap
+	KVM_HOST="kvmhost1"
+	LIBVIRT_URI="qemu+ssh://kvmhost1/system"
+	KVM_STORAGE_POOL=""
+	KVM_NETWORK="default"
+	_kvm_verify_objects
+) > "$_test_out" 2>&1
+_rc=$?
+if [ $_rc -ne 0 ] && grep -q "must be bridge or network" "$_test_out"; then
+	test_pass "KVM: bad KVM_NETWORK_TYPE aborts"
+else
+	test_fail "KVM: bad KVM_NETWORK_TYPE aborts" "rc=$_rc, output: $(cat "$_test_out")"
+fi
+
+# Kind helper: a host interface wins when both exist, unless the override says network.
+cat > "$_mock_dir/ssh" <<'MOCK'
+#!/bin/bash
+exit 0
+MOCK
+chmod +x "$_mock_dir/ssh"
+(
+	export PATH="$_mock_dir:$PATH"
+	unset KVM_NETWORK_TYPE
+	KVM_HOST="kvmhost1"
+	LIBVIRT_URI="qemu+ssh://kvmhost1/system"
+	KVM_NETWORK="br0"
+	_got=$(kvm_network_kind)
+	_rc=$?
+	[ "$_rc" -eq 0 ] && [ "$_got" = bridge ]
+) > "$_test_out" 2>&1
+if [ $? -eq 0 ]; then
+	test_pass "kvm_network_kind: interface wins when both exist"
+else
+	test_fail "kvm_network_kind: interface wins when both exist" "output: $(cat "$_test_out")"
+fi
+(
+	export PATH="$_mock_dir:$PATH"
+	KVM_NETWORK_TYPE=network
+	KVM_HOST="kvmhost1"
+	LIBVIRT_URI="qemu+ssh://kvmhost1/system"
+	KVM_NETWORK="default"
+	_got=$(kvm_network_kind)
+	[ "$_got" = network ]
+) > "$_test_out" 2>&1
+if [ $? -eq 0 ]; then
+	test_pass "kvm_network_kind: KVM_NETWORK_TYPE=network overrides a host interface"
+else
+	test_fail "kvm_network_kind: KVM_NETWORK_TYPE=network overrides a host interface" "output: $(cat "$_test_out")"
+fi
+
+if grep -q 'kvm_network_kind' scripts/kvm-create.sh && ! grep -q 'bridge=\${KVM_NETWORK}' scripts/kvm-create.sh; then
+	test_pass "kvm-create.sh asks kvm_network_kind for the virt-install flag"
+else
+	test_fail "kvm-create.sh asks kvm_network_kind for the virt-install flag" "bridge= is still hardcoded"
+fi
+if grep -q 'kvm_network_kind' tui/v2/tui-cluster.sh && grep -q 'aba_warn_sudo' tui/v2/abatui2.sh && grep -q 'aba_warn_sudo' scripts/aba.sh; then
+	test_pass "TUI uses the same network kind and the sudo warning"
+else
+	test_fail "TUI uses the same network kind and the sudo warning" "call sites missing"
+fi
+if grep -q 'libvirt-client' templates/rpms-internal.txt && grep -q 'virt-install' templates/rpms-internal.txt \
+	&& grep -q 'libvirt-client' templates/rpms-external.txt && grep -q 'virt-install' templates/rpms-external.txt \
+	&& grep -q 'libvirt-client virt-install' install; then
+	test_pass "KVM RPMs are on the internal and external lists"
+else
+	test_fail "KVM RPMs are on the internal and external lists" "libvirt-client and virt-install belong on both lists"
+fi
+
+# Passwordless-sudo warning, once per stamp. Mock sudo so this host's real sudo does not hide it.
+_stamp="/tmp/.aba-${USER:-$(id -un)}/.sudo-warned"
+_stamp_bak=""
+if [ -f "$_stamp" ]; then
+	_stamp_bak=$(mktemp)
+	mv "$_stamp" "$_stamp_bak"
+fi
+cat > "$_mock_dir/sudo" <<'MOCK'
+#!/bin/bash
+exit 1
+MOCK
+chmod +x "$_mock_dir/sudo"
+(
+	export PATH="$_mock_dir:$PATH"
+	export SUDO=sudo
+	aba_warn_sudo
+	aba_warn_sudo
+) > "$_test_out" 2>&1
+_warn_count=$(grep -c "Passwordless sudo not configured" "$_test_out" || true)
+if [ "$_warn_count" -eq 1 ] && [ -f "$_stamp" ]; then
+	test_pass "aba_warn_sudo warns once and writes the stamp"
+else
+	test_fail "aba_warn_sudo warns once and writes the stamp" "count=$_warn_count stamp=$([ -f "$_stamp" ] && echo yes || echo no)"
+fi
+rm -f "$_stamp"
+if [ -n "$_stamp_bak" ]; then
+	mv "$_stamp_bak" "$_stamp"
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────
