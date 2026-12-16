@@ -86,9 +86,9 @@ install_rpms chrony
 if grep -q "^allow ${allow_network}$" /etc/chrony.conf 2>/dev/null; then
 	aba_info "chrony.conf already has 'allow $allow_network' — skipping."
 else
-	$SUDO sed -i "/^#.*Allow NTP client/a allow ${allow_network}" /etc/chrony.conf 2>/dev/null
+	aba_sudo sed -i "/^#.*Allow NTP client/a allow ${allow_network}" /etc/chrony.conf 2>/dev/null
 	if ! grep -q "^allow ${allow_network}$" /etc/chrony.conf 2>/dev/null; then
-		echo "allow ${allow_network}" | $SUDO tee -a /etc/chrony.conf >/dev/null
+		echo "allow ${allow_network}" | aba_sudo tee -a /etc/chrony.conf >/dev/null
 	fi
 	aba_info "Added 'allow $allow_network' to /etc/chrony.conf"
 fi
@@ -96,14 +96,16 @@ fi
 # --- Open firewall ---
 if command -v firewall-cmd >/dev/null 2>&1; then
 	_fw_err=""
+	aba_tui_sudo_ready
 	_fw_err=$($SUDO firewall-cmd --permanent --add-service=ntp 2>&1) || aba_debug "firewall-cmd add-service=ntp: $_fw_err"
+	aba_tui_sudo_ready
 	_fw_err=$($SUDO firewall-cmd --reload 2>&1) || aba_debug "firewall-cmd reload: $_fw_err"
 	aba_info "Firewall: opened NTP (port 123)"
 fi
 
 # --- Restart chronyd ---
-$SUDO systemctl enable --now chronyd
-$SUDO systemctl restart chronyd
+aba_sudo systemctl enable --now chronyd
+aba_sudo systemctl restart chronyd
 
 # --- Verify ---
 _chrony_src=""

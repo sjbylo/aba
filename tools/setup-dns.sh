@@ -105,16 +105,16 @@ install_rpms dnsmasq
 
 # --- Backup resolv.conf ---
 if [ ! -f /etc/resolv.conf.aba-backup ]; then
-	$SUDO cp -p /etc/resolv.conf /etc/resolv.conf.aba-backup
+	aba_sudo cp -p /etc/resolv.conf /etc/resolv.conf.aba-backup
 	aba_info "Backed up /etc/resolv.conf to /etc/resolv.conf.aba-backup"
 fi
 
 # --- Configure dnsmasq ---
 # Remove directives that conflict with bind-dynamic
-$SUDO sed -i '/^listen-address/d; /^bind-interfaces/d; /^interface=/d; /^local-service/d' /etc/dnsmasq.conf
+aba_sudo sed -i '/^listen-address/d; /^bind-interfaces/d; /^interface=/d; /^local-service/d' /etc/dnsmasq.conf
 
-$SUDO mkdir -p /etc/dnsmasq.d
-$SUDO tee "$_MARKER" >/dev/null <<-EOF
+aba_sudo mkdir -p /etc/dnsmasq.d
+aba_sudo tee "$_MARKER" >/dev/null <<-EOF
 # ABA-managed dnsmasq upstream configuration
 # Created by: tools/setup-dns.sh on $(date '+%Y-%m-%d %H:%M:%S')
 # To remove: tools/remove-dns.sh
@@ -124,12 +124,12 @@ server=${upstream}
 EOF
 
 # --- Configure NetworkManager to not manage resolv.conf ---
-$SUDO mkdir -p /etc/NetworkManager/conf.d
-$SUDO tee /etc/NetworkManager/conf.d/aba-no-dns.conf >/dev/null <<-EOF
+aba_sudo mkdir -p /etc/NetworkManager/conf.d
+aba_sudo tee /etc/NetworkManager/conf.d/aba-no-dns.conf >/dev/null <<-EOF
 [main]
 dns=none
 EOF
-$SUDO systemctl reload NetworkManager 2>/dev/null || true
+aba_sudo systemctl reload NetworkManager 2>/dev/null || true
 
 # --- Rewrite resolv.conf (preserve search domain from original) ---
 _search_line=$(grep '^search ' /etc/resolv.conf.aba-backup 2>/dev/null || grep '^search ' /etc/resolv.conf 2>/dev/null || true)
@@ -137,19 +137,21 @@ _search_line=$(grep '^search ' /etc/resolv.conf.aba-backup 2>/dev/null || grep '
 	echo "# Managed by ABA (tools/setup-dns.sh). Original backed up to /etc/resolv.conf.aba-backup"
 	[ "$_search_line" ] && echo "$_search_line"
 	echo "nameserver 127.0.0.1"
-} | $SUDO tee /etc/resolv.conf >/dev/null
+} | aba_sudo tee /etc/resolv.conf >/dev/null
 
 # --- Open firewall ---
 if command -v firewall-cmd >/dev/null 2>&1; then
 	_fw_err=""
+	aba_tui_sudo_ready
 	_fw_err=$($SUDO firewall-cmd --permanent --add-service=dns 2>&1) || aba_debug "firewall-cmd add-service=dns: $_fw_err"
+	aba_tui_sudo_ready
 	_fw_err=$($SUDO firewall-cmd --reload 2>&1) || aba_debug "firewall-cmd reload: $_fw_err"
 	aba_info "Firewall: opened DNS (port 53)"
 fi
 
 # --- Enable and start dnsmasq ---
-$SUDO systemctl enable --now dnsmasq
-$SUDO systemctl restart dnsmasq
+aba_sudo systemctl enable --now dnsmasq
+aba_sudo systemctl restart dnsmasq
 
 # --- Verify dnsmasq is responding ---
 _dig_verify=""

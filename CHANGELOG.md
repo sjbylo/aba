@@ -10,6 +10,7 @@
 - **Docker registry install stops when htpasswd is missing** — The password file is not written until `htpasswd` is on the registry host. A missing command asks for `httpd-tools` and stops, instead of starting a registry with an empty password file.
 - **Agent ISO generation stops when nmstatectl is missing** — Building the ISO needs `nmstatectl` from the `nmstate` package. The ISO also includes `libnmstate`. A missing command asks for that package and stops.
 - **Connected hosts install nmstate with the other packages** — `nmstate` is on both RPM lists. A connected host builds the agent ISO, so `./install` installs it up front.
+- **TUI progress stops when sudo needs a password** — A progress run checks before it starts, and again before each root command. A password prompt cannot be answered there. The command line still prompts. Opening a firewall port and writing a DNS record are skipped when that port or record is already in place. Checking whether the Quay service is active no longer uses sudo.
 
 ---
 

@@ -37,7 +37,7 @@ if [ "$rpms_to_install" ]; then
 	[ "$1" = "internal" ] && _rpms_id="rpms_int"
 	aba_progress "START|$_rpms_id"
 	aba_info "Installing required rpm packages:$rpms_to_install (logging to .dnf-install.log). Please wait!" >&2
-	if ! $SUDO dnf install $rpms_to_install -y >> .dnf-install.log 2>&1; then
+	if ! aba_sudo dnf install $rpms_to_install -y >> .dnf-install.log 2>&1; then
 		aba_progress "FAIL|$_rpms_id"
 		echo_red "Warning: an error occurred during rpm installation. See the logs at .dnf-install.log." >&2
 		echo_red "If dnf cannot be used to install rpm packages, please install the following packages manually and try again!" >&2

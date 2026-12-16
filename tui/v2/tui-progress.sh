@@ -748,6 +748,17 @@ _exec_with_progress() {
 	_tui_redirect_restore 2>/dev/null || true
 	_TUI_REDIRECT_ACTIVE=""
 
+	# Stop before the gauge. A sudo password prompt in the progress PTY
+	# cannot be answered. A later root command checks again, because the
+	# timestamp can expire during a long run.
+	if ! aba_tui_sudo_ready --now; then
+		_tp_dlg --backtitle "$(ui_backtitle)" --title " $title " --msgbox \
+			"\nPasswordless sudo is required for this step.\n\nThe progress view cannot ask for a sudo password.\nConfigure passwordless sudo, or run this command in a terminal.\n" 0 0
+		_TUI_REDIRECT_ACTIVE="$_tp_saved_redirect"
+		_tui_redirect_activate 2>/dev/null || true
+		return 1
+	fi
+
 	# Override INT handler: flag interrupt so main loop exits cleanly
 	# (the previous handler may be 'exit 0' from _exec_in_terminal, which
 	# would skip cleanup entirely)

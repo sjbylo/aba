@@ -38,34 +38,34 @@ fi
 ask "Remove ABA's dnsmasq configuration and restore original DNS settings" || exit 1
 
 # --- Remove ABA dnsmasq config files ---
-$SUDO rm -f /etc/dnsmasq.d/aba-*.conf
+aba_sudo rm -f /etc/dnsmasq.d/aba-*.conf
 aba_info "Removed /etc/dnsmasq.d/aba-*.conf"
 
 # --- Stop dnsmasq ---
 if systemctl is-active --quiet dnsmasq 2>/dev/null; then
-	$SUDO systemctl stop dnsmasq
-	$SUDO systemctl disable dnsmasq 2>/dev/null || true
+	aba_sudo systemctl stop dnsmasq
+	aba_sudo systemctl disable dnsmasq 2>/dev/null || true
 	aba_info "Stopped and disabled dnsmasq"
 fi
 
 # --- Restore resolv.conf ---
 if [ -f /etc/resolv.conf.aba-backup ]; then
-	$SUDO cp -p /etc/resolv.conf.aba-backup /etc/resolv.conf
-	$SUDO rm -f /etc/resolv.conf.aba-backup
+	aba_sudo cp -p /etc/resolv.conf.aba-backup /etc/resolv.conf
+	aba_sudo rm -f /etc/resolv.conf.aba-backup
 	aba_info "Restored /etc/resolv.conf from backup"
 else
 	aba_warn "No backup found at /etc/resolv.conf.aba-backup — resolv.conf not restored."
 fi
 
 # --- Re-enable NetworkManager DNS ---
-$SUDO rm -f /etc/NetworkManager/conf.d/aba-no-dns.conf
-$SUDO systemctl reload NetworkManager 2>/dev/null || true
+aba_sudo rm -f /etc/NetworkManager/conf.d/aba-no-dns.conf
+aba_sudo systemctl reload NetworkManager 2>/dev/null || true
 aba_info "Re-enabled NetworkManager DNS management"
 
 # --- Close firewall ---
 if command -v firewall-cmd >/dev/null 2>&1; then
-	$SUDO firewall-cmd --permanent --remove-service=dns 2>/dev/null || true
-	$SUDO firewall-cmd --reload 2>/dev/null || true
+	aba_sudo firewall-cmd --permanent --remove-service=dns 2>/dev/null || true
+	aba_sudo firewall-cmd --reload 2>/dev/null || true
 	aba_info "Firewall: closed DNS (port 53)"
 fi
 

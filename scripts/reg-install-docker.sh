@@ -87,7 +87,7 @@ else
 		if command -v loginctl >/dev/null 2>&1; then
 			if ! loginctl show-user "$USER" -p Linger 2>/dev/null | grep -q "Linger=yes"; then
 				aba_info "Enabling loginctl linger for $USER (so registry survives reboot) ..."
-				$SUDO loginctl enable-linger "$USER"
+				aba_sudo loginctl enable-linger "$USER"
 			fi
 		fi
 		# Rootless: enable the user-level restart service

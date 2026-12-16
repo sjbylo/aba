@@ -414,6 +414,40 @@ aba_warn_sudo() {
 	touch "$_sudo_warn"
 }
 
+# The progress view has no way to type a sudo password. A timestamp that
+# is valid at startup can expire during a long run, so this is called
+# again before each root command, not once per boot.
+# --now is the progress launcher, which has not exported ABA_PROGRESS_FIFO
+# yet and must return to the menu instead of exiting.
+# The CLI is unchanged: a password prompt still works in a terminal.
+# Returns 0 when sudo may proceed. With --now, returns 1 when it must not.
+# Inside a progress command, a failure aborts that command.
+aba_tui_sudo_ready() {
+	local now=""
+	[ "${1:-}" = "--now" ] && now=1
+	if [ -z "$now" ] && [ -z "${ABA_PROGRESS_FIFO:-}" ]; then
+		return 0
+	fi
+	[ "$(id -u)" -eq 0 ] && return 0
+	if sudo -n true 2>/dev/null; then
+		return 0
+	fi
+	if [ -n "$now" ]; then
+		return 1
+	fi
+	aba_abort "Passwordless sudo is required for this step." \
+		"The progress view cannot ask for a sudo password." \
+		"Configure passwordless sudo, or run this command in a terminal."
+}
+
+# Local root command. The TUI check is inside aba_tui_sudo_ready.
+# A remote host's sudo is a different login and does not come through here.
+# Do not call this inside $(...). An abort there only exits the substitution.
+aba_sudo() {
+	aba_tui_sudo_ready
+	$SUDO "$@"
+}
+
 #aba_warn() {
 #	local prefix=Warning
 #	[ "$1" = "-p" ] && prefix="$2" && shift 2
@@ -3273,7 +3307,7 @@ install_rpms() {
 
 	if [ "$rpms_to_install" ]; then
 		echo "Installing required rpm packages:$rpms_to_install (logging to .dnf-install.log). Please wait!" >&2  # send to stderr so this can be seen during "aba bundle -o -"
-		if ! $SUDO dnf install $rpms_to_install -y >> .dnf-install.log 2>&1; then
+		if ! aba_sudo dnf install $rpms_to_install -y >> .dnf-install.log 2>&1; then
 			aba_warn \
 				"an error occurred during rpm installation. See the logs at .dnf-install.log." \
 				"If dnf cannot be used to install rpm packages, please install the following packages manually and try again!" 
@@ -5349,7 +5383,7 @@ trust_root_ca() {
 		if diff "$1" /etc/pki/ca-trust/source/anchors/aba-rootCA.pem >/dev/null 2>&1; then
 			aba_debug "$1 already in system trust"
 		else
-			$SUDO bash -c "install -m 644 '$1' /etc/pki/ca-trust/source/anchors/aba-rootCA.pem && update-ca-trust extract"
+			aba_sudo bash -c "install -m 644 '$1' /etc/pki/ca-trust/source/anchors/aba-rootCA.pem && update-ca-trust extract"
 			aba_info "Cert '${regcreds_display:-regcreds}/rootCA.pem' updated in system trust"
 		fi
 	else

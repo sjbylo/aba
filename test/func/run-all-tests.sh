@@ -164,6 +164,7 @@ unit_tests=(
 	test/func/test-arch-lines.sh
 	test/func/test-rpm-list.sh
 	test/func/test-ensure-htpasswd.sh
+	test/func/test-tui-sudo.sh
 	test/func/test-ocp-major-render.sh
 	test/func/test-config-value-downstream.sh
 	test/func/test-cluster-flag-forwarding.sh

@@ -18,7 +18,7 @@ if ! ip route show default | grep -q .; then
 	if [ -n "$_def_iface" ]; then
 		aba_warn "No default route found — Quay registry requires one to function."
 		aba_info "Adding default route: default dev $_def_iface scope link"
-		$SUDO ip route add default dev "$_def_iface" scope link || \
+		aba_sudo ip route add default dev "$_def_iface" scope link || \
 			aba_warn "Failed to add default route. Registry install may fail."
 	else
 		# No suitable interface — can't create a route
