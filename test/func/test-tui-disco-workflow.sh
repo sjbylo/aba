@@ -29,12 +29,28 @@ _SSH_DISCO="ssh -F $_TUI_SSH_CFG $_DISCO"
 _BUNDLE_PATH="${TUI_BUNDLE_PATH:-}"
 _BUNDLE_DEST="/tmp/disco-test-bundle.tar"
 
-# Air-gap immediately, and again on the way out. Bundle work runs on conno.
+# Air-gap for the workflow, and again on the way out. Bundle work runs on conno.
 # Disco must not keep an internet NIC that an earlier test left up.
+# ./install and mirror load expect the RPM lists already installed. Install
+# them while disco can still reach a repo, then take the NIC down.
 _disco_internet_off() {
 	tui_disco_internet_down "$_DISCO"
 }
 trap _disco_internet_off EXIT
+
+echo "  Installing RPM lists on disco..."
+ssh -F "$_TUI_SSH_CFG" "$_DISCO" '~/bin/internet.sh up' 2>&1 || \
+	ssh -F "$_TUI_SSH_CFG" "$_DISCO" 'internet.sh up' 2>&1 || true
+_rpm_pkgs=$(cat templates/rpms-internal.txt templates/rpms-external.txt | tr ' ' '\n' | sort -u | tr '\n' ' ') || {
+	echo "  ✗ FAIL: RPM lists missing"
+	_disco_internet_off
+	exit 1
+}
+if ! ssh -F "$_TUI_SSH_CFG" "$_DISCO" "sudo -n dnf install -y ${_rpm_pkgs}"; then
+	echo "  ✗ FAIL: disco could not install the RPM lists"
+	_disco_internet_off
+	exit 1
+fi
 _disco_internet_off
 
 # Resolve starting_ip / API / APPS from throwaway-cluster skill and verify DNS.
