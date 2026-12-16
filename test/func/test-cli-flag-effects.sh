@@ -975,6 +975,22 @@ else
 	_fail "bad --op rc=$(_rc) ops=$(_val "$REPO/aba.conf" ops)"
 	_show_err
 fi
+_prep=_seed_ops
+_invoke --op cluster-logging:stable-6.6 --op web-terminal
+if [ "$(_rc)" -eq 0 ] && [ "$(_val "$REPO/aba.conf" ops)" = "cluster-logging:stable-6.6,web-terminal" ]; then
+	_pass "--op name:channel is written as typed"
+else
+	_fail "--op name:channel rc=$(_rc) ops=$(_val "$REPO/aba.conf" ops)"
+	_show_err
+fi
+_prep=_seed_ops
+_invoke --op cluster-logging:
+if [ "$(_rc)" -ne 0 ] && [ "$(_val "$REPO/aba.conf" ops)" = "old-operator" ]; then
+	_pass "--op with an empty channel leaves ops= unchanged"
+else
+	_fail "--op empty channel rc=$(_rc) ops=$(_val "$REPO/aba.conf" ops)"
+	_show_err
+fi
 _invoke --op local-storage-operator info
 if [ "$(_val "$REPO/aba.conf" ops)" = "local-storage-operator" ] \
 	&& ! grep -q "invalid operator name 'info'" "$WORK/err"; then

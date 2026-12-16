@@ -768,7 +768,7 @@ _CLI_OPS_USED=
 _CLI_OP_SETS_USED=
 
 _aba_take_op() {
-	_valid_operator_name "$1" || aba_abort "invalid operator name '$1' — must be lowercase alphanumeric with hyphens (e.g. advanced-cluster-management, 3scale-operator)"
+	_valid_operator_name "$1" || aba_abort "invalid operator name '$1' - must be lowercase alphanumeric with hyphens, optionally followed by :channel (e.g. advanced-cluster-management, cluster-logging:stable-6.6)"
 }
 
 _aba_take_op_set() {
