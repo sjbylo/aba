@@ -12,8 +12,26 @@ backup_auth_dir() {
 	cp -rp "$src" "$dest"
 }
 
+# openshift-install runs `nmstatectl gc` while it builds the agent ISO.
+# The ISO also carries libnmstate.so, copied from the release image for
+# agent-tui. The host package provides nmstatectl. Stop before the ISO
+# directory is replaced when that command is missing.
+ensure_nmstate_for_iso() {
+	if command -v nmstatectl >/dev/null 2>&1; then
+		return 0
+	fi
+	# install_rpms warns and returns 1. This function is what stops the build.
+	install_rpms nmstate || true
+	if ! command -v nmstatectl >/dev/null 2>&1; then
+		aba_abort "nmstatectl is required to build the agent ISO." \
+			"Install it with: sudo dnf install nmstate"
+	fi
+}
+
 # Tests source this file to call backup_auth_dir. Do not build an ISO.
 [ "${BASH_SOURCE[0]}" != "$0" ] && return 0
+
+ensure_nmstate_for_iso
 
 ensure_openshift_install
 

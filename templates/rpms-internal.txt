@@ -1,1 +1,26 @@
-make jq python3 python3-jinja2 python3-pyyaml ncurses which dialog file hostname diffutils podman bind-utils nmstate net-tools skopeo openssl httpd acl polkit bash-completion libvirt-client virt-install
+# Disconnected bastion, after an install bundle is copied in.
+# Skip a package at your own risk.
+
+make               # Required by aba
+jq                 # Required by aba
+python3            # Required by aba
+python3-jinja2     # Required by aba
+python3-pyyaml     # Required by aba
+which              # Required by aba
+diffutils          # Required by aba
+hostname           # Required by aba
+podman             # Required by aba
+skopeo             # Required by aba
+bind-utils         # Required by aba
+openssl            # Required by aba
+file               # Required by aba, to check the Quay installer tarball
+nmstate            # Required by aba, nmstatectl to build the agent ISO (ISO includes libnmstate)
+ncurses            # Required by TUI
+dialog             # Required by TUI
+httpd              # Required, if you serve PXE boot files
+acl                # Required, if the registry is Quay
+polkit             # Required, if a rootless registry should keep running after logout
+bash-completion    # Required for tab completion for aba
+libvirt-client     # Required, if this host creates KVM guests
+virt-install       # Required, if this host creates KVM guests
+net-tools          # Optional, aba uses ip instead of arp and ifconfig

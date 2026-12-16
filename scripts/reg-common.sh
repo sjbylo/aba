@@ -15,6 +15,7 @@
 #   reg_verify_localhost    Confirm reg_host points to this machine (local installs)
 #   reg_check_quay_resources  Abort if host has <4 vCPUs or <8GB RAM (Quay only)
 #   reg_setup_data_dir      Validate and normalize data_dir + vendor root path
+#   ensure_htpasswd         Install httpd-tools or stop before the password file is written
 #   reg_generate_password   Generate random password if reg_pw is empty
 #   reg_open_firewall       Open firewall port (firewalld/iptables, local or SSH)
 #   reg_close_firewall      Close firewall port at uninstall time (mirrors reg_open_firewall)
@@ -448,6 +449,25 @@ reg_setup_data_dir() {
 				"  $(aba_cmd install --data-dir '~/my-data-dir')"
 		fi
 	done
+}
+
+# --- ensure_htpasswd ----------------------------------------------------------
+# httpd-tools provides htpasswd. Call this before the password file is opened
+# for writing. The shell truncates that file first, and a Docker registry
+# will start with an empty one when the command is missing.
+# Usage: ensure_htpasswd <why>
+#   why finishes the sentence "htpasswd is required <why>."
+ensure_htpasswd() {
+	local why="$1"
+	if command -v htpasswd >/dev/null 2>&1; then
+		return 0
+	fi
+	# install_rpms warns and returns 1. This function is what stops the install.
+	install_rpms httpd-tools || true
+	if ! command -v htpasswd >/dev/null 2>&1; then
+		aba_abort "htpasswd is required ${why}." \
+			"Install it with: sudo dnf install httpd-tools"
+	fi
 }
 
 # --- reg_generate_password ----------------------------------------------------
@@ -2072,7 +2092,10 @@ reg_remote_pre_install() {
 	# or nmstate. acl is on this list because mirror-registry's Ansible
 	# runs setfacl on the SSH target. htpasswd stays in the Docker script.
 	# The list lives in the repo. A mirror directory does not link templates/.
-	reg_ensure_remote_pkgs "$_ssh" $(cat "$ABA_ROOT/templates/rpms-remote.txt")
+	# A failed read must not look like an empty package list.
+	_remote_rpms=$("$ABA_ROOT/scripts/rpm-list.sh" "$ABA_ROOT/templates/rpms-remote.txt") || \
+		aba_abort "Cannot read $ABA_ROOT/templates/rpms-remote.txt"
+	reg_ensure_remote_pkgs "$_ssh" $_remote_rpms
 
 	$_ssh "podman images" >> .remote_host_check.out 2>&1 || \
 		aba_abort "podman is not working on remote host '$reg_host'." \

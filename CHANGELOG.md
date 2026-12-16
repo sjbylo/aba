@@ -4,8 +4,12 @@
 
 - **`--arch` selects the release for one command** — `aba bundle --arch s390x` builds that release, the CLI tarballs, and the registry installers. `aba save --arch` and `aba sync --arch` mirror that release. The next command follows this machine. The architecture is not stored in `aba.conf`.
 - **KVM network can be a libvirt network** — VM creation detects a host bridge or a libvirt network. Set `KVM_NETWORK_TYPE=network` in `kvm.conf` when the name is a libvirt network such as `default`.
-- **KVM packages install with the rest** — `libvirt-client` and `virt-install` are on both RPM lists. `./install` installs them with the other packages.
+- **KVM packages install with the rest** — `libvirt-client` and `virt-install` are on both RPM lists. `./install` installs them with the other packages. (Thanks to [@msalmanmasood](https://github.com/msalmanmasood) for [discussion #60](https://github.com/sjbylo/aba/discussions/60).)
 - **TUI warns when sudo needs a password** — `abatui` prints the same once-per-session warning as `aba`.
+- **RPM lists are one package per line** — Each name is marked required by aba, required by the TUI, or optional with the reason. Skip a package at your own risk.
+- **Docker registry install stops when htpasswd is missing** — The password file is not written until `htpasswd` is on the registry host. A missing command asks for `httpd-tools` and stops, instead of starting a registry with an empty password file.
+- **Agent ISO generation stops when nmstatectl is missing** — Building the ISO needs `nmstatectl` from the `nmstate` package. The ISO also includes `libnmstate`. A missing command asks for that package and stops.
+- **Connected hosts install nmstate with the other packages** — `nmstate` is on both RPM lists. A connected host builds the agent ISO, so `./install` installs it up front.
 
 ---
 

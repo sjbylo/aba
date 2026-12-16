@@ -41,8 +41,15 @@ mkdir -p "$REGISTRY_DATA_DIR" "$REGISTRY_CERTS_DIR" "$REGISTRY_AUTH_DIR"
 reg_ensure_server_leaf docker
 
 # --- Create htpasswd authentication ---
+# Check before the redirect. A missing htpasswd truncates the file and the
+# registry still starts.
+ensure_htpasswd "to install the Docker registry"
 aba_info "Creating authentication file ..."
-htpasswd -Bbn "$reg_user" "$reg_pw" > "$REGISTRY_AUTH_DIR/htpasswd"
+if ! htpasswd -Bbn "$reg_user" "$reg_pw" > "$REGISTRY_AUTH_DIR/htpasswd.tmp"; then
+	rm -f "$REGISTRY_AUTH_DIR/htpasswd.tmp"
+	aba_abort "Could not write the registry password file."
+fi
+mv -f "$REGISTRY_AUTH_DIR/htpasswd.tmp" "$REGISTRY_AUTH_DIR/htpasswd"
 
 # --- Skip container creation if already running (idempotent resume) ---
 if podman ps --format '{{.Names}}' | grep -q "^${REGISTRY_NAME}$"; then

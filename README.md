@@ -2653,7 +2653,7 @@ Issues and discussions that led to improvements.
 - **Anthony Lin** ([@eanylin](https://github.com/eanylin)) — mirror help ([#38](https://github.com/sjbylo/aba/issues/38))
 - **Rachel Ma** ([@rach228](https://github.com/rach228)) — security operators ([#41](https://github.com/sjbylo/aba/issues/41))
 - **[@kahlai](https://github.com/kahlai)** — disk estimates ([#46](https://github.com/sjbylo/aba/issues/46))
-- **[@msalmanmasood](https://github.com/msalmanmasood)** — sudo, KVM ([#36](https://github.com/sjbylo/aba/issues/36), [discussion #37](https://github.com/sjbylo/aba/discussions/37), [discussion #32](https://github.com/sjbylo/aba/discussions/32))
+- **skhan** ([@msalmanmasood](https://github.com/msalmanmasood)) — sudo that does not ask for a password on every command ([#36](https://github.com/sjbylo/aba/issues/36)), Open vSwitch bridges for KVM ([discussion #37](https://github.com/sjbylo/aba/discussions/37)), downloading `govc` only for VMware ([discussion #32](https://github.com/sjbylo/aba/discussions/32)), and installing `libvirt-client` and `virt-install` with the other packages ([discussion #60](https://github.com/sjbylo/aba/discussions/60))
 - **Payman** ([@Paymanmah](https://github.com/Paymanmah)) — bare metal ([discussion #33](https://github.com/sjbylo/aba/discussions/33))
 - **Vinnie** ([@vinniet](https://github.com/vinniet)) — s390x ([discussion #16](https://github.com/sjbylo/aba/discussions/16))
 - **[@pdfruth](https://github.com/pdfruth)** — architectures ([discussion #17](https://github.com/sjbylo/aba/discussions/17))

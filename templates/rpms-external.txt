@@ -1,1 +1,20 @@
-make jq python3 python3-jinja2 python3-pyyaml ncurses which dialog diffutils podman httpd-tools skopeo acl bash-completion libvirt-client virt-install
+# Connected host (workstation or bastion with Internet).
+# Skip a package at your own risk.
+
+make               # Required by aba
+jq                 # Required by aba
+python3            # Required by aba
+python3-jinja2     # Required by aba
+python3-pyyaml     # Required by aba
+which              # Required by aba
+diffutils          # Required by aba
+podman             # Required by aba
+skopeo             # Required by aba
+nmstate            # Required by aba, nmstatectl to build the agent ISO (ISO includes libnmstate)
+ncurses            # Required by TUI
+dialog             # Required by TUI
+httpd-tools        # Required for Docker registry login and the kubeadmin password
+acl                # Required, if the registry is Quay
+bash-completion    # Required for tab completion for aba
+libvirt-client     # Required, if this host creates KVM guests
+virt-install       # Required, if this host creates KVM guests

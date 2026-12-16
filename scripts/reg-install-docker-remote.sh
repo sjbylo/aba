@@ -28,9 +28,6 @@ if [ ! -f "$_docker_image" ]; then
 	make -s download-docker-image
 fi
 
-# Ensure openssl and htpasswd on remote
-$_ssh "rpm -q httpd-tools openssl || $SUDO dnf install httpd-tools openssl -y" >> .remote_host_check.out 2>&1
-
 aba_info "Copying Docker registry image to remote host ..."
 $_scp "$_docker_image" "$_target:$remote_dir/docker-reg-image-${ARCH}.tgz"
 
@@ -48,6 +45,23 @@ else
 	REGISTRY_CERTS_DIR="$REGISTRY_DATA_DIR/.docker-certs"
 	REGISTRY_AUTH_DIR="$REGISTRY_DATA_DIR/.docker-auth"
 
+	# httpd-tools provides htpasswd. openssl signs the registry certificate.
+	# A running registry skips this branch and does not rewrite the password
+	# file. A failed dnf used to be ignored, and the remote shell then
+	# truncated htpasswd before the command-not-found error.
+	if ! $_ssh "command -v htpasswd >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1"; then
+		aba_info "Installing httpd-tools and openssl on $reg_host ..."
+		$_ssh "$SUDO dnf install -y httpd-tools openssl" >> .remote_host_check.out 2>&1 || true
+	fi
+	if ! $_ssh "command -v htpasswd >/dev/null 2>&1"; then
+		aba_abort "htpasswd is required on $reg_host to install the Docker registry." \
+			"Install it with: sudo dnf install httpd-tools"
+	fi
+	if ! $_ssh "command -v openssl >/dev/null 2>&1"; then
+		aba_abort "openssl is required on $reg_host to install the Docker registry." \
+			"Install it with: sudo dnf install openssl"
+	fi
+
 	# Certs are written on the remote host before the container starts.
 	reg_ensure_server_leaf docker "$_ssh"
 
@@ -58,7 +72,10 @@ else
 		podman load -i $remote_dir/docker-reg-image-${ARCH}.tgz
 		mkdir -p '$REGISTRY_DATA_DIR' '$REGISTRY_CERTS_DIR' '$REGISTRY_AUTH_DIR'
 
-		htpasswd -Bbn '$reg_user' '$reg_pw' > '$REGISTRY_AUTH_DIR/htpasswd'
+		# Write beside the live file. A missing htpasswd truncates its target
+		# before the command fails, and set -e then skips the mv.
+		htpasswd -Bbn '$reg_user' '$reg_pw' > '$REGISTRY_AUTH_DIR/htpasswd.tmp'
+		mv -f '$REGISTRY_AUTH_DIR/htpasswd.tmp' '$REGISTRY_AUTH_DIR/htpasswd'
 
 		if podman ps --format '{{.Names}}' | grep -q '^registry-${reg_port}\$'; then
 			echo '[ABA] Registry container registry-${reg_port} already running — skipping install' >&2

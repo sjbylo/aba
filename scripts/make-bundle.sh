@@ -85,7 +85,8 @@ aba_debug "Config: aba.conf ask=$ask ASK_OVERRIDE=$ASK_OVERRIDE"
 
 # This will have been completed beforehand, but just in case!
 aba_debug "Installing required RPMs from templates/rpms-external.txt"
-install_rpms $(cat "$ABA_ROOT/templates/rpms-external.txt") || exit 1
+_ext_rpms=$("$ABA_ROOT/scripts/rpm-list.sh" "$ABA_ROOT/templates/rpms-external.txt") || exit 1
+install_rpms $_ext_rpms || exit 1
 
 
 aba_debug "Normalizing and verifying aba.conf"

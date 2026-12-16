@@ -9,7 +9,12 @@ aba_debug "Starting: $0 $* in $PWD"
 # Note, rpms required for "internal" bastion
 # rpms required for "external" bastion (or laptop) are fewer.
 
-[ "$1" = "internal" ] && rpms=$(cat "$ABA_ROOT/templates/rpms-internal.txt") || rpms=$(cat "$ABA_ROOT/templates/rpms-external.txt")
+# Notes after # in the list files are not package names.
+if [ "$1" = "internal" ]; then
+	rpms=$("$ABA_ROOT/scripts/rpm-list.sh" "$ABA_ROOT/templates/rpms-internal.txt") || exit 1
+else
+	rpms=$("$ABA_ROOT/scripts/rpm-list.sh" "$ABA_ROOT/templates/rpms-external.txt") || exit 1
+fi
 
 # On RHEL 8, `rpm -q python3` fails even after `dnf install python3`
 # because the actual RPM is `python36` (or `python3.11`, etc.).

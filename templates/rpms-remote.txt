@@ -1,1 +1,9 @@
-podman jq hostname tar openssl acl
+# SSH host that runs a remote mirror registry.
+# Skip a package at your own risk.
+
+podman             # Required to run the registry
+openssl            # Required, registry TLS certificates
+tar                # Required to unpack the Quay installer
+acl                # Required, if the registry is Quay
+hostname           # Required, the Quay installer runs hostname -f
+#jq                 # Optional, aba does not call jq on this host

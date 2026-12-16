@@ -826,9 +826,10 @@ lists. The admin is not asked to add one more package afterwards.
 disconnected bastion can both create KVM guests. `ensure_virsh` still installs
 them at the moment of use when they are missing.
 
-conno and disco can install RPMs with dnf. A test that disconnects a host
-installs the lists first, then takes the internet NIC down. A missing package
-on those hosts is not a reason to remove it from either list.
+conno and disco can `dnf` a missing package when a test needs it. The
+package proxy on those hosts stays reachable with disco's internet NIC down.
+A test does not bring that NIC up to install packages. A missing package is
+not a reason to remove it from either list.
 
 ## Non-goals
 
