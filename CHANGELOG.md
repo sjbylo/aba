@@ -2,7 +2,7 @@
 
 ### Added
 
-- **An operator can be pinned to a channel** - `ops=cluster-logging:stable-6.6` mirrors that channel instead of the catalog default. When the pin differs from the catalog default, it is also set as the package's `defaultChannel`. An operator set file line takes the same form. The last pin wins. `--op` and `--ops` accept it too.
+- **An operator can be pinned to a channel** — `ops=cluster-logging:stable-6.6` mirrors that channel instead of the catalog default. When the pin differs from the catalog default, it is also set as the package's `defaultChannel`. An operator set file line takes the same form. The last pin wins. `--op` and `--ops` accept it too. Contributed by [Mateusz Slugocki](https://github.com/mateuszslugocki) (@mateuszslugocki) in [#61](https://github.com/sjbylo/aba/pull/61).
 
 ### Changed
 
@@ -10,12 +10,21 @@
 - **`--arch` selects the release for one command** — `aba bundle --arch s390x` builds that release, the CLI tarballs, and the registry installers. `aba save --arch` and `aba sync --arch` mirror that release. The next command follows this machine. The architecture is not stored in `aba.conf`.
 - **KVM network can be a libvirt network** — VM creation detects a host bridge or a libvirt network. Set `KVM_NETWORK_TYPE=network` in `kvm.conf` when the name is a libvirt network such as `default`.
 - **KVM packages install with the rest** — `libvirt-client` and `virt-install` are on both RPM lists. `./install` installs them with the other packages. (Thanks to [@msalmanmasood](https://github.com/msalmanmasood) for [discussion #60](https://github.com/sjbylo/aba/discussions/60).)
-- **TUI warns when sudo needs a password** — `abatui` prints the same once-per-session warning as `aba`.
 - **RPM lists are one package per line** — Each name is marked required by aba, required by the TUI, or optional with the reason. Skip a package at your own risk.
-- **Docker registry install stops when htpasswd is missing** — The password file is not written until `htpasswd` is on the registry host. A missing command asks for `httpd-tools` and stops, instead of starting a registry with an empty password file.
-- **Agent ISO generation stops when nmstatectl is missing** — Building the ISO needs `nmstatectl` from the `nmstate` package. The ISO also includes `libnmstate`. A missing command asks for that package and stops.
 - **Connected hosts install nmstate with the other packages** — `nmstate` is on both RPM lists. A connected host builds the agent ISO, so `./install` installs it up front.
 - **TUI progress stops when sudo needs a password** — A progress run checks before it starts, and again before each root command. A password prompt cannot be answered there. The command line still prompts. Opening a firewall port and writing a DNS record are skipped when that port or record is already in place. Checking whether the Quay service is active no longer uses sudo.
+- **Shipped Red Hat operator size data for 4.22, 5.0, and 5.1 is updated.**
+- **Shipped operator catalogs are refreshed** — Indexes for 4.18 through 5.1 picked up channel and package changes, including new Red Hat operators on 5.0.
+
+### Fixed
+
+- **A Docker registry install stops when htpasswd is missing** — The password file is not written until `htpasswd` is on the registry host. A missing command asks for `httpd-tools` and stops, instead of starting a registry with an empty password file.
+- **Agent ISO generation stops when nmstatectl is missing** — Building the ISO needs `nmstatectl` from the `nmstate` package. The ISO also includes `libnmstate`. A missing command asks for that package and stops.
+- **A refused registry lookup is tried again** — `skopeo` retries twice. RHEL 8 is not passed `--retry-delay`, which that `skopeo` rejects. The channel check and an OKD manifest read wait up to 90 seconds so those retries can finish.
+- **`aba install` in a mirror directory creates `mirror.conf`** — The file is created when that directory is a mirror and the file is not there yet.
+- **A cross-architecture bundle keeps `cli/Makefile`** — Registry install on that host uses it to choose the downloads.
+- **A DNS snippet is written beside the dnsmasq file** — dnsmasq can read that file. A snippet that already matches is left in place.
+- **The bundle build sets `ABA_ROOT` before it loads ABA** — `bundles/v2/go.sh` and the image-set steps can source ABA.
 
 ---
 

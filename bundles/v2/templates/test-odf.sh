@@ -187,6 +187,11 @@ EOF
 wait_for_operand StorageCluster ocs-storagecluster openshift-storage \
 	'{.status.phase}' '^[Rr]eady$' 1800
 
+# The standby core pod never opens port 8080, so it stays not Ready.
+# StorageCluster cannot turn that off. The NooBaa CR exists once this is Ready.
+oc patch noobaa noobaa -n openshift-storage --type merge \
+	-p '{"spec":{"disableCoreHA":true}}'
+
 wait_all_pods openshift-storage
 
 echo_step "Showing pods in openshift-storage namespace"

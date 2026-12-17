@@ -204,7 +204,10 @@ _progress_plan-sync:
 # disconnected host is RHEL 8, or the other way around. OMR 3 runs only on
 # RHEL 9 and 10. Quay 2.0.13 is what RHEL 8 installs. Download all three.
 # Do not skip one because of this host's OS.
-# Quay tarball is required (fatal if missing); Docker and OMR images are best-effort (warn only).
+# Quay is the only GA mirror registry today, so its tarball is required.
+# OMR becomes the default as soon as it is GA. Until then a missing OMR
+# image, or a missing Docker image, only warns. Those two waits must not
+# stop save. The Quay wait stays fatal.
 save: _progress_plan-save .init .rpmsext                                                 status-preflight data/imageset-config.yaml  ## Save images from the Internet to aba/mirror/data/mirror_000001.tar. Use --retry [count] to retry after failure.
 	@echo "[ABA] Downloading registry vendor binaries (Quay tarball, Docker image, OMR image) ..."
 	@$(MAKE) quay-tarball-pin
@@ -212,8 +215,8 @@ save: _progress_plan-save .init .rpmsext                                        
 	@$(SCRIPTS)/run-once.sh -i "mirror:reg:download:docker" -- $(MAKE) --no-print-directory download-docker-image
 	@$(SCRIPTS)/run-once.sh -i "mirror:reg:download:omr" -- $(MAKE) --no-print-directory download-omr-image
 	@$(SCRIPTS)/run-once.sh -q -w -i "mirror:reg:download:quay"
-	@$(SCRIPTS)/run-once.sh -q -w -i "mirror:reg:download:docker"
-	@$(SCRIPTS)/run-once.sh -q -w -i "mirror:reg:download:omr"
+	@$(SCRIPTS)/run-once.sh -q -w -i "mirror:reg:download:docker" || true
+	@$(SCRIPTS)/run-once.sh -q -w -i "mirror:reg:download:omr" || true
 ifneq ($(arch),aarch64)
 	@[ -f $(MR_TARBALL) ] || { echo "[ABA] Error: $(MR_TARBALL) download failed. Cannot create bundle without the Quay mirror-registry installer."; exit 1; }
 endif

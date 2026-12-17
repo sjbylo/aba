@@ -546,9 +546,11 @@ _reg_fw_detect() {
 #   reg_open_firewall --ssh     Open $reg_port via SSH on $reg_host (remote install)
 #
 # Tries firewalld first, then iptables. firewall-offline-cmd only writes the
-# zone file: a dead firewalld can leave its nft table loaded, and that table
-# still rejects the port. If a live firewall still rejects the port, abort.
-# If nothing is filtering, warn when no rule could be added.
+# zone file. A host can leave firewalld stopped and still REJECT new ports
+# in the live filter, with INPUT policy ACCEPT. The saved zone does not
+# change that filter, so this also inserts a live iptables ACCEPT. If a
+# live firewall still rejects the port, abort. If nothing is filtering,
+# warn when no rule could be added.
 reg_open_firewall() {
 	local via_ssh=""
 	if [ "${1:-}" = "--ssh" ]; then via_ssh=1; fi
@@ -571,7 +573,7 @@ reg_open_firewall() {
 	local add_live="if firewall-cmd --query-port=${reg_port}/tcp >/dev/null; then printf '%s\n' same; exit 0; fi; firewall-cmd --add-port=${reg_port}/tcp --permanent >/dev/null && firewall-cmd --reload >/dev/null && printf '%s\n' updated"
 	local add_off="if firewall-offline-cmd --query-port=${reg_port}/tcp >/dev/null; then printf '%s\n' same; exit 0; fi; firewall-offline-cmd --add-port=${reg_port}/tcp >/dev/null && printf '%s\n' updated"
 	local add_ipt="if iptables -C INPUT -p tcp --dport ${reg_port} -j ACCEPT >/dev/null 2>&1; then printf '%s\n' same; exit 0; fi; iptables -I INPUT 1 -p tcp --dport ${reg_port} -j ACCEPT && printf '%s\n' updated"
-	local ipt_where="" _fw_out=""
+	local ipt_where="" _fw_out="" _ipt_out=""
 	[ "$via_ssh" ] && ipt_where=" on $reg_host"
 
 	# The result is captured in this shell. A check inside that capture
@@ -585,6 +587,17 @@ reg_open_firewall() {
 		# Zone file only. The live table is unchanged while firewalld is down.
 		_fw_out=$(_reg_fw_root "$_ssh" "$add_off") || _fw_out=""
 		[ "$_fw_out" = updated ] && offline=1
+		# Saved zone does not punch a live REJECT. Same ACCEPT as the
+		# no-firewalld path, so a retry reaches the registry.
+		if _reg_fw_detect "$_ssh" "command -v iptables &>/dev/null"; then
+			_ipt_out=$(_reg_fw_root "$_ssh" "$add_ipt") || _ipt_out=""
+			if [ "$_ipt_out" = updated ]; then
+				aba_info "firewalld not active${ipt_where}, opened port $reg_port via iptables."
+				opened=1
+				_fw_told=1
+				_fw_out=updated
+			fi
+		fi
 	elif _reg_fw_detect "$_ssh" "command -v iptables &>/dev/null"; then
 		_fw_out=$(_reg_fw_root "$_ssh" "$add_ipt") || _fw_out=""
 		if [ "$_fw_out" = updated ]; then

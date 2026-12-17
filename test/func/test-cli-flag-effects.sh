@@ -1112,6 +1112,16 @@ else
 	_show_err
 fi
 
+# --arch is this command only. It is not stored. Help exits before make.
+_same "--arch on bundle" --arch s390x bundle --help
+_invoke --arch s390x
+if [ "$(_rc)" -ne 0 ] && grep -q 'applies to bundle, save, and sync' "$WORK/err"; then
+	_pass "--arch without bundle, save, or sync is rejected"
+else
+	_fail "--arch without a mirror command rc=$(_rc)"
+	_show_err
+fi
+
 # --- every parser flag was exercised ---------------------------------------
 grep -oE '"-{1,2}[A-Za-z][A-Za-z0-9-]*"' "$REPO/scripts/aba.sh" | tr -d '"' | sort -u >"$WORK/parser"
 sort -u "$WORK/covered" >"$WORK/covered.u"

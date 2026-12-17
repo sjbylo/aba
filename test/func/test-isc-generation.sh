@@ -86,7 +86,9 @@ assert_eq() {
 assert_file_valid_yaml_operators() {
 	local label="$1" file="$2"
 	local count
-	count=$(grep -c '^  operators:' "$file" 2>/dev/null || true)
+	# grep -c exits 1 when the count is 0, and prints nothing when the file is missing.
+	count=$(grep -c '^  operators:' "$file" 2>/dev/null) || true
+	count=${count:-0}
 	if [ "$count" -le 1 ]; then
 		PASS=$(( PASS + 1 ))
 		echo "  PASS: $label (operators keys: $count)"
@@ -122,13 +124,19 @@ assert_not_contains() {
 }
 
 count_in_file() {
-	grep -c "$1" "$2" 2>/dev/null || echo 0
+	local n
+	# grep -c already prints 0 when nothing matches. A second 0 would make
+	# $(( n + n )) a syntax error.
+	n=$(grep -c "$1" "$2" 2>/dev/null) || true
+	printf '%s\n' "${n:-0}"
 }
 
 # Count operator package entries (4-space indent, exclude platform channel names)
 count_operators() {
-	# Platform channel names match "X.Y" pattern; operator names don't
-	grep -E '^\s{4}- name: \S' "$1" 2>/dev/null | grep -cvE 'name: (stable|fast|candidate|eus)-' || echo 0
+	local n
+	# Platform channel names match "X.Y" pattern; operator names don't.
+	n=$(grep -E '^\s{4}- name: \S' "$1" 2>/dev/null | grep -cvE 'name: (stable|fast|candidate|eus)-') || true
+	printf '%s\n' "${n:-0}"
 }
 
 # --- ISC generation: patch aba.conf, run, restore ---
@@ -149,9 +157,30 @@ generate_isc() {
 	local aba_conf="$tmpdir/aba.conf"
 	cp "$ABA_ROOT/aba.conf" "$aba_conf"
 
-	# Build a test mirror.conf
+	# Build a test mirror.conf. A clean tree has no mirror/mirror.conf
+	# (it is gitignored). Copying the missing file and then appending
+	# ocp_upgrade_to leaves a one-line config that verify-mirror-conf rejects.
 	local mirror_conf="$tmpdir/mirror.conf"
-	cp "$MIRROR_DIR/mirror.conf" "$mirror_conf"
+	local had_mirror=0
+	if [ -f "$MIRROR_DIR/mirror.conf" ]; then
+		cp "$MIRROR_DIR/mirror.conf" "$tmpdir/mirror.conf.orig"
+		had_mirror=1
+	fi
+	if [ -s "$MIRROR_DIR/mirror.conf" ] && grep -q '^reg_host=' "$MIRROR_DIR/mirror.conf"; then
+		cp "$MIRROR_DIR/mirror.conf" "$mirror_conf"
+	else
+		cat > "$mirror_conf" <<'EOF'
+reg_host=registry.example.com
+reg_port=8443
+reg_path=/ocp4/openshift4
+reg_user=init
+reg_pw=initpw
+reg_vendor=docker
+data_dir=/var/tmp/aba-isc-test
+ocp_upgrade_to=
+catalog_versions=
+EOF
+	fi
 
 	# Always clear ocp_upgrade_to unless caller explicitly sets it
 	if grep -q "^ocp_upgrade_to=" "$mirror_conf" 2>/dev/null; then
@@ -197,7 +226,6 @@ generate_isc() {
 
 	# Swap aba.conf and mirror.conf, run, restore
 	cp "$ABA_ROOT/aba.conf" "$tmpdir/aba.conf.orig"
-	cp "$MIRROR_DIR/mirror.conf" "$tmpdir/mirror.conf.orig"
 	cp "$aba_conf" "$ABA_ROOT/aba.conf"
 	cp "$mirror_conf" "$MIRROR_DIR/mirror.conf"
 
@@ -209,9 +237,14 @@ generate_isc() {
 	(cd "$MIRROR_DIR" && INFO_ABA="${INFO_ABA-}" "$ABA_ROOT/scripts/reg-create-imageset-config.sh" -f force) \
 		2>"$_isc_stderr" || rc=$?
 
-	# Restore original configs immediately
+	# Restore original configs immediately. A tree that had no mirror.conf
+	# must not keep the fixture.
 	cp "$tmpdir/aba.conf.orig" "$ABA_ROOT/aba.conf"
-	cp "$tmpdir/mirror.conf.orig" "$MIRROR_DIR/mirror.conf"
+	if [ "$had_mirror" -eq 1 ]; then
+		cp "$tmpdir/mirror.conf.orig" "$MIRROR_DIR/mirror.conf"
+	else
+		rm -f "$MIRROR_DIR/mirror.conf"
+	fi
 
 	if [ $rc -ne 0 ]; then
 		echo "  [generate_isc] FAILED (exit $rc)" >&2
