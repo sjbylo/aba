@@ -24,7 +24,7 @@
 #
 # Options:
 #   --dry-run        Show what would happen without making any changes.
-#                    Includes the operator-size files a release would refresh.
+#                    Lists the operator-size files that must already be committed.
 #   --ref <commit>   Release from a specific commit instead of dev HEAD.
 #                    Creates a temporary branch, applies version bump there,
 #                    tags it, then returns to dev.
@@ -34,8 +34,9 @@
 # High-level flow:
 #   1. Pre-flight: validate inputs, check gh CLI, CHANGELOG, clean tree, tag
 #   2. Run pre-commit checks (RPM sync, syntax, git pull)
-#   2b. Refresh redhat operator sizes for the latest three minors.
-#       Stop when they differ from catalogs/sizes by more than 10%.
+#   Operator sizes are not measured here. Run tools/refresh-release-sizes.sh
+#   and commit catalogs/sizes before this script. A missing size file stops
+#   the script before it edits anything.
 #   3-5. Update VERSION, scripts/aba.sh, README.md
 #   6. Update CHANGELOG.md (move [Unreleased] -> [X.Y.Z])
 #   7. Commit changes
@@ -352,6 +353,22 @@ else
     echo -e "${YELLOW}Skipping operator dep check (no dependency file yet)${NC}\n"
 fi
 
+# Operator sizes are refreshed and committed before this script runs.
+# Listing them does not measure and does not copy. A minor with no file
+# yet has not had that step, so stop before any file is edited.
+echo -e "${YELLOW}Checking operator size files are already committed...${NC}"
+_size_list=$(tools/refresh-release-sizes.sh --dry-run) || {
+    echo -e "${RED}Error: Could not list the operator size files.${NC}"
+    exit 1
+}
+if printf '%s\n' "$_size_list" | grep -q 'add, no current file'; then
+    echo -e "${RED}Error: Operator size data is missing for a minor this release ships.${NC}"
+    echo -e "${YELLOW}Run tools/refresh-release-sizes.sh, then commit catalogs/sizes, before releasing.${NC}"
+    printf '%s\n' "$_size_list"
+    exit 1
+fi
+echo -e "${GREEN}Operator size files are present${NC}\n"
+
 # =============================================================================
 # Dry-run: show a summary then exit — nothing is written to disk or git.
 # All read-only checks have already run above.
@@ -364,8 +381,6 @@ if $DRY_RUN; then
         echo -e "   1. Create temp branch _release-v$NEW_VERSION from $REF_COMMIT"
         echo -e "      Re-run pre-commit checks on temp branch"
     fi
-    echo -e "   Refresh redhat operator sizes for the latest three minors"
-    echo -e "   Stop if those sizes differ from catalogs/sizes by more than 10%"
     echo -e "   2-5. Update VERSION, aba.sh, README.md"
     echo -e "   6. Update CHANGELOG.md ([Unreleased] -> [$NEW_VERSION])"
     echo -e "   7. Commit version bump"
@@ -394,7 +409,6 @@ if $DRY_RUN; then
     echo -e "  scripts/aba.sh       -> ABA_VERSION=$NEW_VERSION"
     echo -e "  README.md            -> version refs updated to v$NEW_VERSION"
     echo -e "  CHANGELOG.md         -> [Unreleased] moved to [$NEW_VERSION]"
-    echo -e "  catalogs/sizes/      -> redhat operator blobs for the latest three minors"
 
     echo
     echo -e "${YELLOW}CHANGELOG [Unreleased] content to be released:${NC}"
@@ -405,11 +419,9 @@ if $DRY_RUN; then
     fi
 
     echo
-    echo -e "${YELLOW}Operator sizes (dry run):${NC}"
-    if ! tools/refresh-release-sizes.sh --dry-run; then
-        echo -e "${RED}Error: Could not list the operator size files a release would refresh.${NC}"
-        exit 1
-    fi
+    echo -e "${YELLOW}Operator sizes (already committed, not refreshed by this script):${NC}"
+    printf '%s\n' "$_size_list"
+    echo
 
     echo
     echo -e "${GREEN}=== Dry run complete. No changes were made. ===${NC}"
@@ -478,19 +490,6 @@ elif $HOTFIX; then
 else
     echo -e "${YELLOW}[1/$TOTAL] Running pre-commit checks (--update-build)...${NC}"
     build/pre-commit-checks.sh --update-build
-fi
-echo
-
-# -----------------------------------------------------------------------------
-# Refresh operator sizes, then stop if they moved too far from the files
-# ABA already ships. A minor with no file yet is added. Nothing is copied
-# when any minor is over the limit, so catalogs/sizes stays as it was.
-# -----------------------------------------------------------------------------
-echo -e "${YELLOW}Refreshing operator size data...${NC}"
-if ! tools/refresh-release-sizes.sh; then
-    echo -e "${RED}Error: Operator size data is too far from catalogs/sizes.${NC}"
-    echo -e "${YELLOW}The operators that moved are listed above. catalogs/sizes was not changed.${NC}"
-    exit 1
 fi
 echo
 
@@ -576,7 +575,7 @@ echo -e "${GREEN}       ✓ CHANGELOG.md updated${NC}\n"
 # Step 6: Stage and commit all changed files
 # -----------------------------------------------------------------------------
 echo -e "${YELLOW}[6/$TOTAL] Staging and committing...${NC}"
-git add VERSION CHANGELOG.md README.md scripts/aba.sh install build/pre-commit-checks.sh catalogs/sizes
+git add VERSION CHANGELOG.md README.md scripts/aba.sh install build/pre-commit-checks.sh
 git commit -m "release: Bump version to $NEW_VERSION
 
 $RELEASE_DESC
