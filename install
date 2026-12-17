@@ -49,8 +49,8 @@ done
 # normal command does not need that.
 if [ ! "$quiet" ]; then
 	required_pkgs=(which file hostname diffutils git make jq python3 python3-jinja2 python3-pyyaml ncurses)
-required_pkgs+=(make jq python3 python3-jinja2 python3-pyyaml ncurses which dialog diffutils podman httpd-tools skopeo acl bash-completion)  # Synced from templates/rpms-external.txt
-required_pkgs+=(make jq python3 python3-jinja2 python3-pyyaml ncurses which dialog file hostname diffutils podman bind-utils nmstate net-tools skopeo openssl httpd acl polkit bash-completion)  # Synced from templates/rpms-internal.txt
+required_pkgs+=(make jq python3 python3-jinja2 python3-pyyaml which diffutils podman skopeo nmstate ncurses dialog httpd-tools acl bash-completion libvirt-client virt-install)  # Synced from templates/rpms-external.txt
+required_pkgs+=(make jq python3 python3-jinja2 python3-pyyaml which diffutils hostname podman skopeo bind-utils openssl file nmstate ncurses dialog httpd acl polkit bash-completion libvirt-client virt-install net-tools)  # Synced from templates/rpms-internal.txt
 	required_pkgs=($(printf '%s\n' "${required_pkgs[@]}" | sort -u))  # Deduplicate
 	missing_pkgs=()
 
@@ -68,20 +68,11 @@ required_pkgs+=(make jq python3 python3-jinja2 python3-pyyaml ncurses which dial
 	done
 fi
 
-# Informational sudo check (no password prompt).
-# Shown before any sudo usage so the user knows what to expect.
-if [ ! "$quiet" ] && [ "$(id -u)" != "0" ]; then
-	if [ "$SUDO" ]; then
-		if [ "$($SUDO -n whoami 2>/dev/null)" != "root" ]; then
-			echo "For some actions, ABA requires root access, directly or via sudo." >&2
-			if ! $SUDO -ln 2>/dev/null | grep -q NOPASSWD; then
-				echo "Passwordless sudo access is recommended." >&2
-			fi
-		fi
-	else
-		echo "Error: sudo command is not available and ABA is not running as root!" >&2
-		exit 1  # Should never get here!
-	fi
+# dnf below needs sudo. The questions wait until the repository is on disk.
+# The curl installer has no scripts/ directory until after the clone.
+if [ ! "$quiet" ] && [ "$(id -u)" != "0" ] && [ ! "$SUDO" ]; then
+	echo "Error: sudo command is not available and ABA is not running as root!" >&2
+	exit 1  # Should never get here!
 fi
 
 if [ ${#missing_pkgs[@]} -gt 0 ]; then
@@ -151,6 +142,15 @@ fi
 
 # Sanity check ...
 [ ! -x scripts/aba.sh ] && echo "Abort: Incomplete ABA repo! aba script not found in $PWD/scripts/aba.sh" >&2 && exit 1
+
+# -q is the automatic update check and must not stop to ask.
+# Ask here, not before the clone. The curl installer is this file alone until
+# download_repo has put scripts/sudo-offer.sh on disk.
+if [ ! "$quiet" ] && [ "$(id -u)" != "0" ] && [ -f scripts/sudo-offer.sh ]; then
+	# shellcheck disable=SC1091
+	source scripts/sudo-offer.sh
+	aba_sudo_offer || exit $?
+fi
 
 # Note if mirror.conf exists from a previous installation.
 # A fresh bundle never contains mirror/mirror.conf — if it exists AND is older

@@ -65,6 +65,12 @@ _OMR_IMAGE="${OMR_IMAGE:-registry.redhat.io/openshift/mirror-registry-rhel9:v3.0
 _OMR_LOG_FLAG=""
 [ "${DEBUG_ABA:-}" ] && _OMR_LOG_FLAG="-log-level debug"
 
+# RHEL 8 skopeo 1.14 rejects --retry-delay. That flag arrived in 1.18.
+# --retry-times stays. An empty value adds no argument.
+_aba_os=$(. /etc/os-release 2>/dev/null || true; printf '%s %s' "${ID:-}" "${VERSION_ID:-}")
+[ "${_aba_os%% *}" = rhel ] && [[ "${_aba_os#* }" == 8* ]] && opt_skopeo_retry_delay="" || opt_skopeo_retry_delay="--retry-delay 5s"
+unset _aba_os
+
 # ===========================
 # YAML / JSON
 # ===========================
@@ -395,6 +401,60 @@ aba_warn() {
 	done
 }
 
+# Once per boot. /tmp is cleared on reboot, which drops the stamp.
+# aba and abatui both call this. The text stays a plain warning so the
+# TUI startup splash does not swallow it.
+aba_warn_sudo() {
+	local _sudo_warn="/tmp/.aba-${USER:-$(id -un)}/.sudo-warned"
+	[ -n "${SUDO:-}" ] || return 0
+	sudo -n true 2>/dev/null && return 0
+	[ -f "$_sudo_warn" ] && return 0
+	echo "[ABA] Warning: Passwordless sudo is not configured." >&2
+	_aba_sudo_emphasize "[ABA] Passwordless sudo is recommended, or run as root."
+	echo "[ABA] Otherwise sudo may ask for your password again." >&2
+	mkdir -p "$(dirname "$_sudo_warn")"
+	touch "$_sudo_warn"
+}
+
+# The progress view has no way to type a sudo password. A timestamp that
+# is valid at startup can expire during a long run, so this is called
+# again before each root command, not once per boot.
+# --now is the progress launcher, which has not exported ABA_PROGRESS_FIFO
+# yet and must return to the menu instead of exiting.
+# The CLI is unchanged: a password prompt still works in a terminal.
+# Returns 0 when sudo may proceed. With --now, returns 1 when it must not.
+# Inside a progress command, a failure aborts that command.
+aba_tui_sudo_ready() {
+	local now=""
+	[ "${1:-}" = "--now" ] && now=1
+	if [ -z "$now" ] && [ -z "${ABA_PROGRESS_FIFO:-}" ]; then
+		return 0
+	fi
+	[ "$(id -u)" -eq 0 ] && return 0
+	if sudo -n true 2>/dev/null; then
+		return 0
+	fi
+	if [ -n "$now" ]; then
+		return 1
+	fi
+	aba_abort "Passwordless sudo is required for this step." \
+		"The progress view cannot ask for a sudo password." \
+		"Configure passwordless sudo, or run the command" \
+		"in a terminal."
+}
+
+# Local root command. The TUI check is inside aba_tui_sudo_ready.
+# A remote host's sudo is a different login and does not come through here.
+# Do not call this inside $(...). An abort there only exits the substitution.
+aba_sudo() {
+	aba_tui_sudo_ready
+	$SUDO "$@"
+}
+
+# Setup offer. ./install sources the same file before this one is loaded.
+# shellcheck disable=SC1091
+source "$(dirname "${BASH_SOURCE[0]}")/sudo-offer.sh"
+
 #aba_warn() {
 #	local prefix=Warning
 #	[ "$1" = "-p" ] && prefix="$2" && shift 2
@@ -631,6 +691,67 @@ fetch_value() {
 		val="${val:1:${#val}-2}"
 	fi
 	printf '%s\n' "$val"
+}
+
+# oc-mirror platform name. Empty follows this machine. x86_64 is amd64.
+# Prints the name, or nothing. Returns 1 when the name is not one oc-mirror accepts.
+mirror_arch_platform() {
+	case "${1:-}" in
+		"") ;;
+		amd64|arm64|ppc64le|s390x) printf '%s\n' "$1" ;;
+		x86_64) printf '%s\n' amd64 ;;
+		*) return 1 ;;
+	esac
+}
+
+# uname -m form of an oc-mirror platform. Client URL paths use this
+# (x86_64, aarch64). Filenames use the platform name (amd64, arm64).
+mirror_arch_uname() {
+	case "${1:-}" in
+		amd64) printf '%s\n' x86_64 ;;
+		arm64) printf '%s\n' aarch64 ;;
+		ppc64le|s390x) printf '%s\n' "$1" ;;
+		*) return 1 ;;
+	esac
+}
+
+# --arch for this command. Empty follows this machine.
+# A mirror_arch= line in a config file is not used.
+apply_mirror_arch() {
+	local _ma="${ABA_ARCH:-}"
+	if ! mirror_arch=$(mirror_arch_platform "$_ma"); then
+		aba_abort "--arch $_ma is not amd64, arm64, ppc64le, or s390x."
+	fi
+	export mirror_arch
+}
+
+# Pull architecture $2 of image $1 and save it to $3.
+# $4 "gzip" writes a gzipped docker archive. Anything else is podman save -o.
+# The name is pointed back at the image that was tagged before the pull,
+# so this host's store does not keep the other architecture.
+podman_save_arch() {
+	local image="$1" arch="$2" output="$3" mode="${4:-}"
+	local prev="" new="" rc=0
+	prev=$(podman image inspect --format '{{.Id}}' "$image" 2>/dev/null || true)
+	podman pull --arch "$arch" "$image" || return 1
+	new=$(podman image inspect --format '{{.Id}}' "$image") || return 1
+	if [ "$mode" = gzip ]; then
+		if ! (set -o pipefail; podman save "$new" | gzip > "${output}.tmp") || ! gzip -t "${output}.tmp"; then
+			rm -f "${output}.tmp"
+			rc=1
+		else
+			mv "${output}.tmp" "$output"
+		fi
+	else
+		podman save -o "$output" "$new" || rc=1
+	fi
+	if [ "$prev" != "$new" ]; then
+		if [ -n "$prev" ]; then
+			podman tag "$prev" "$image" || true
+		fi
+		podman rmi "$new" >/dev/null 2>&1 || true
+	fi
+	return "$rc"
 }
 
 # Major number from an OCP version ("4.21.14" or "5.0.3" → "4" / "5").
@@ -1998,13 +2119,23 @@ macs_report() {
 	done
 }
 
+# Validate the channel of a name:channel operator entry.
+# Catalog channels may hold capitals and dots (e.g. Fast, stable-6.6).
+_valid_channel_name() {
+	[[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
+}
+
 # Validate an operator package name against the catalog indexes.
-# Format: lowercase alphanumeric with hyphens, may start with a digit (e.g. 3scale-operator).
+# Format: lowercase alphanumeric with hyphens, may start with a digit (e.g. 3scale-operator),
+# optionally followed by :channel to pin a channel (e.g. cluster-logging:stable-6.6).
 # Warns (does NOT abort) if the name is not found in any catalog index for the configured OCP version.
 # Returns 0 if the format is valid, 1 if invalid.
 _valid_operator_name() {
-	local name="$1"
+	local name="${1%%:*}"
 	[[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || return 1
+	if [[ "$1" == *:* ]]; then
+		_valid_channel_name "${1#*:}" || return 1
+	fi
 
 	# Derive the version-specific index suffix (e.g. 4.22.0 → v4.22)
 	local _ver_short
@@ -3132,6 +3263,49 @@ normalize-kvm-conf()
 	echo "export KVM_HOST=$kvm_host"
 }
 
+# Print bridge or network for KVM_NETWORK.
+# A host interface of that name is a bridge. Otherwise a libvirt network
+# (virsh net-info) is a network. KVM_NETWORK_TYPE in kvm.conf overrides.
+# Return 0 and print the kind, 1 when the name is neither, 2 when the
+# override is not bridge or network.
+kvm_network_kind() {
+	local kind=${KVM_NETWORK_TYPE:-}
+	case "$kind" in
+		bridge|network) ;;
+		'') kind= ;;
+		*) return 2 ;;
+	esac
+	[ -n "${KVM_NETWORK:-}" ] || return 1
+
+	# Same name as both an interface and a libvirt network stays a bridge
+	# unless kvm.conf says network. That keeps existing bridge labs.
+	if [ "$kind" = bridge ] || [ -z "$kind" ]; then
+		if ssh -F "$HOME/.aba/ssh.conf" "$KVM_HOST" "test -d '/sys/class/net/$KVM_NETWORK'" 2>/dev/null; then
+			printf '%s\n' bridge
+			if [ -n "$kind" ]; then
+				aba_debug "KVM_NETWORK_TYPE=bridge in kvm.conf"
+			else
+				aba_debug "KVM_NETWORK=$KVM_NETWORK is a host interface, using a bridge"
+			fi
+			return 0
+		fi
+		[ "$kind" = bridge ] && return 1
+	fi
+
+	if [ "$kind" = network ] || [ -z "$kind" ]; then
+		if virsh -c "$LIBVIRT_URI" net-info "$KVM_NETWORK" >/dev/null 2>&1; then
+			printf '%s\n' network
+			if [ -n "$kind" ]; then
+				aba_debug "KVM_NETWORK_TYPE=network in kvm.conf"
+			else
+				aba_debug "KVM_NETWORK=$KVM_NETWORK is a libvirt network"
+			fi
+			return 0
+		fi
+	fi
+	return 1
+}
+
 install_rpms() {
 	# Try to install the RPMs only if they are missing
 	# On RHEL 8, `rpm -q python3` fails even after `dnf install python3`
@@ -3150,7 +3324,7 @@ install_rpms() {
 
 	if [ "$rpms_to_install" ]; then
 		echo "Installing required rpm packages:$rpms_to_install (logging to .dnf-install.log). Please wait!" >&2  # send to stderr so this can be seen during "aba bundle -o -"
-		if ! $SUDO dnf install $rpms_to_install -y >> .dnf-install.log 2>&1; then
+		if ! aba_sudo dnf install $rpms_to_install -y >> .dnf-install.log 2>&1; then
 			aba_warn \
 				"an error occurred during rpm installation. See the logs at .dnf-install.log." \
 				"If dnf cannot be used to install rpm packages, please install the following packages manually and try again!" 
@@ -4570,14 +4744,14 @@ resolve_cluster_channel() {
 			# Only trust the ISC channel if its maxVersion image is in the mirror.
 			# This prevents setting the cluster to a channel whose images haven't
 			# been loaded yet (e.g. ISC updated for upgrade, but 'aba load' not run).
-			# Check .available first to avoid a 15s timeout when the mirror isn't installed.
+			# Check .available first to avoid a 90s timeout when the mirror isn't installed.
 			local _mirror_dir="${isc_file%/data/imageset-config.yaml}"
 			local _repo="$reg_host:$reg_port$reg_path/openshift/release-images"
 			local _arch
 			_arch=$(uname -m)
 			if [ ! -f "$_mirror_dir/.available" ]; then
 				aba_debug "resolve_cluster_channel: mirror not installed ($_mirror_dir/.available missing) — using aba.conf"
-			elif timeout 15 skopeo inspect "docker://${_repo}:${isc_max}-${_arch}" >/dev/null 2>&1; then
+			elif timeout 90 skopeo inspect --retry-times 2 $opt_skopeo_retry_delay "docker://${_repo}:${isc_max}-${_arch}" >/dev/null 2>&1; then
 				prefix="${isc_ch%-*}"
 				aba_debug "resolve_cluster_channel: ISC channel=$isc_ch (maxVersion $isc_max verified in mirror)"
 			else
@@ -5226,7 +5400,7 @@ trust_root_ca() {
 		if diff "$1" /etc/pki/ca-trust/source/anchors/aba-rootCA.pem >/dev/null 2>&1; then
 			aba_debug "$1 already in system trust"
 		else
-			$SUDO bash -c "install -m 644 '$1' /etc/pki/ca-trust/source/anchors/aba-rootCA.pem && update-ca-trust extract"
+			aba_sudo bash -c "install -m 644 '$1' /etc/pki/ca-trust/source/anchors/aba-rootCA.pem && update-ca-trust extract"
 			aba_info "Cert '${regcreds_display:-regcreds}/rootCA.pem' updated in system trust"
 		fi
 	else
@@ -5293,7 +5467,7 @@ _aba_mirror_estimate_bytes() {
 	fi
 	estimator="$ABA_ROOT/scripts/estimate-isc-size.sh"
 	[ -x "$estimator" ] && [ -s "$isc" ] || return 0
-	est=$("$estimator" --shell --isc "$isc" 2>/dev/null) || return 0
+	est=$("$estimator" --shell --isc "$isc" --arch "${ABA_ARCH:-${ARCH:-amd64}}" 2>/dev/null) || return 0
 	line=$(printf '%s\n' "$est" | sed -n 's/^estimate_bytes=//p' | head -1)
 	printf '%s\n' "$line"
 }
@@ -6177,8 +6351,8 @@ catalog_image_minor() {
 		_skopeo_args+=(--cert-dir "$_cert_dir")
 	fi
 
-	aba_debug "Running: skopeo inspect --format '{{index .Labels \"com.redhat.index.delivery.version\"}}' ${_skopeo_args[*]} docker://$_image"
-	_label=$(skopeo inspect --format '{{index .Labels "com.redhat.index.delivery.version"}}' "${_skopeo_args[@]}" "docker://$_image") || _label=""
+	aba_debug "Running: skopeo inspect --retry-times 2 $opt_skopeo_retry_delay --format '{{index .Labels \"com.redhat.index.delivery.version\"}}' ${_skopeo_args[*]} docker://$_image"
+	_label=$(skopeo inspect --retry-times 2 $opt_skopeo_retry_delay --format '{{index .Labels "com.redhat.index.delivery.version"}}' "${_skopeo_args[@]}" "docker://$_image") || _label=""
 	[ "$_cert_dir" ] && rm -rf "$_cert_dir"
 
 	_label="${_label#v}"

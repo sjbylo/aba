@@ -32,7 +32,7 @@ _TUI_SESSION=tui-progress
 _tui_capture_stop
 _tui_capture_start
 $_TUI_SSH "tmux kill-session -t $_TUI_SESSION 2>/dev/null; true"
-$_TUI_SSH "pkill -9 -f aba-progress-wrapper 2>/dev/null; pkill -9 -f aba-progress-test 2>/dev/null; true"
+$_TUI_SSH "pkill -9 -f '[a]ba-progress-wrapper' 2>/dev/null; pkill -9 -f '[a]ba-progress-test' 2>/dev/null; true"
 sleep 0.5
 
 # Create a quick-running progress test script on the remote host
@@ -451,7 +451,7 @@ $_TUI_SSH "rm -f /tmp/aba-progress-test.sh /tmp/aba-progress-test-fail.sh \
 	/tmp/aba-progress-test-slow.sh /tmp/aba-progress-wrapper.sh" 2>/dev/null
 # Kill only the stub session. The live abatui in tui-test stays for the next test.
 tui_stop
-$_TUI_SSH "pkill -9 -f aba-progress- 2>/dev/null; true"
+$_TUI_SSH "pkill -9 -f '[a]ba-progress-' 2>/dev/null; true"
 sleep 1
 _strays=$($_TUI_SSH "ps -eo args | grep -E 'aba-progress-wrapper|aba-progress-test' | grep -v grep" 2>/dev/null || true)
 if [ -z "$_strays" ]; then
@@ -460,7 +460,7 @@ else
 	echo "  ✗ FAIL: Stray progress processes after cleanup:"
 	echo "$_strays" | sed 's/^/      /'
 	_TUI_FAIL=$(( _TUI_FAIL + 1 ))
-	$_TUI_SSH "pkill -9 -f 'aba-progress-wrapper\|aba-progress-test' 2>/dev/null; true"
+	$_TUI_SSH "pkill -9 -f '[a]ba-progress-wrapper\\|[a]ba-progress-test' 2>/dev/null; true"
 	sleep 1
 fi
 tui_summary

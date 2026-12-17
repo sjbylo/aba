@@ -31,6 +31,8 @@ _BUNDLE_DEST="/tmp/disco-test-bundle.tar"
 
 # Air-gap immediately, and again on the way out. Bundle work runs on conno.
 # Disco must not keep an internet NIC that an earlier test left up.
+# A missing RPM is installed with dnf through the package proxy. That proxy
+# is reachable with this NIC down, so the test does not bring the NIC up.
 _disco_internet_off() {
 	tui_disco_internet_down "$_DISCO"
 }

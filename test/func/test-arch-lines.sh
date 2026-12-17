@@ -314,6 +314,126 @@ else
 	_fail "a digest release lists amd64 as well"
 fi
 
+# mirror_arch set: the release lists that architecture, including on an amd64
+# host. Operators and additional images are unchanged. oc-mirror 2.1.0 can
+# save, sync, and load an architectures release. A platforms filter on a
+# multi-arch image makes the later copy refuse to edit the manifest list.
+_isc_set() {
+	json_additional_images='[{"name":"registry.k8s.io/pause:3.10","source":"images.conf"}]' \
+	json_operators_data='[{"catalog":"registry.redhat.io/redhat/redhat-operator-index:v4.18","packages":[{"name":"web-terminal","channel":"fast","comment":"","group":""}]}]' \
+	has_operators=true \
+	_isc "$@"
+}
+out=$(ARCH=amd64 mirror_arch=arm64 release_ref= _isc_set)
+if printf '%s\n' "$out" | grep -qx '    - arm64' \
+	&& ! printf '%s\n' "$out" | grep -q 'platforms:'; then
+	_pass "mirror_arch=arm64 lists that architecture on an amd64 host"
+else
+	_fail "mirror_arch=arm64 lists that architecture on an amd64 host"
+fi
+if printf '%s\n' "$out" | grep -c 'architecture:' | grep -qx 0 \
+	&& printf '%s\n' "$out" | grep -qx '    - arm64'; then
+	_pass "mirror_arch does not add a filter to catalogs or additional images"
+else
+	_fail "mirror_arch does not add a filter to catalogs or additional images"
+fi
+_kept=$(printf '%s\n' "$out" | sed -E '/ platform:/,/ graph: (true|false)/ s/^/#/')
+if printf '%s\n' "$_kept" | grep -q '^#    - arm64$' \
+	&& printf '%s\n' "$_kept" | grep -q '^  additionalImages:$'; then
+	_pass "excl_platform still comments the release when mirror_arch is set"
+else
+	_fail "excl_platform still comments the release when mirror_arch is set"
+fi
+out=$(ARCH=amd64 mirror_arch=s390x release_ref=quay.io/x@sha256:abc _isc)
+if printf '%s\n' "$out" | grep -qx '    - s390x' \
+	&& ! printf '%s\n' "$out" | grep -qx '    - amd64'; then
+	_pass "a digest release uses mirror_arch instead of the host architecture"
+else
+	_fail "a digest release uses mirror_arch instead of the host architecture"
+fi
+
+if (
+	# shellcheck disable=SC1091
+	source "$ROOT/scripts/include_all.sh"
+	[ "$(mirror_arch_platform x86_64)" = "amd64" ] \
+		&& [ "$(mirror_arch_platform s390x)" = "s390x" ] \
+		&& [ -z "$(mirror_arch_platform "")" ] \
+		&& mirror_arch_platform amd64 >/dev/null \
+		&& ! mirror_arch_platform x86 >/dev/null \
+		&& {
+			_md=$(mktemp -d)
+			cd "$_md"
+			printf 'mirror_arch=ppc64le\n' > mirror.conf
+			# shellcheck disable=SC1090
+			source <(normalize-aba-conf)
+			# shellcheck disable=SC1090
+			source <(normalize-mirror-conf)
+			# The config line is loaded and then ignored. --arch wins.
+			ABA_ARCH=arm64 apply_mirror_arch
+			[ "$mirror_arch" = "arm64" ]
+			unset ABA_ARCH
+			apply_mirror_arch
+			[ -z "$mirror_arch" ]
+			ABA_ARCH=x86_64 apply_mirror_arch
+			[ "$mirror_arch" = "amd64" ]
+		} \
+		&& [ "$(mirror_arch_uname amd64)" = "x86_64" ] \
+		&& [ "$(mirror_arch_uname arm64)" = "aarch64" ] \
+		&& [ "$(mirror_arch_uname s390x)" = "s390x" ] \
+		&& ! mirror_arch_uname x86 >/dev/null
+); then
+	_pass "--arch selects the release and a config line does not"
+else
+	_fail "--arch selects the release and a config line does not"
+fi
+
+# Nothing is downloaded. Print the names make would use for a foreign CLI arch.
+_make_arch() {
+	env -u ABA_FAKE_UNAME_M PATH="/usr/bin:/bin" HOME="$WORK/home" ABA_ROOT=$ROOT \
+		make -C "$1" "ABA_CLI_ARCH=$2" --eval "$3" print-arch
+}
+out=$(_make_arch cli s390x 'print-arch: ; @printf "arch=%s ARCH=%s file=%s url=%s\n" "$(arch)" "$(ARCH)" "$(rhel9_oc_tar_file)" "$(rhel9_oc_url)"')
+if printf '%s\n' "$out" | grep -q 'arch=s390x ARCH=s390x' \
+	&& printf '%s\n' "$out" | grep -q 'openshift-client-linux-s390x-' \
+	&& printf '%s\n' "$out" | grep -q '/s390x/clients/'; then
+	_pass "CLI makefile names s390x clients when ABA_CLI_ARCH=s390x"
+else
+	_fail "CLI makefile names s390x clients when ABA_CLI_ARCH=s390x ($out)"
+fi
+out=$(_make_arch cli arm64 'print-arch: ; @printf "arch=%s ARCH=%s file=%s url=%s\n" "$(arch)" "$(ARCH)" "$(rhel9_oc_tar_file)" "$(rhel9_oc_url)"')
+if printf '%s\n' "$out" | grep -q 'arch=aarch64 ARCH=arm64' \
+	&& printf '%s\n' "$out" | grep -q 'openshift-client-linux-arm64-' \
+	&& printf '%s\n' "$out" | grep -q '/aarch64/clients/'; then
+	_pass "CLI makefile names arm64 clients from the aarch64 URL path"
+else
+	_fail "CLI makefile names arm64 clients from the aarch64 URL path ($out)"
+fi
+out=$(_make_arch mirror s390x 'print-arch: ; @printf "arch=%s MR=%s tar=%s docker=%s omr=%s\n" "$(arch)" "$(MR_ARCH)" "$(MR_TARBALL_NAME)" "$(notdir $(DOCKER_REG_FILE))" "$(notdir $(OMR_FILE))"')
+if printf '%s\n' "$out" | grep -q 'arch=s390x MR=s390x tar=mirror-registry-s390x.tar.gz docker=docker-reg-image-s390x.tgz omr=omr-image-s390x.tgz'; then
+	_pass "mirror makefile names the s390x Quay, Docker, and OMR installers"
+else
+	_fail "mirror makefile names the s390x Quay, Docker, and OMR installers ($out)"
+fi
+out=$(_make_arch cli s390x 'print-arch: ; @printf "file=%s cdn=%s opm=%s opm9=%s\n" "$(openshift_install_file)" "$(openshift_install_cdn)" "$(opm_tar_default)" "$(opm_tar_rhel9)"')
+if printf '%s\n' "$out" | grep -q 'file=openshift-install-linux-s390x-' \
+	&& printf '%s\n' "$out" | grep -q 'cdn=openshift-install-linux-' \
+	&& printf '%s\n' "$out" | grep -q 'opm=opm-linux-s390x.tar.gz' \
+	&& printf '%s\n' "$out" | grep -q 'opm9=opm-linux-rhel9-s390x.tar.gz' \
+	&& ! printf '%s\n' "$out" | grep -q 'cdn=openshift-install-linux-s390x-'; then
+	_pass "CLI makefile stores s390x openshift-install and opm beside the CDN names"
+else
+	_fail "CLI makefile stores s390x openshift-install and opm beside the CDN names ($out)"
+fi
+out=$(env -u ABA_FAKE_UNAME_M -u ABA_CLI_ARCH PATH="/usr/bin:/bin" HOME="$WORK/home" ABA_ROOT=$ROOT \
+	make -C cli --eval 'print-arch: ; @printf "file=%s cdn=%s\n" "$(openshift_install_file)" "$(openshift_install_cdn)"' print-arch)
+if printf '%s\n' "$out" | grep -Eq 'file=openshift-install-linux-(amd64|arm64|ppc64le|s390x)-' \
+	&& printf '%s\n' "$out" | grep -q 'cdn=openshift-install-linux-' \
+	&& ! printf '%s\n' "$out" | grep -Eq 'cdn=openshift-install-linux-(amd64|arm64|ppc64le|s390x)-'; then
+	_pass "CLI makefile puts this host's architecture in the openshift-install filename"
+else
+	_fail "CLI makefile puts this host's architecture in the openshift-install filename ($out)"
+fi
+
 echo "=== distribution helpers ==="
 
 (
@@ -508,18 +628,29 @@ fi
 
 echo "=== bundle name, save metadata, version URL ==="
 
+_bundle_name_lines=$(awk '/\[\[ "\$_base" != \*"\$ocp_version"\* \]\]/ {print; getline; print; exit}' "$ROOT/scripts/make-bundle.sh")
 (
+	unset mirror_arch
 	ARCH=s390x ocp_version=4.18.1 _base=bundle
-	eval "$(sed -n '113,114p' "$ROOT/scripts/make-bundle.sh")"
+	eval "$_bundle_name_lines"
 	printf '%s\n' "$_base"
 	ARCH=s390x ocp_version=4.18.1 _base=bundle-4.18.1-s390x
-	eval "$(sed -n '113,114p' "$ROOT/scripts/make-bundle.sh")"
+	eval "$_bundle_name_lines"
+	printf '%s\n' "$_base"
+	ARCH=amd64 mirror_arch=s390x ocp_version=4.18.1 _base=bundle
+	eval "$_bundle_name_lines"
 	printf '%s\n' "$_base"
 ) >"$WORK/bundle.out"
-if [ "$(grep -cx 'bundle-4.18.1-s390x' "$WORK/bundle.out")" = 2 ]; then
+if [ "$(grep -cx 'bundle-4.18.1-s390x' "$WORK/bundle.out")" = 3 ]; then
 	_pass "bundle file name gains the architecture once"
 else
 	_fail "bundle file name gains the architecture once ($(paste -sd, "$WORK/bundle.out"))"
+fi
+
+if ! grep -q '_bundle_arch_move_aside\|prefer_arch_file' "$ROOT/scripts/make-bundle.sh" "$ROOT/scripts/include_all.sh"; then
+	_pass "installer files are named by architecture, with no fallback name"
+else
+	_fail "installer files are named by architecture, with no fallback name"
 fi
 
 mkdir -p "$WORK/save/data"
@@ -532,7 +663,7 @@ _meta_snippet=$(awk '
 ' "$ROOT/scripts/reg-save.sh")
 (
 	cd "$WORK/save" || exit 1
-	unset ARCH
+	unset ARCH mirror_arch
 	_bundle_ver=4.18.1 _bundle_chan=stable
 	eval "$_meta_snippet"
 	jq -r .architecture data/aba-transfer-metadata.json
@@ -540,8 +671,11 @@ _meta_snippet=$(awk '
 	ARCH=ppc64le
 	eval "$_meta_snippet"
 	jq -r .architecture data/aba-transfer-metadata.json
+	mirror_arch=s390x ARCH=amd64
+	eval "$_meta_snippet"
+	jq -r .architecture data/aba-transfer-metadata.json
 ) >"$WORK/meta.out" 2>/dev/null || true
-if grep -qx amd64 "$WORK/meta.out" && grep -qx ppc64le "$WORK/meta.out" && grep -qx no-digest-key "$WORK/meta.out"; then
+if grep -qx amd64 "$WORK/meta.out" && grep -qx ppc64le "$WORK/meta.out" && grep -qx s390x "$WORK/meta.out" && grep -qx no-digest-key "$WORK/meta.out"; then
 	_pass "save metadata records the architecture"
 else
 	_fail "save metadata records the architecture ($(paste -sd, "$WORK/meta.out"))"
@@ -624,26 +758,75 @@ mkdir -p "$WORK/mk"
 printf '%s\n' 'reg_vendor=auto' > "$WORK/mk/mirror.conf"
 _make_mirror() {
 	make -C "$WORK/mk" -f "$ROOT/mirror/Makefile" --no-print-directory \
-		--eval='show: ; @echo MR=$(MR_ARCH) TAR=$(MR_TARBALL_NAME)' \
+		--eval='show: ; @echo MR=$(MR_ARCH) TAR=$(MR_TARBALL_NAME) DOCKER=$(notdir $(DOCKER_REG_FILE)) OMR=$(notdir $(OMR_FILE))' \
 		show "arch=$1" ABA_ROOT=$ROOT
 }
 got=$(_make_mirror s390x)
-if [ "$got" = "MR=s390x TAR=mirror-registry-s390x.tar.gz" ]; then
-	_pass "mirror Makefile names the s390x Quay tarball"
+if [ "$got" = "MR=s390x TAR=mirror-registry-s390x.tar.gz DOCKER=docker-reg-image-s390x.tgz OMR=omr-image-s390x.tgz" ]; then
+	_pass "mirror Makefile names the s390x installers"
 else
-	_fail "mirror Makefile names the s390x Quay tarball (got $got)"
+	_fail "mirror Makefile names the s390x installers (got $got)"
 fi
 got=$(_make_mirror aarch64)
-if [ "$got" = "MR=arm64 TAR=mirror-registry-arm64.tar.gz" ]; then
-	_pass "mirror Makefile names the arm64 Quay tarball"
+if [ "$got" = "MR=arm64 TAR=mirror-registry-arm64.tar.gz DOCKER=docker-reg-image-arm64.tgz OMR=omr-image-arm64.tgz" ]; then
+	_pass "mirror Makefile names the arm64 installers"
 else
-	_fail "mirror Makefile names the arm64 Quay tarball (got $got)"
+	_fail "mirror Makefile names the arm64 installers (got $got)"
 fi
 got=$(_make_mirror x86_64)
-if [ "$got" = "MR=amd64 TAR=mirror-registry-amd64.tar.gz" ]; then
-	_pass "mirror Makefile names the amd64 Quay tarball"
+if [ "$got" = "MR=amd64 TAR=mirror-registry-amd64.tar.gz DOCKER=docker-reg-image-amd64.tgz OMR=omr-image-amd64.tgz" ]; then
+	_pass "mirror Makefile names the amd64 installers"
 else
-	_fail "mirror Makefile names the amd64 Quay tarball (got $got)"
+	_fail "mirror Makefile names the amd64 installers (got $got)"
+fi
+
+# shellcheck source=../../tools/size-arch.sh
+. "$ROOT/tools/size-arch.sh"
+got=$(size_resolve_arch x86_64)
+[ "$got" = "amd64" ] && _pass "size files map x86_64 to amd64" || _fail "size files map x86_64 to amd64 (got $got)"
+got=$(size_resolve_arch aarch64)
+[ "$got" = "arm64" ] && _pass "size files map aarch64 to arm64" || _fail "size files map aarch64 to arm64 (got $got)"
+got=$(size_resolve_arch s390x)
+[ "$got" = "s390x" ] && _pass "size files keep s390x" || _fail "size files keep s390x (got $got)"
+case $(uname -m) in
+	x86_64|amd64) want=amd64 ;;
+	aarch64|arm64) want=arm64 ;;
+	*) want=$(uname -m) ;;
+esac
+got=$(size_resolve_arch "")
+[ "$got" = "$want" ] && _pass "size files default to this machine" || _fail "size files default to this machine (got $got want $want)"
+if size_resolve_arch x86 >/dev/null 2>&1; then
+	_fail "size files reject x86"
+else
+	_pass "size files reject x86"
+fi
+
+conf=$(env ARCH=s390x "$ROOT/scripts/j2" "$ROOT/templates/aba.conf.j2")
+printf '%s\n' "$conf" | grep -q '^mirror_arch=' \
+	&& _fail "new aba.conf does not store an architecture" \
+	|| _pass "new aba.conf does not store an architecture"
+
+grep -q -- '--arch "${ABA_ARCH:-${ARCH:-amd64}}"' "$ROOT/scripts/mirror-status.sh" \
+	&& _pass "mirror status estimates with --arch" \
+	|| _fail "mirror status estimates with --arch"
+grep -q -- '--arch "${ABA_ARCH:-${ARCH:-amd64}}"' "$ROOT/scripts/include_all.sh" \
+	&& _pass "mirror progress estimates with --arch" \
+	|| _fail "mirror progress estimates with --arch"
+
+# --arch is rejected before a bundle or a cluster install starts.
+if ABA_DO_NOT_UPDATE=1 "$ROOT/scripts/aba.sh" --arch zz bundle >"$WORK/arch-bad.out" 2>"$WORK/arch-bad.err"; then
+	_fail "--arch rejects a name that is not a release architecture"
+else
+	grep -q 'not amd64, arm64, ppc64le, or s390x' "$WORK/arch-bad.err" \
+		&& _pass "--arch rejects a name that is not a release architecture" \
+		|| _fail "--arch rejects a name that is not a release architecture"
+fi
+if ABA_DO_NOT_UPDATE=1 "$ROOT/scripts/aba.sh" cluster --arch arm64 >"$WORK/arch-cluster.out" 2>"$WORK/arch-cluster.err"; then
+	_fail "--arch applies to bundle, save, and sync"
+else
+	grep -q 'applies to bundle, save, and sync' "$WORK/arch-cluster.err" \
+		&& _pass "--arch applies to bundle, save, and sync" \
+		|| _fail "--arch applies to bundle, save, and sync"
 fi
 
 echo

@@ -315,7 +315,7 @@ e2e_run_remote -q "Restore mirror_*.tar and transfer tars" \
 e2e_run_remote -q "Backup aba-transfer.tar for warning test" \
     "cd ~/aba && [ -f mirror/data/aba-transfer.tar ] && mv mirror/data/aba-transfer.tar mirror/data/.tmp-transfer.bak || true"
 e2e_run_remote "Load warns about missing transfer tar but succeeds (output check)" \
-    "cd ~/aba && aba -d mirror load --retry 2>&1 | grep -q 'No aba-transfer.tar found' || echo 'WARNING: expected missing-transfer-tar warning not found (may not apply if no prior save)'"
+    "cd ~/aba && aba -d mirror load --retry 2 2>&1 | grep -q 'No aba-transfer.tar found' || echo 'WARNING: expected missing-transfer-tar warning not found (may not apply if no prior save)'"
 e2e_run_remote -q "Restore aba-transfer.tar" \
     "cd ~/aba && [ -f mirror/data/.tmp-transfer.bak ] && mv mirror/data/.tmp-transfer.bak mirror/data/aba-transfer.tar || true"
 
@@ -356,7 +356,7 @@ e2e_run_remote "Override op_sets in mirror.conf (exercises mirror.conf override)
 
 e2e_snapshot_file_remote "initial-load" "aba/mirror/data/imageset-config.yaml"
 e2e_run_remote -r 3 2 "Load images into Quay registry" \
-    "cd ~/aba && aba -d mirror load --retry"
+    "cd ~/aba && aba -d mirror load --retry 2"
 
 # Verify guardrail behavior after load:
 # - aba-transfer.tar should be KEPT (not deleted) for potential re-use
@@ -370,9 +370,9 @@ e2e_run_remote -q "Remove loaded archives" "cd ~/aba && rm -f mirror/data/mirror
 
 # Verify additional images from images.conf are in the registry
 e2e_run_remote "Verify UBI image in registry (from images.conf)" \
-    "cd ~/aba/mirror && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --tls-verify=false --authfile ~/.aba/mirror/mirror/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/ubi9/ubi:latest | grep -q latest"
+    "cd ~/aba/mirror && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --retry-times 3 \$opt_skopeo_retry_delay --tls-verify=false --authfile ~/.aba/mirror/mirror/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/ubi9/ubi:latest | grep -q latest"
 e2e_run_remote "Verify support-tools in registry (from mirror/images.conf)" \
-    "cd ~/aba/mirror && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --tls-verify=false --authfile ~/.aba/mirror/mirror/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/rhel9/support-tools:latest | grep -q latest"
+    "cd ~/aba/mirror && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-mirror-conf) && skopeo inspect --retry-times 3 \$opt_skopeo_retry_delay --tls-verify=false --authfile ~/.aba/mirror/mirror/pull-secret-mirror.json docker://\${reg_host}:\${reg_port}\${reg_path}/rhel9/support-tools:latest | grep -q latest"
 
 test_end
 
@@ -460,18 +460,18 @@ mirror:
 EOF"
 e2e_snapshot_file "ubi-save" "mirror/data/imageset-config.yaml"
 e2e_run -r 3 2 "Save UBI image to disk" \
-    "aba -d mirror save --retry"
+    "aba -d mirror save --retry 2"
 e2e_run "Transfer UBI archive to internal bastion" \
     "scp mirror/data/*.tar ${INTERNAL_BASTION}:aba/mirror/data/"
 e2e_run -q "Remove transferred archives" "rm -f mirror/data/mirror_*.tar"
 e2e_snapshot_file_remote "ubi-load" "aba/mirror/data/imageset-config.yaml"
 e2e_run_remote -r 3 2 "Load UBI images" \
-    "cd ~/aba && aba -d mirror load --retry"
+    "cd ~/aba && aba -d mirror load --retry 2"
 e2e_run_remote -q "Remove loaded archives" "cd ~/aba && rm -f mirror/data/mirror_*.tar"
 
 # Verify UBI image exists in mirror (fail fast instead of waiting for deploy timeout)
 e2e_run_remote "Verify UBI image in mirror (skopeo)" \
-    "cd ~/aba && source <(grep -E '^reg_host=|^reg_port=|^reg_path=' mirror/mirror.conf) && skopeo inspect --tls-verify=false docker://\$reg_host:\$reg_port\$reg_path/ubi9/ubi:latest"
+    "cd ~/aba && source <(grep -E '^reg_host=|^reg_port=|^reg_path=' mirror/mirror.conf) && { . /etc/os-release; [ \"\$ID\" = rhel ] && [ \"\${VERSION_ID%%.*}\" = 8 ] && opt_skopeo_retry_delay= || opt_skopeo_retry_delay='--retry-delay 5s'; skopeo inspect --retry-times 3 \$opt_skopeo_retry_delay --tls-verify=false docker://\$reg_host:\$reg_port\$reg_path/ubi9/ubi:latest; }"
 
 e2e_run_remote "Apply day2 config (UBI mirror resources)" \
     "cd ~/aba && aba --dir $SNO day2"
@@ -494,18 +494,18 @@ mirror:
 EOF"
 e2e_snapshot_file "voteapp-save" "mirror/data/imageset-config.yaml"
 e2e_run -r 3 2 "Save vote-app image to disk" \
-    "aba -d mirror save --retry"
+    "aba -d mirror save --retry 2"
 e2e_run "Transfer vote-app archive to internal bastion" \
     "scp mirror/data/*.tar ${INTERNAL_BASTION}:aba/mirror/data/"
 e2e_run -q "Remove transferred archives" "rm -f mirror/data/mirror_*.tar"
 e2e_snapshot_file_remote "voteapp-load" "aba/mirror/data/imageset-config.yaml"
 e2e_run_remote -r 3 2 "Load vote-app images" \
-    "cd ~/aba && aba -d mirror load --retry"
+    "cd ~/aba && aba -d mirror load --retry 2"
 e2e_run_remote -q "Remove loaded archives" "cd ~/aba && rm -f mirror/data/mirror_*.tar"
 
 # Verify vote-app image exists in mirror (fail fast instead of waiting for deploy timeout)
 e2e_run_remote "Verify vote-app image in mirror (skopeo)" \
-    "cd ~/aba && source <(grep -E '^reg_host=|^reg_port=|^reg_path=' mirror/mirror.conf) && skopeo inspect --tls-verify=false docker://\$reg_host:\$reg_port\$reg_path/sjbylo/flask-vote-app:latest"
+    "cd ~/aba && source <(grep -E '^reg_host=|^reg_port=|^reg_path=' mirror/mirror.conf) && { . /etc/os-release; [ \"\$ID\" = rhel ] && [ \"\${VERSION_ID%%.*}\" = 8 ] && opt_skopeo_retry_delay= || opt_skopeo_retry_delay='--retry-delay 5s'; skopeo inspect --retry-times 3 \$opt_skopeo_retry_delay --tls-verify=false docker://\$reg_host:\$reg_port\$reg_path/sjbylo/flask-vote-app:latest; }"
 
 # Apply oc-mirror generated cluster resources (IDMS/ITMS for vote-app)
 # Without this, the cluster has no mirror config for quay.io/sjbylo.
@@ -592,14 +592,14 @@ e2e_run "Verify ISC has servicemeshoperator3 (from mesh3)" \
     "grep 'servicemeshoperator3' mirror/data/imageset-config.yaml"
 
 e2e_snapshot_file "mesh-save" "mirror/data/imageset-config.yaml"
-e2e_run -r 3 2 "Save mesh operator images (ABA CLI)" "aba -d mirror save --retry"
+e2e_run -r 3 2 "Save mesh operator images (ABA CLI)" "aba -d mirror save --retry 2"
 
 e2e_run "Transfer archive to internal bastion" \
     "scp mirror/data/*.tar ${INTERNAL_BASTION}:aba/mirror/data/"
 e2e_run -q "Remove transferred archives" "rm -f mirror/data/mirror_*.tar"
 e2e_snapshot_file_remote "mesh-load" "aba/mirror/data/imageset-config.yaml"
 e2e_run_remote -r 3 2 "Load mesh images" \
-    "cd ~/aba && aba -d mirror load --retry"
+    "cd ~/aba && aba -d mirror load --retry 2"
 e2e_run_remote -q "Remove loaded archives" "cd ~/aba && rm -f mirror/data/mirror_*.tar"
 
 e2e_run_remote "Apply day2 config (mesh operator resources)" \
@@ -643,12 +643,12 @@ mirror:
   - name: quay.io/kiali/demo_travels_travels:v1
 EOF"
 e2e_snapshot_file "mesh-demo-save" "mirror/data/imageset-config.yaml"
-e2e_run -r 3 2 "Save mesh demo app images" "aba -d mirror save --retry"
+e2e_run -r 3 2 "Save mesh demo app images" "aba -d mirror save --retry 2"
 e2e_run "Transfer demo app archive to internal bastion" \
     "scp mirror/data/*.tar ${INTERNAL_BASTION}:aba/mirror/data/"
 e2e_run -q "Remove transferred archives" "rm -f mirror/data/mirror_*.tar"
 e2e_run_remote -r 3 2 "Load mesh demo app images" \
-    "cd ~/aba && aba -d mirror load --retry"
+    "cd ~/aba && aba -d mirror load --retry 2"
 e2e_run_remote -q "Remove loaded archives" "cd ~/aba && rm -f mirror/data/mirror_*.tar"
 e2e_run_remote "Apply day2 config (mesh demo image resources)" \
     "cd ~/aba && aba --dir $SNO day2"
@@ -754,7 +754,7 @@ e2e_run "Append cincinnati-operator to imageset config (if not already present)"
      fi"
 
 e2e_snapshot_file "upgrade-save" "mirror/data/imageset-config.yaml"
-e2e_run -r 1 2 "Save upgrade images" "aba -d mirror save --retry"
+e2e_run -r 1 2 "Save upgrade images" "aba -d mirror save --retry 2"
 e2e_run "Verify aba-transfer.tar created by save" \
     "test -f mirror/data/aba-transfer.tar"
 e2e_run "Transfer upgrade archive to internal bastion" \
@@ -762,7 +762,7 @@ e2e_run "Transfer upgrade archive to internal bastion" \
 e2e_run -q "Remove transferred archives" "rm -f mirror/data/mirror_*.tar"
 e2e_snapshot_file_remote "upgrade-load" "aba/mirror/data/imageset-config.yaml"
 e2e_run_remote -r 1 2 "Load upgrade images" \
-    "cd ~/aba && aba -d mirror load --retry"
+    "cd ~/aba && aba -d mirror load --retry 2"
 e2e_run_remote "Verify aba-transfer.tar kept after upgrade load" \
     "cd ~/aba && test -f mirror/data/aba-transfer.tar"
 e2e_run_remote -q "Remove loaded archives" "cd ~/aba && rm -f mirror/data/mirror_*.tar"

@@ -43,6 +43,7 @@ source <(normalize-aba-conf)
 source <(normalize-mirror-conf)
 
 verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
+apply_mirror_arch
 aba_debug "Configuration validated"
 
 # Pre-flight: verify internet access and pull secret before proceeding
@@ -219,7 +220,7 @@ if [ "$_is_upgrade" ]; then
 	{
 	  "ocp_version": "${_bundle_ver}",
 	  "ocp_channel": "${_bundle_chan}",
-	  "architecture": "${ARCH:-amd64}",
+	  "architecture": "${mirror_arch:-${ARCH:-amd64}}",
 	  "created": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 	}
 	METADATA

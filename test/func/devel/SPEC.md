@@ -151,6 +151,11 @@ The DISCO workflow test (`test-tui-disco-workflow.sh`) MUST ensure the disco
 host has no internet access before running the TUI workflow. This proves
 the air-gap workflow actually works without connectivity.
 
+A missing RPM is installed with `dnf` when the test needs it. conno and disco
+already use the package proxy, including while disco's internet NIC is down.
+Do not bring that NIC up to install packages, and do not drop a package from
+either list because `dnf` failed.
+
 Use `~/bin/internet.sh` on the target host:
 
 ```bash
@@ -991,8 +996,9 @@ hard-coded in test scripts. The defaults match the standard lab environment.
 Both hosts must be reachable via SSH through `~/.aba/ssh.conf`.
 
 **DISCO network isolation**: before running TUI workflows on the disco host,
-its internet access must be disabled. Use the `~/bin/internet.sh` script
-on each host:
+its internet access must be disabled. A test that needs a missing RPM runs
+`dnf`. The package proxy is already configured and does not use that NIC.
+Use the `~/bin/internet.sh` script on each host:
 
 ```bash
 ssh -F ~/.aba/ssh.conf disco.example.com "~/bin/internet.sh down"  # disconnect

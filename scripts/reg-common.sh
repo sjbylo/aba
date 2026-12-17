@@ -15,6 +15,7 @@
 #   reg_verify_localhost    Confirm reg_host points to this machine (local installs)
 #   reg_check_quay_resources  Abort if host has <4 vCPUs or <8GB RAM (Quay only)
 #   reg_setup_data_dir      Validate and normalize data_dir + vendor root path
+#   ensure_htpasswd         Install httpd-tools or stop before the password file is written
 #   reg_generate_password   Generate random password if reg_pw is empty
 #   reg_open_firewall       Open firewall port (firewalld/iptables, local or SSH)
 #   reg_close_firewall      Close firewall port at uninstall time (mirrors reg_open_firewall)
@@ -393,7 +394,7 @@ reg_setup_data_dir() {
 	if [ -z "$reg_ssh_key" ] && [ -d "$reg_root" ] && \
 	   [ "$(find "$reg_root" -maxdepth 2 ! -user "$(id -u)" -print -quit 2>/dev/null)" ]; then
 		aba_info "Preparing existing registry data at $reg_root for reinstall ..."
-		if ! $SUDO chown -R "$(id -un):$(id -gn)" "$reg_root"; then
+		if ! aba_sudo chown -R "$(id -un):$(id -gn)" "$reg_root"; then
 			aba_abort \
 				"Registry data at $reg_root has files owned by the container user, and chown failed." \
 				"The installer cannot reuse that tree until those files belong to $(whoami)." \
@@ -450,6 +451,25 @@ reg_setup_data_dir() {
 	done
 }
 
+# --- ensure_htpasswd ----------------------------------------------------------
+# httpd-tools provides htpasswd. Call this before the password file is opened
+# for writing. The shell truncates that file first, and a Docker registry
+# will start with an empty one when the command is missing.
+# Usage: ensure_htpasswd <why>
+#   why finishes the sentence "htpasswd is required <why>."
+ensure_htpasswd() {
+	local why="$1"
+	if command -v htpasswd >/dev/null 2>&1; then
+		return 0
+	fi
+	# install_rpms warns and returns 1. This function is what stops the install.
+	install_rpms httpd-tools || true
+	if ! command -v htpasswd >/dev/null 2>&1; then
+		aba_abort "htpasswd is required ${why}." \
+			"Install it with: sudo dnf install httpd-tools"
+	fi
+}
+
 # --- reg_generate_password ----------------------------------------------------
 # Generate a random password if reg_pw is empty or unset.
 # Sets: reg_pw
@@ -492,6 +512,33 @@ reg_generate_password() {
 	fi
 }
 
+# firewall-cmd and iptables both refuse a non-root read, so "is this already
+# done?" has to run in the same root shell as the change. A match then skips
+# the reload or the rule edit. $1 is an ssh prefix, or empty on this host.
+# $2 is the shell script to run as root.
+_reg_fw_root() {
+	local _ssh="$1"
+	local script="$2"
+	if [ -n "$_ssh" ]; then
+		# Quote the script so the local shell does not eat || and &&.
+		$_ssh "$SUDO bash -c $(printf '%q' "$script")"
+	else
+		aba_tui_sudo_ready
+		$SUDO bash -c "$script"
+	fi
+}
+
+# $1 ssh prefix or empty. $2 command. Not root: this only detects which tool exists.
+_reg_fw_detect() {
+	local _ssh="$1"
+	local cmd="$2"
+	if [ -n "$_ssh" ]; then
+		$_ssh "$cmd"
+	else
+		bash -c "$cmd"
+	fi
+}
+
 # --- reg_open_firewall --------------------------------------------------------
 # Open firewall port for registry access.
 # Usage:
@@ -499,62 +546,69 @@ reg_generate_password() {
 #   reg_open_firewall --ssh     Open $reg_port via SSH on $reg_host (remote install)
 #
 # Tries firewalld first, then iptables. firewall-offline-cmd only writes the
-# zone file: a dead firewalld can leave its nft table loaded, and that table
-# still rejects the port. If a live firewall still rejects the port, abort.
-# If nothing is filtering, warn when no rule could be added.
+# zone file. A host can leave firewalld stopped and still REJECT new ports
+# in the live filter, with INPUT policy ACCEPT. The saved zone does not
+# change that filter, so this also inserts a live iptables ACCEPT. If a
+# live firewall still rejects the port, abort. If nothing is filtering,
+# warn when no rule could be added.
 reg_open_firewall() {
 	local via_ssh=""
 	if [ "${1:-}" = "--ssh" ]; then via_ssh=1; fi
 
 	local where="${via_ssh:+ on $reg_host}"
-	aba_info "Opening firewall port $reg_port${where} ..."
 
 	# Track whether ABA opened the port (written to state.sh by reg_post_install)
 	_reg_fw_opened=""
 
-	local opened=0 offline=0 warn_manual=0
+	local opened=0 offline=0 warn_manual=0 _fw_told=""
 	local _ssh=""
 	if [ "$via_ssh" ]; then
 		_ssh="ssh -i $reg_ssh_key -F $ssh_conf_file $reg_ssh_user@$reg_host --"
 	fi
 
-	if [ "$via_ssh" ]; then
-		# Remote: run firewall commands over SSH
-		if $_ssh "rpm -q firewalld &>/dev/null && systemctl is-active firewalld &>/dev/null"; then
-			if $_ssh "$SUDO firewall-cmd --add-port=$reg_port/tcp --permanent >/dev/null && \
-				$SUDO firewall-cmd --reload >/dev/null"; then
+	# An open port must not reload firewalld or insert a second iptables rule.
+	# "updated" means this call changed the rules. A port that was already
+	# open is left alone, and uninstall will not close it.
+	# Query the live rule. A permanent rule that was never reloaded is not open yet.
+	local add_live="if firewall-cmd --query-port=${reg_port}/tcp >/dev/null; then printf '%s\n' same; exit 0; fi; firewall-cmd --add-port=${reg_port}/tcp --permanent >/dev/null && firewall-cmd --reload >/dev/null && printf '%s\n' updated"
+	local add_off="if firewall-offline-cmd --query-port=${reg_port}/tcp >/dev/null; then printf '%s\n' same; exit 0; fi; firewall-offline-cmd --add-port=${reg_port}/tcp >/dev/null && printf '%s\n' updated"
+	local add_ipt="if iptables -C INPUT -p tcp --dport ${reg_port} -j ACCEPT >/dev/null 2>&1; then printf '%s\n' same; exit 0; fi; iptables -I INPUT 1 -p tcp --dport ${reg_port} -j ACCEPT && printf '%s\n' updated"
+	local ipt_where="" _fw_out="" _ipt_out=""
+	[ "$via_ssh" ] && ipt_where=" on $reg_host"
+
+	# The result is captured in this shell. A check inside that capture
+	# would exit only the capture, and the step would keep going.
+	[ -z "$_ssh" ] && aba_tui_sudo_ready
+
+	if _reg_fw_detect "$_ssh" "rpm -q firewalld &>/dev/null && systemctl is-active firewalld &>/dev/null"; then
+		_fw_out=$(_reg_fw_root "$_ssh" "$add_live") || _fw_out=""
+		[ "$_fw_out" = updated ] && opened=1
+	elif _reg_fw_detect "$_ssh" "rpm -q firewalld &>/dev/null"; then
+		# Zone file only. The live table is unchanged while firewalld is down.
+		_fw_out=$(_reg_fw_root "$_ssh" "$add_off") || _fw_out=""
+		[ "$_fw_out" = updated ] && offline=1
+		# Saved zone does not punch a live REJECT. Same ACCEPT as the
+		# no-firewalld path, so a retry reaches the registry.
+		if _reg_fw_detect "$_ssh" "command -v iptables &>/dev/null"; then
+			_ipt_out=$(_reg_fw_root "$_ssh" "$add_ipt") || _ipt_out=""
+			if [ "$_ipt_out" = updated ]; then
+				aba_info "firewalld not active${ipt_where}, opened port $reg_port via iptables."
 				opened=1
+				_fw_told=1
+				_fw_out=updated
 			fi
-		elif $_ssh "rpm -q firewalld &>/dev/null"; then
-			# Zone file only. The live table is unchanged while firewalld is down.
-			if $_ssh "$SUDO firewall-offline-cmd --add-port=$reg_port/tcp >/dev/null"; then
-				offline=1
-			fi
-		elif $_ssh "command -v iptables &>/dev/null && \
-			$SUDO iptables -I INPUT 1 -p tcp --dport $reg_port -j ACCEPT 2>/dev/null"; then
-			aba_info "firewalld not active on $reg_host, opened port $reg_port via iptables."
+		fi
+	elif _reg_fw_detect "$_ssh" "command -v iptables &>/dev/null"; then
+		_fw_out=$(_reg_fw_root "$_ssh" "$add_ipt") || _fw_out=""
+		if [ "$_fw_out" = updated ]; then
+			aba_info "firewalld not active${ipt_where}, opened port $reg_port via iptables."
 			opened=1
-		else
+			_fw_told=1
+		elif [ "$_fw_out" != same ]; then
 			warn_manual=1
 		fi
 	else
-		# Local: run firewall commands directly
-		if rpm -q firewalld &>/dev/null && systemctl is-active firewalld &>/dev/null; then
-			if $SUDO bash -c "firewall-cmd --add-port=$reg_port/tcp --permanent && firewall-cmd --reload"; then
-				opened=1
-			fi
-		elif rpm -q firewalld &>/dev/null; then
-			# Zone file only. The live table is unchanged while firewalld is down.
-			if $SUDO firewall-offline-cmd --add-port=$reg_port/tcp >/dev/null; then
-				offline=1
-			fi
-		elif command -v iptables &>/dev/null && \
-			$SUDO iptables -I INPUT 1 -p tcp --dport $reg_port -j ACCEPT 2>/dev/null; then
-			aba_info "firewalld not active, opened port $reg_port via iptables."
-			opened=1
-		else
-			warn_manual=1
-		fi
+		warn_manual=1
 	fi
 
 	# Prints firewalld, nft, or iptables when that live filter rejects the port.
@@ -599,6 +653,7 @@ EOF
 	if [ "$via_ssh" ]; then
 		reason=$($_ssh "bash -s -- $reg_port $SUDO" <<<"$_fw_script") || true
 	else
+		aba_tui_sudo_ready
 		reason=$(bash -s -- "$reg_port" "$SUDO" <<<"$_fw_script") || true
 	fi
 
@@ -625,8 +680,13 @@ EOF
 		esac
 	fi
 
-	if [ "$opened" = 1 ] || [ "$offline" = 1 ]; then
+	if [ "$_fw_out" = same ]; then
+		aba_info "Firewall port $reg_port${where} is already open and was left alone."
+	elif [ "$opened" = 1 ] || [ "$offline" = 1 ]; then
 		_reg_fw_opened=1
+		if [ -z "$_fw_told" ]; then
+			aba_info "Opened firewall port $reg_port${where}."
+		fi
 	elif [ "$warn_manual" = 1 ]; then
 		if [ "$via_ssh" ]; then
 			aba_warn "Could not auto-open firewall port $reg_port on $reg_host." \
@@ -664,24 +724,20 @@ reg_close_firewall() {
 	local where="${via_ssh:+ on $reg_host}"
 	aba_info "Closing firewall port $reg_port${where} ..."
 
+	local _ssh=""
 	if [ "$via_ssh" ]; then
-		local _ssh="ssh -i $reg_ssh_key -F $ssh_conf_file $reg_ssh_user@$reg_host --"
+		_ssh="ssh -i $reg_ssh_key -F $ssh_conf_file $reg_ssh_user@$reg_host --"
+	fi
 
-		if $_ssh "rpm -q firewalld &>/dev/null && systemctl is-active firewalld &>/dev/null"; then
-			$_ssh "$SUDO firewall-cmd --query-port=$reg_port/tcp --permanent &>/dev/null && \
-				$SUDO firewall-cmd --remove-port=$reg_port/tcp --permanent >/dev/null && \
-				$SUDO firewall-cmd --reload >/dev/null" || true
-		elif $_ssh "command -v iptables &>/dev/null"; then
-			$_ssh "$SUDO iptables -D INPUT -p tcp --dport $reg_port -j ACCEPT 2>/dev/null" || true
-		fi
-	else
-		if rpm -q firewalld &>/dev/null && systemctl is-active firewalld &>/dev/null; then
-			$SUDO bash -c "firewall-cmd --query-port=$reg_port/tcp --permanent &>/dev/null && \
-				firewall-cmd --remove-port=$reg_port/tcp --permanent >/dev/null && \
-				firewall-cmd --reload >/dev/null" || true
-		elif command -v iptables &>/dev/null; then
-			$SUDO iptables -D INPUT -p tcp --dport $reg_port -j ACCEPT 2>/dev/null || true
-		fi
+	# Drop the rule only when it is there. -D on a missing iptables rule
+	# is a root command that does not change anything.
+	local drop_live="firewall-cmd --query-port=${reg_port}/tcp --permanent >/dev/null && firewall-cmd --remove-port=${reg_port}/tcp --permanent >/dev/null && firewall-cmd --reload >/dev/null"
+	local drop_ipt="iptables -C INPUT -p tcp --dport ${reg_port} -j ACCEPT >/dev/null 2>&1 && iptables -D INPUT -p tcp --dport ${reg_port} -j ACCEPT"
+
+	if _reg_fw_detect "$_ssh" "rpm -q firewalld &>/dev/null && systemctl is-active firewalld &>/dev/null"; then
+		_reg_fw_root "$_ssh" "$drop_live" || true
+	elif _reg_fw_detect "$_ssh" "command -v iptables &>/dev/null"; then
+		_reg_fw_root "$_ssh" "$drop_ipt" || true
 	fi
 }
 
@@ -968,7 +1024,7 @@ reg_rm_data_dir() {
 		[ -d "$dir" ] || return 0
 		aba_info "Removing registry data at $dir ..."
 		case "$vendor" in
-			quay)  $SUDO rm -rf "$dir" ;;
+			quay)  aba_sudo rm -rf "$dir" ;;
 			*)     rm -rf "$dir" ;;
 		esac
 		# Remove empty parent data_dir (never HOME)
@@ -1046,7 +1102,7 @@ reg_stale_report() {
 			# Output may be multiline (user prints "inactive", then system prints
 			# "active"), so grep for any "active" line instead of exact match.
 			rc=0
-			state=$(_reg_host_run "$ssh_cmd" "systemctl --user is-active quay.service 2>/dev/null || sudo systemctl is-active quay.service 2>/dev/null") || rc=$?
+			state=$(_reg_host_run "$ssh_cmd" "systemctl --user is-active quay.service 2>/dev/null || systemctl is-active quay.service 2>/dev/null") || rc=$?
 			if [ "$rc" -eq 255 ] || [ "$rc" -eq 127 ]; then
 				aba_abort "Registry probe failed (quay.service, rc=$rc)"
 			fi
@@ -1718,14 +1774,14 @@ reg_omr_require_remote() {
 
 # --- _omr_ensure_binary ----------------------------------------------------
 # Ensure the omr mirror-registry binary exists and is healthy.  Extracts from
-# the podman image (loaded from omr-image.tgz if needed).  Detects and
+# the podman image (loaded from omr-image-$ARCH.tgz if needed).  Detects and
 # replaces a corrupt binary.
 # Used by: reg-install-omr.sh, reg-install-omr-remote.sh, reg_omr_remove().
 _omr_ensure_binary() {
 	local _bin_dir
 	_bin_dir=$(aba_installer_dir omr)
 	local _bin="$_bin_dir/mirror-registry"
-	local _image_file="$_bin_dir/omr-image.tgz"
+	local _image_file="$_bin_dir/omr-image-${ARCH}.tgz"
 	mkdir -p "$_bin_dir"
 
 	# Already exists and healthy?
@@ -1819,7 +1875,7 @@ reg_omr_remove() {
 	# Quadlet removal triggers async systemd processing — wait for the service
 	# to fully deactivate before checking for stale state.
 	try_cmd -n 10 -d 1 -m "Wait for quay.service to stop on $_where" -- \
-		_reg_host_run "$ssh_cmd" "! systemctl --user is-active quay.service 2>/dev/null && ! sudo systemctl is-active quay.service 2>/dev/null" >/dev/null 2>&1 || true
+		_reg_host_run "$ssh_cmd" "! systemctl --user is-active quay.service 2>/dev/null && ! systemctl is-active quay.service 2>/dev/null" >/dev/null 2>&1 || true
 
 	local _stale
 	_stale=$(reg_stale_report "$_OMR_VENDOR" "$ssh_cmd")
@@ -2035,7 +2091,7 @@ reg_remote_pre_install() {
 	_ssh="ssh -i $reg_ssh_key -F $ssh_conf_file $reg_ssh_user@$reg_host"
 
 	local flag_file="/tmp/.aba-ssh-probe-${reg_ssh_user}.$$.$RANDOM"
-	rm -f "$flag_file" 2>/dev/null || sudo rm -f "$flag_file" 2>/dev/null || true
+	rm -f "$flag_file" 2>/dev/null || aba_sudo rm -f "$flag_file" 2>/dev/null || true
 
 	if ! $_ssh "touch $flag_file"; then
 		aba_abort \
@@ -2046,7 +2102,7 @@ reg_remote_pre_install() {
 	fi
 
 	if [ -f "$flag_file" ]; then
-		rm -f "$flag_file" 2>/dev/null || sudo rm -f "$flag_file" 2>/dev/null || true
+		rm -f "$flag_file" 2>/dev/null || aba_sudo rm -f "$flag_file" 2>/dev/null || true
 		aba_abort \
 			"Registry configured for *remote* install (reg_ssh_key is defined)." \
 			"But $reg_host ($fqdn_ip) reaches this localhost ($(hostname -s)) instead!" \
@@ -2072,7 +2128,10 @@ reg_remote_pre_install() {
 	# or nmstate. acl is on this list because mirror-registry's Ansible
 	# runs setfacl on the SSH target. htpasswd stays in the Docker script.
 	# The list lives in the repo. A mirror directory does not link templates/.
-	reg_ensure_remote_pkgs "$_ssh" $(cat "$ABA_ROOT/templates/rpms-remote.txt")
+	# A failed read must not look like an empty package list.
+	_remote_rpms=$("$ABA_ROOT/scripts/rpm-list.sh" "$ABA_ROOT/templates/rpms-remote.txt") || \
+		aba_abort "Cannot read $ABA_ROOT/templates/rpms-remote.txt"
+	reg_ensure_remote_pkgs "$_ssh" $_remote_rpms
 
 	$_ssh "podman images" >> .remote_host_check.out 2>&1 || \
 		aba_abort "podman is not working on remote host '$reg_host'." \
@@ -2171,7 +2230,7 @@ reg_quay_ensure_local_ssh() {
 	# Is sshd running?
 	if ! systemctl is-active --quiet sshd; then
 		aba_info "sshd is not running — starting and enabling ..."
-		if ! $SUDO systemctl enable --now sshd; then
+		if ! aba_sudo systemctl enable --now sshd; then
 			aba_abort \
 				"Failed to start sshd." \
 				"The Quay mirror-registry installer requires SSH access to localhost." \
@@ -2399,6 +2458,9 @@ reg_stop_vendor() {
 			_reg_host_run "$ssh_cmd" "podman pod stop quay-pod 2>/dev/null" || true
 			;;
 		"$_OMR_VENDOR"|omr)
+			# A system unit still needs root to stop. Ask before the command
+			# so a progress run does not sit on a password prompt.
+			[ -z "$ssh_cmd" ] && aba_tui_sudo_ready
 			_reg_host_run "$ssh_cmd" "systemctl --user stop quay.service 2>/dev/null || sudo systemctl stop quay.service 2>/dev/null" || true
 			;;
 		*)
@@ -2472,6 +2534,7 @@ reg_start_vendor() {
 			_reg_host_run "$ssh_cmd" "podman pod $_verb quay-pod"
 			;;
 		"$_OMR_VENDOR"|omr)
+			[ -z "$ssh_cmd" ] && aba_tui_sudo_ready
 			_reg_host_run "$ssh_cmd" "systemctl --user $_verb quay.service 2>/dev/null || sudo systemctl $_verb quay.service 2>/dev/null"
 			;;
 		*)

@@ -17,6 +17,9 @@
 # the platform mirror (the release archive). Those are added when the ISC
 # names them. The usual ubi and hello-openshift images are left out of that
 # file because the platform figure already includes them.
+# additional-images-<arch> is that one architecture. The file without an
+# architecture is every Linux architecture. --arch selects the size files.
+# With no --arch, the files are this machine's architecture.
 #
 # --shell prints sourceable keys. Otherwise one human line on stdout.
 
@@ -25,10 +28,11 @@ set -u
 shell=
 isc=
 sizes_dir=
-arch=amd64
+arch=
 
 usage() {
-	echo "Usage: estimate-isc-size.sh --isc FILE [--sizes-dir DIR] [--arch amd64] [--shell]" >&2
+	echo "Usage: estimate-isc-size.sh --isc FILE [--sizes-dir DIR] [--arch ARCH] [--shell]" >&2
+	echo "  --arch defaults to this machine (amd64, arm64, ppc64le, or s390x)." >&2
 }
 
 while [ $# -gt 0 ]; do
@@ -53,6 +57,13 @@ ROOT=$(cd "$SCRIPT_DIR/.." && pwd -P)
 if [ -z "$sizes_dir" ]; then
 	sizes_dir="$ROOT/catalogs/sizes"
 fi
+# shellcheck source=../tools/size-arch.sh
+. "$ROOT/tools/size-arch.sh"
+_raw=$arch
+arch=$(size_resolve_arch "$_raw") || {
+	echo "--arch ${_raw:-$(uname -m)} is not amd64, arm64, ppc64le, or s390x." >&2
+	exit 1
+}
 
 export EST_ISC="$isc"
 export EST_SIZES_DIR="$sizes_dir"
@@ -148,10 +159,11 @@ def median(vals):
 	return (vals[mid - 1] + vals[mid]) // 2
 
 def load_additional():
-	# Sizes of images that are not already inside the platform mirror.
-	# Bytes are the unique blobs across every Linux architecture, because
-	# oc-mirror stores each manifest-list member.
-	path = os.path.join(sizes_dir, "additional-images")
+	# additional-images-<arch> is one architecture. The unsuffixed file is
+	# every Linux architecture, which is how oc-mirror stores a manifest list
+	# when the image set does not pin an architecture.
+	specific = os.path.join(sizes_dir, "additional-images-" + arch)
+	path = specific if os.path.isfile(specific) else os.path.join(sizes_dir, "additional-images")
 	sizes = {}
 	if not os.path.isfile(path):
 		return sizes

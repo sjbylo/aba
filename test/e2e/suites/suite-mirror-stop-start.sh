@@ -149,7 +149,7 @@ e2e_run "Install omr registry" \
 	"aba -d $_MIRROR_NAME install --vendor omr --reg-port $_PORT -H $CON_HOST -y"
 
 e2e_run "Sync images (populate registry)" \
-	"aba -d $_MIRROR_NAME sync --retry"
+	"aba -d $_MIRROR_NAME sync --retry 2"
 
 e2e_run "Verify release image exists before cycle" \
 	"cd $_MIRROR_NAME && ABA_ROOT=\$HOME/aba source ../scripts/include_all.sh && source <(normalize-aba-conf) && source <(normalize-mirror-conf) && export regcreds_dir=\$HOME/.aba/mirror/$_MIRROR_NAME && check_release_image"

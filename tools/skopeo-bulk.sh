@@ -11,6 +11,11 @@
 
 set -euo pipefail
 
+# RHEL 8 skopeo 1.14 rejects --retry-delay. That flag arrived in 1.18.
+_aba_os=$(. /etc/os-release 2>/dev/null || true; printf '%s %s' "${ID:-}" "${VERSION_ID:-}")
+[ "${_aba_os%% *}" = rhel ] && [[ "${_aba_os#* }" == 8* ]] && opt_skopeo_retry_delay="" || opt_skopeo_retry_delay="--retry-delay 5s"
+unset _aba_os
+
 usage() {
 	cat <<-'EOF'
 	Usage:
@@ -79,7 +84,7 @@ cmd_save() {
 		echo "[$total] Saving: $img"
 		echo "     -> $subdir"
 
-		if skopeo copy --all \
+		if skopeo copy --retry-times 3 $opt_skopeo_retry_delay --all \
 			"docker://$img" \
 			"dir:$subdir" \
 			$auth_flag $remove_sigs; then
@@ -143,7 +148,7 @@ cmd_load() {
 		echo "[$total] Loading: $(basename "$subdir")"
 		echo "     -> docker://$dest_ref"
 
-		if skopeo copy --all \
+		if skopeo copy --retry-times 3 $opt_skopeo_retry_delay --all \
 			"dir:${subdir%/}" \
 			"docker://$dest_ref" \
 			--dest-tls-verify="$tls_verify" \

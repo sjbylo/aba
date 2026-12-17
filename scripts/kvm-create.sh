@@ -74,7 +74,7 @@ create_node() {
 		local disk_path="${KVM_STORAGE_POOL}/${vm_name}.qcow2"
 		local mem_mb=$(( mem_gb * 1024 ))
 
-		aba_info "Create VM: $vm_name: [${cpu_count}C/${mem_gb}G] [${KVM_NETWORK}] [$mac] [${iso_path}]"
+		aba_info "Create VM: $vm_name: [${cpu_count}C/${mem_gb}G] [${kvm_net_kind} ${KVM_NETWORK}] [$mac] [${iso_path}]"
 
 		local cpu_model="host-passthrough"
 		local extra_cpu_args=""
@@ -89,12 +89,12 @@ create_node() {
 		fi
 
 		local _net_extra="${KVM_NETWORK_OPTS:+,$KVM_NETWORK_OPTS}"
-		local net_args="--network bridge=${KVM_NETWORK},model=virtio,mac=${mac}${_net_extra}"
+		local net_args="--network ${kvm_net_kind}=${KVM_NETWORK},model=virtio,mac=${mac}${_net_extra}"
 		local max_ports=$(( num_ports_per_node - 1 ))
 		for cnt in $(seq 1 $max_ports); do
 			local sub_idx=$(( idx + cnt ))
 			local sub_mac=${mac_array[$sub_idx]}
-			net_args="$net_args --network bridge=${KVM_NETWORK},model=virtio,mac=${sub_mac}${_net_extra}"
+			net_args="$net_args --network ${kvm_net_kind}=${KVM_NETWORK},model=virtio,mac=${sub_mac}${_net_extra}"
 			aba_info "Adding network interface [$((cnt + 1))/${num_ports_per_node}] with mac address: $sub_mac"
 		done
 
@@ -139,6 +139,14 @@ create_node() {
 
 		i=$(( i + 1 ))
 	done
+}
+
+kvm_net_kind=$(kvm_network_kind) || {
+	if [ "$?" -eq 2 ]; then
+		aba_abort "KVM_NETWORK_TYPE='$KVM_NETWORK_TYPE' in kvm.conf must be bridge or network."
+	fi
+	aba_abort "'${KVM_NETWORK:-}' is not a bridge or a libvirt network on ${KVM_HOST:-the KVM host}." \
+		"Set KVM_NETWORK_TYPE in kvm.conf or fix KVM_NETWORK."
 }
 
 create_node "control" "$CP_NAMES" CP_MAC_ADDRS_ARRAY "$master_cpu_count" "$master_mem" "$master_nested_hv"

@@ -34,7 +34,12 @@ DOCKER_PORT=5521
 QUAY_PORT=5523
 OMR_PORT=5522
 OMR_BIN=${ABA_CA_REUSE_OMR_BIN:-$ROOT/mirror/omr/mirror-registry}
-OMR_IMAGE=${ABA_CA_REUSE_OMR_IMAGE:-$ROOT/mirror/omr/omr-image.tgz}
+case $(uname -m) in
+	x86_64) _img_arch=amd64 ;;
+	aarch64) _img_arch=arm64 ;;
+	*) _img_arch=$(uname -m) ;;
+esac
+OMR_IMAGE=${ABA_CA_REUSE_OMR_IMAGE:-$ROOT/mirror/omr/omr-image-${_img_arch}.tgz}
 OMR_STARTED=0
 OMR_ISO_USER=""
 QUAY_PID=""

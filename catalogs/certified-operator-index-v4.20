@@ -45,7 +45,7 @@ dxoperator-v2 DxOperator alpha
 dynatrace-operator Dynatrace Operator alpha
 eda-k8s-operator eda-openshift-operator 6.0
 edb-hcp-operator EDB Postgres AI stable
-edb-plugin-for-cnpg EDB Postgres® AI Plugin for CloudNativePG™ preview
+edb-plugin-for-cnpg EDB Postgres® AI Plugin for CloudNativePG™ stable
 eginnovations-operator eG Innovations Universal Agent Operator beta
 elasticsearch-eck-operator-certified Elasticsearch (ECK) Operator stable
 eqube-operator eQube® Operator stable
@@ -153,8 +153,9 @@ scylladb-operator ScyllaDB Operator stable
 seawise-backup-operator Seawise Backup Dashboard alpha
 simplyblock-operator Simplyblock Operator alpha
 sn-operator StreamNative Operator alpha
+solanica-platform Solanica Platform beta
 splunk-operator Splunk Operator stable
-spyre-operator IBM Spyre Operator stable-v1.4
+spyre-operator IBM Spyre Operator stable-v1.5
 sriov-fec SRIOV-FEC Operator for Intel vRAN Boost Accelerators stable
 stackable-airflow-operator Stackable Operator for Apache Airflow stable
 stackable-commons-operator Stackable Commons Operator stable

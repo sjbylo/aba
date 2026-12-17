@@ -74,7 +74,7 @@ if ((${#list_of_matching_entries[@]} > 0)); then
 		# Delete neighbor entries for these IPs, then re-learn via ping
 		for ipaddr in "${ips[@]}"; do
 			[ -z "$ipaddr" ] && continue
-			$SUDO ip neigh flush to "$ipaddr" >/dev/null 2>&1 || true
+			aba_sudo ip neigh flush to "$ipaddr" >/dev/null 2>&1 || true
 		done
 
 		for ipaddr in "${ips[@]}"

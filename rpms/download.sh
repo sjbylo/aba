@@ -12,6 +12,7 @@ source /etc/os-release
 #REDHAT_SUPPORT_PRODUCT_VERSION=8
 
 rpm -q dnf-utils --quiet || sudo yum install yum-utils -y
-sudo yumdownloader --releasever=$REDHAT_SUPPORT_PRODUCT_VERSION --resolve $(cat ../templates/rpms-internal.txt) --destdir=.
-#sudo yumdownloader --alldeps --releasever=$REDHAT_SUPPORT_PRODUCT_VERSION --resolve $(cat ../templates/rpms-internal.txt) --destdir=.
+_rpms=$(../scripts/rpm-list.sh ../templates/rpms-internal.txt) || exit 1
+sudo yumdownloader --releasever=$REDHAT_SUPPORT_PRODUCT_VERSION --resolve $_rpms --destdir=.
+#sudo yumdownloader --alldeps --releasever=$REDHAT_SUPPORT_PRODUCT_VERSION --resolve $_rpms --destdir=.
 

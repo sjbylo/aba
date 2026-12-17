@@ -39,7 +39,7 @@ test_fail() { echo -e "  ${RED}✗ FAIL${NC}: $1"; fail_count=$(( fail_count + 1
 extract_urls() {
 	local ver="$1"
 	make -C cli --no-print-directory \
-		--eval='probe-urls: ; @echo "$(rhel9_oc_url)"; echo "$(rhel8_oc_url)"; echo "$(openshift_install_url)/$(openshift_install_file)"; echo "$(oc_mirror_base_url)/$(oc_mirror_rhel8_file)"; echo "$(oc_mirror_base_url)/$(oc_mirror_rhel9_file)"; echo "$(butane_binary_file_url)"; echo "$(govc_url)/$(govc_tar_file)"' \
+		--eval='probe-urls: ; @echo "$(rhel9_oc_url)"; echo "$(rhel8_oc_url)"; echo "$(openshift_install_url)/$(openshift_install_cdn)"; echo "$(oc_mirror_base_url)/$(oc_mirror_rhel8_file)"; echo "$(oc_mirror_base_url)/$(oc_mirror_rhel9_file)"; echo "$(butane_binary_file_url)"; echo "$(govc_url)/$(govc_tar_file)"' \
 		probe-urls ocp_version="$ver" platform=vmw 2>/dev/null | grep '^https://'
 }
 
@@ -141,6 +141,55 @@ else
 	else
 		test_fail "Pinned channel $pin is NOT reachable: $pin_url"
 	fi
+fi
+
+# --- Test 4: a bundle architecture uses that architecture's CDN path ---
+# openshift-install and opm keep the CDN basename. The path carries s390x.
+
+echo ""
+echo "=== Test 4: s390x bundle URLs ==="
+echo ""
+
+s390x_urls=$(ABA_CLI_ARCH=s390x make -C cli --no-print-directory \
+	--eval='probe-s390x: ; @echo "$(openshift_install_url)/$(openshift_install_cdn)"; echo "$(opm_base_url)/$(opm_cdn_default)"; echo "$(opm_base_url)/$(opm_cdn_rhel9)"; echo "$(rhel9_oc_url)"; echo "$(butane_binary_file_url)"; echo "$(oc_mirror_base_url)/$(oc_mirror_rhel9_file)"' \
+	probe-s390x ocp_version="$OCP_VER" 2>/dev/null | grep '^https://')
+if [ -z "$s390x_urls" ]; then
+	test_fail "No s390x URLs extracted from Makefile"
+else
+	while IFS= read -r url; do
+		base=$(basename "$url")
+		case "$base" in
+			openshift-install-linux-"$OCP_VER".tar.gz)
+				case "$url" in
+					*/s390x/*) test_pass "s390x openshift-install CDN name ($url)" ;;
+					*) test_fail "s390x openshift-install URL is not under s390x: $url" ;;
+				esac
+				;;
+			opm-linux.tar.gz|opm-linux-rhel9.tar.gz)
+				case "$url" in
+					*/s390x/*) test_pass "s390x opm CDN name $base" ;;
+					*) test_fail "s390x opm URL is not under s390x: $url" ;;
+				esac
+				;;
+			butane-s390x)
+				test_pass "s390x butane ($url)"
+				;;
+			openshift-client-linux-s390x-rhel9-"$OCP_VER".tar.gz)
+				test_pass "s390x oc client ($base)"
+				;;
+			oc-mirror-rhel9-linux-s390x.tar.gz)
+				test_pass "s390x oc-mirror ($base)"
+				;;
+			*)
+				test_fail "unexpected s390x URL $url"
+				;;
+		esac
+		if probe_url "$url"; then
+			test_pass "reachable $base"
+		else
+			test_fail "unreachable $url"
+		fi
+	done <<< "$s390x_urls"
 fi
 
 # --- Summary ---

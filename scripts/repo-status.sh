@@ -103,8 +103,8 @@ _reg_installer_docker=false
 _reg_installer_omr=false
 _min_size=1000000
 find mirror/quay -maxdepth 1 -name "mirror-registry*.tar.gz" -size +${_min_size}c 2>/dev/null | grep -q . && _reg_installer_quay=true
-find mirror/docker -maxdepth 1 -name "docker-reg-image.tgz" -size +${_min_size}c 2>/dev/null | grep -q . && _reg_installer_docker=true
-find mirror/omr -maxdepth 1 -name "omr-image.tgz" -size +${_min_size}c 2>/dev/null | grep -q . && _reg_installer_omr=true
+find mirror/docker -maxdepth 1 -name "docker-reg-image*.tgz" -size +${_min_size}c 2>/dev/null | grep -q . && _reg_installer_docker=true
+find mirror/omr -maxdepth 1 -name "omr-image*.tgz" -size +${_min_size}c 2>/dev/null | grep -q . && _reg_installer_omr=true
 
 # Saved image archives
 _saved_archives=false

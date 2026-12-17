@@ -456,7 +456,7 @@ e2e_run "Set VC_FOLDER in vmware.conf" \
     "sed -i 's#^[# ]*VC_FOLDER=.*#VC_FOLDER=${VC_FOLDER:-/Datacenter/vm/aba-e2e}#g' vmware.conf"
 
 e2e_run "Sync older version to pool registry" \
-    "aba -d mirror sync --retry"
+    "aba -d mirror sync --retry 2"
 
 e2e_run "Delete any leftover $SNO cluster" \
     "_e2e_delete_leftover_cluster $SNO"
@@ -531,7 +531,7 @@ e2e_run "Set --upgrade-to for z-stream upgrade" "
 "
 
 e2e_run -r 1 2 "Sync upgrade images to pool registry" \
-    "cd ~/aba && aba -d mirror sync --retry"
+    "cd ~/aba && aba -d mirror sync --retry 2"
 
 test_end
 

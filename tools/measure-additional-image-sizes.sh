@@ -1,8 +1,9 @@
 #!/bin/bash
 # Measure additionalImages the way oc-mirror stores them.
 #
-# A manifest list is expanded to every Linux architecture. A layer that
-# those architectures share is counted once. Print one line per image:
+# With no --arch, a manifest list is expanded to every Linux architecture.
+# --arch counts that one architecture. A layer that the selected
+# architectures share is counted once. Print one line per image:
 # "<ref> <bytes>".
 #
 # The platform mirror already includes ubi, ubi-micro, support-tools, and
@@ -12,22 +13,26 @@
 # Examples:
 #   tools/measure-additional-image-sizes.sh
 #   tools/measure-additional-image-sizes.sh quay.io/containerdisks/fedora:latest
-#   tools/measure-additional-image-sizes.sh --update
+#   tools/measure-additional-image-sizes.sh --arch s390x --update
 
 set -u
 
 update=
 size_file=
+arch=
 images=()
 
 usage() {
 	cat <<'EOF'
-Usage: measure-additional-image-sizes.sh [--update] [--file PATH] [IMAGE ...]
+Usage: measure-additional-image-sizes.sh [--update] [--file PATH] [--arch ARCH] [IMAGE ...]
 
   Measure each image with skopeo. With no images, measure every ref in
   the size file.
 
-  --file PATH   Size file to read (default: catalogs/sizes/additional-images)
+  --file PATH   Size file to read. Default is catalogs/sizes/additional-images,
+                or additional-images-<arch> when --arch is set.
+  --arch ARCH   Count this architecture only (amd64, arm64, ppc64le, s390x).
+                With no --arch, every Linux architecture is counted.
   --update      Write the measured sizes back into that file
   -h, --help    Show this help
 EOF
@@ -37,6 +42,7 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 		--update) update=1; shift ;;
 		--file) size_file=$2; shift 2 ;;
+		--arch) arch=$2; shift 2 ;;
 		-h|--help) usage; exit 0 ;;
 		--) shift; break ;;
 		-*) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
@@ -55,8 +61,21 @@ fi
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd -P)
 ROOT=$(cd "$SCRIPT_DIR/.." && pwd -P)
+if [ -n "$arch" ]; then
+	# shellcheck source=size-arch.sh
+	. "$SCRIPT_DIR/size-arch.sh"
+	_raw=$arch
+	arch=$(size_resolve_arch "$_raw") || {
+		echo "--arch ${_raw:-} is not amd64, arm64, ppc64le, or s390x." >&2
+		exit 1
+	}
+fi
 if [ -z "$size_file" ]; then
-	size_file="$ROOT/catalogs/sizes/additional-images"
+	if [ -n "$arch" ]; then
+		size_file="$ROOT/catalogs/sizes/additional-images-$arch"
+	else
+		size_file="$ROOT/catalogs/sizes/additional-images"
+	fi
 fi
 
 if [ ${#images[@]} -eq 0 ]; then
@@ -83,6 +102,7 @@ IMG_LIST=$(printf '%s\n' "${images[@]}")
 export IMG_LIST
 export SIZE_FILE="$size_file"
 export SIZE_UPDATE="${update:-}"
+export ADD_ARCH="${arch:-}"
 
 python3 - << 'PY'
 import json
@@ -93,6 +113,7 @@ import sys
 images = [line for line in os.environ["IMG_LIST"].splitlines() if line]
 size_file = os.environ["SIZE_FILE"]
 do_update = os.environ.get("SIZE_UPDATE") == "1"
+want = os.environ.get("ADD_ARCH") or ""
 
 def manifest(ref):
     raw = subprocess.check_output(
@@ -118,6 +139,8 @@ def unique_bytes(ref):
         if plat.get("os") not in (None, "linux"):
             continue
         if plat.get("architecture") in ("unknown", "wasm"):
+            continue
+        if want and plat.get("architecture") != want:
             continue
         child = manifest(name + "@" + item["digest"])
         for layer in child.get("layers") or []:

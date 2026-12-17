@@ -27,6 +27,7 @@ coherence-operator Coherence Kubernetes Operator stable
 commvault-operator Commvault for OpenShift stable
 confluent-for-kubernetes Confluent for Kubernetes 3.4
 conjur-follower-operator Conjur Enterprise Follower Operator stable
+couchbase-enterprise-certified Couchbase Operator stable
 cp-fko Confluent Distribution of the Apache Flink® Kubernetes Operator stable-v1.16
 crunchy-postgres-operator Crunchy Postgres for Kubernetes v5
 cte-k8s-operator Thales CipherTrust Transparent Encryption for Kubernetes (CTE-K8s) Operator stable
@@ -40,7 +41,7 @@ dxoperator-v2 DxOperator alpha
 dynatrace-operator Dynatrace Operator alpha
 eda-k8s-operator eda-openshift-operator 6.0
 edb-hcp-operator EDB Postgres AI stable
-edb-plugin-for-cnpg EDB Postgres® AI Plugin for CloudNativePG™ preview
+edb-plugin-for-cnpg EDB Postgres® AI Plugin for CloudNativePG™ stable
 eginnovations-operator eG Innovations Universal Agent Operator beta
 elasticsearch-eck-operator-certified Elasticsearch (ECK) Operator stable
 eqube-operator eQube® Operator stable
@@ -127,6 +128,7 @@ operator-certification-operator Operator Certification Operator alpha
 percona-postgresql-operator-certified Percona Operator for PostgreSQL stable
 percona-server-mongodb-operator-certified Percona Distribution for MongoDB Operator stable
 percona-server-mysql-operator-certified Percona Operator for MySQL based on Percona Server for MySQL stable
+pg4k-pgd EDB Postgres Distributed for Kubernetes stable
 portworx-certified Portworx Enterprise stable
 portworx-multi-cluster-certified Portworx Multi-Cluster Operator stable
 prometurbo-certified Prometurbo Operator stable
@@ -138,8 +140,9 @@ runtime-fabric-operator Runtime Fabric Operator stable
 seawise-backup-operator Seawise Backup Dashboard alpha
 simplyblock-operator Simplyblock Operator alpha
 sn-operator StreamNative Operator alpha
+solanica-platform Solanica Platform beta
 splunk-operator Splunk Operator stable
-spyre-operator IBM Spyre Operator stable-v1.4
+spyre-operator IBM Spyre Operator stable-v1.5
 sriov-fec SRIOV-FEC Operator for Intel vRAN Boost Accelerators stable
 stackable-airflow-operator Stackable Operator for Apache Airflow stable
 stackable-commons-operator Stackable Commons Operator stable

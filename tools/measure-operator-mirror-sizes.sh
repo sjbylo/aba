@@ -50,8 +50,8 @@ Options:
   --parallel N     How many operators to mirror at once (default: 4)
   --dry-run        Print the operator list and exit
   --index-blobs    Rebuild blobs.tsv from archives already on disk and exit.
-                   Same as tools/index-operator-blobs.sh. Copy that file to
-                   catalogs/sizes/<catalog>-v<version>-<arch>.blobs
+                   Same as tools/index-operator-blobs.sh. Then update
+                   catalogs/sizes with tools/refresh-operator-sizes.sh.
   -h, --help       Show this help
 EOF
 }

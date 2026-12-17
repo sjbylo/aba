@@ -29,6 +29,8 @@
 # Task IDs:
 #   cli:download:<item> where <item> includes version suffix for versioned tools.
 #   e.g. "cli:download:oc:4.20.12", "cli:download:govc", "cli:download:oc-mirror"
+#   When ABA_CLI_ARCH is set, the id gains :$ABA_CLI_ARCH so a host download
+#   is not reused for another architecture.
 #   These match what ensure_*() functions wait on.
 #
 # Callers (9+): aba.sh, include_all.sh, Makefile (tar/tarrepo), cli/Makefile,
@@ -87,6 +89,14 @@ else
 	make_ocp_override=""
 fi
 
+# Command-line, not just the environment: run_once replays the saved command.
+make_arch_arg=
+arch_task=
+if [ -n "${ABA_CLI_ARCH:-}" ]; then
+	make_arch_arg="ABA_CLI_ARCH=$ABA_CLI_ARCH"
+	arch_task=":$ABA_CLI_ARCH"
+fi
+
 # Without internet, don't attempt CLI downloads.
 # CLIs arrive via the aba-transfer.tar bundle or the original install bundle.
 # Peek at the cached internet-check result (set by TUI startup or aba.sh early init).
@@ -134,7 +144,7 @@ do
 	fi
 
 	# Task ID includes version suffix for versioned tools (e.g. cli:download:oc:4.20.12)
-	task_id="cli:download:$item"
+	task_id="cli:download:${item}${arch_task}"
 
 	aba_debug "$mode: item=$item tool=$tool task_id=$task_id"
 
@@ -152,7 +162,7 @@ do
 		fi
 		# Idempotent start (guarantees cmd.sh exists for the wait)
 		# SOFT_EXTRA is set by cli_download_extra_clis for bundle/save (optional CLIs).
-		run_once -i "$task_id" -- make -sC cli download-$tool $make_ocp_override ${SOFT_EXTRA:+SOFT_EXTRA=$SOFT_EXTRA}
+		run_once -i "$task_id" -- make -sC cli download-$tool $make_ocp_override $make_arch_arg ${SOFT_EXTRA:+SOFT_EXTRA=$SOFT_EXTRA}
 		# Wait without command — run_once reloads from saved cmd.sh
 		if ! run_once -q -w -i "$task_id"; then
 			# Safety net: govc download failure is non-fatal for non-vmw platforms
@@ -188,7 +198,7 @@ do
 		fi
 
 		# Start mode: run_once backgrounds internally — no '&' needed
-		run_once -i "$task_id" -- make -sC cli download-$tool $make_ocp_override ${SOFT_EXTRA:+SOFT_EXTRA=$SOFT_EXTRA}
+		run_once -i "$task_id" -- make -sC cli download-$tool $make_ocp_override $make_arch_arg ${SOFT_EXTRA:+SOFT_EXTRA=$SOFT_EXTRA}
 	fi
 done
 aba_debug "All CLI download tasks processed"

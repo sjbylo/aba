@@ -86,7 +86,9 @@ assert_eq() {
 assert_file_valid_yaml_operators() {
 	local label="$1" file="$2"
 	local count
-	count=$(grep -c '^  operators:' "$file" 2>/dev/null || true)
+	# grep -c exits 1 when the count is 0, and prints nothing when the file is missing.
+	count=$(grep -c '^  operators:' "$file" 2>/dev/null) || true
+	count=${count:-0}
 	if [ "$count" -le 1 ]; then
 		PASS=$(( PASS + 1 ))
 		echo "  PASS: $label (operators keys: $count)"
@@ -122,13 +124,19 @@ assert_not_contains() {
 }
 
 count_in_file() {
-	grep -c "$1" "$2" 2>/dev/null || echo 0
+	local n
+	# grep -c already prints 0 when nothing matches. A second 0 would make
+	# $(( n + n )) a syntax error.
+	n=$(grep -c "$1" "$2" 2>/dev/null) || true
+	printf '%s\n' "${n:-0}"
 }
 
 # Count operator package entries (4-space indent, exclude platform channel names)
 count_operators() {
-	# Platform channel names match "X.Y" pattern; operator names don't
-	grep -E '^\s{4}- name: \S' "$1" 2>/dev/null | grep -cvE 'name: (stable|fast|candidate|eus)-' || echo 0
+	local n
+	# Platform channel names match "X.Y" pattern; operator names don't.
+	n=$(grep -E '^\s{4}- name: \S' "$1" 2>/dev/null | grep -cvE 'name: (stable|fast|candidate|eus)-') || true
+	printf '%s\n' "${n:-0}"
 }
 
 # --- ISC generation: patch aba.conf, run, restore ---
@@ -149,9 +157,30 @@ generate_isc() {
 	local aba_conf="$tmpdir/aba.conf"
 	cp "$ABA_ROOT/aba.conf" "$aba_conf"
 
-	# Build a test mirror.conf
+	# Build a test mirror.conf. A clean tree has no mirror/mirror.conf
+	# (it is gitignored). Copying the missing file and then appending
+	# ocp_upgrade_to leaves a one-line config that verify-mirror-conf rejects.
 	local mirror_conf="$tmpdir/mirror.conf"
-	cp "$MIRROR_DIR/mirror.conf" "$mirror_conf"
+	local had_mirror=0
+	if [ -f "$MIRROR_DIR/mirror.conf" ]; then
+		cp "$MIRROR_DIR/mirror.conf" "$tmpdir/mirror.conf.orig"
+		had_mirror=1
+	fi
+	if [ -s "$MIRROR_DIR/mirror.conf" ] && grep -q '^reg_host=' "$MIRROR_DIR/mirror.conf"; then
+		cp "$MIRROR_DIR/mirror.conf" "$mirror_conf"
+	else
+		cat > "$mirror_conf" <<'EOF'
+reg_host=registry.example.com
+reg_port=8443
+reg_path=/ocp4/openshift4
+reg_user=init
+reg_pw=initpw
+reg_vendor=docker
+data_dir=/var/tmp/aba-isc-test
+ocp_upgrade_to=
+catalog_versions=
+EOF
+	fi
 
 	# Always clear ocp_upgrade_to unless caller explicitly sets it
 	if grep -q "^ocp_upgrade_to=" "$mirror_conf" 2>/dev/null; then
@@ -197,7 +226,6 @@ generate_isc() {
 
 	# Swap aba.conf and mirror.conf, run, restore
 	cp "$ABA_ROOT/aba.conf" "$tmpdir/aba.conf.orig"
-	cp "$MIRROR_DIR/mirror.conf" "$tmpdir/mirror.conf.orig"
 	cp "$aba_conf" "$ABA_ROOT/aba.conf"
 	cp "$mirror_conf" "$MIRROR_DIR/mirror.conf"
 
@@ -209,9 +237,14 @@ generate_isc() {
 	(cd "$MIRROR_DIR" && INFO_ABA="${INFO_ABA-}" "$ABA_ROOT/scripts/reg-create-imageset-config.sh" -f force) \
 		2>"$_isc_stderr" || rc=$?
 
-	# Restore original configs immediately
+	# Restore original configs immediately. A tree that had no mirror.conf
+	# must not keep the fixture.
 	cp "$tmpdir/aba.conf.orig" "$ABA_ROOT/aba.conf"
-	cp "$tmpdir/mirror.conf.orig" "$MIRROR_DIR/mirror.conf"
+	if [ "$had_mirror" -eq 1 ]; then
+		cp "$tmpdir/mirror.conf.orig" "$MIRROR_DIR/mirror.conf"
+	else
+		rm -f "$MIRROR_DIR/mirror.conf"
+	fi
 
 	if [ $rc -ne 0 ]; then
 		echo "  [generate_isc] FAILED (exit $rc)" >&2
@@ -617,6 +650,105 @@ else
 
 	# This script rewrites mirror/data/imageset-config.yaml. Leave the ocp set,
 	# which is what the cases above already checked, not the one-operator case.
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=ocp" "ops=" "excl_platform=" "excl_operators=" "excl_additional=" >/dev/null
+fi
+
+# ============================================================================
+echo ""
+echo "=== Test 15: ops=name:channel pins the operator channel ==="
+# ============================================================================
+# A catalog refresh or the v4.21 fallback moves the default channel, so it is
+# read from the index. The generator does not check the pinned channel
+# against the catalog, so the other channel only has to be well formed.
+_idx="$ABA_ROOT/.index/redhat-operator-index-v${OCP_MAJOR}"
+_def=$(awk '$1 == "cluster-logging" {print $NF; exit}' "$_idx" 2>/dev/null)
+_alt=stable-6.6
+[ "$_def" = "$_alt" ] && _alt=stable-6.5
+if [ -z "$_def" ]; then
+	FAIL=$(( FAIL + 1 ))
+	echo "  FAIL: v${OCP_MAJOR} index is missing cluster-logging"
+else
+	_blk=$(mktemp /tmp/test-isc-blk-XXXXXX)
+	_cleanup_files+=("$_blk")
+	# Print the ISC lines of one package entry, so a check on cluster-logging
+	# does not match loki-operator (same channels) in the same set.
+	_pkg_block() {
+		awk -v p="$1" '$0 ~ "^    - name: " p "( |$)" {f=1; print; next} /^    [-#]/ {f=0} f' "$2" > "$_blk"
+	}
+
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=" "ops=cluster-logging:$_alt" "excl_platform=" "excl_operators=" "excl_additional="
+	_pkg_block cluster-logging "$_isc"
+	assert_contains "Pin to non-default sets defaultChannel" "$_blk" "^      defaultChannel: \"$_alt\"\$"
+	assert_contains "Pin to non-default sets the channel" "$_blk" "^      - name: \"$_alt\"\$"
+	assert_not_contains "Pin to non-default drops the index default" "$_blk" "\"$_def\""
+
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=" "ops=cluster-logging:$_def" "excl_platform=" "excl_operators=" "excl_additional="
+	_pkg_block cluster-logging "$_isc"
+	assert_contains "Pin to the default keeps the channel" "$_blk" "^      - name: \"$_def\"\$"
+	assert_not_contains "Pin to the default has no defaultChannel" "$_blk" 'defaultChannel'
+	_pinned_default=$(md5sum < "$_isc")
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=" "ops=cluster-logging" "excl_platform=" "excl_operators=" "excl_additional="
+	assert_eq "Pin to the default equals no pin" "$_pinned_default" "$(md5sum < "$_isc")"
+	assert_not_contains "No pin has no defaultChannel" "$_isc" 'defaultChannel'
+
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=logging" "ops=cluster-logging:$_alt" "excl_platform=" "excl_operators=" "excl_additional="
+	assert_eq "Set and pin list cluster-logging once" "1" "$(count_in_file 'name: cluster-logging' "$_isc")"
+	_pkg_block cluster-logging "$_isc"
+	assert_contains "Pin from ops applies to the set entry" "$_blk" "^      defaultChannel: \"$_alt\"\$"
+	assert_not_contains "Set entry keeps no default channel" "$_blk" "\"$_def\""
+
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=" "ops=cluster-logging:$_alt,cluster-logging:$_def" "excl_platform=" "excl_operators=" "excl_additional="
+	_pkg_block cluster-logging "$_isc"
+	assert_contains "Last pin wins" "$_blk" "^      - name: \"$_def\"\$"
+	assert_not_contains "Last pin wins, no defaultChannel" "$_blk" 'defaultChannel'
+
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=" "ops=cluster-logging:$_alt,cluster-logging" "excl_platform=" "excl_operators=" "excl_additional="
+	_pkg_block cluster-logging "$_isc"
+	assert_contains "Entry without a pin keeps the pin" "$_blk" "^      defaultChannel: \"$_alt\"\$"
+
+	# The TUI saves ops= into a set file, so a set file line takes the pin too.
+	_pin_set="$ABA_ROOT/templates/operator-set-zz-pin-test"
+	_cleanup_files+=("$_pin_set")
+	printf '%s\n' "cluster-logging:$_alt   # pinned" > "$_pin_set"
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=zz-pin-test" "ops=" "excl_platform=" "excl_operators=" "excl_additional="
+	_pkg_block cluster-logging "$_isc"
+	assert_contains "Set file line pins the channel" "$_blk" "^      defaultChannel: \"$_alt\"\$"
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=zz-pin-test" "ops=cluster-logging:$_def" "excl_platform=" "excl_operators=" "excl_additional="
+	_pkg_block cluster-logging "$_isc"
+	assert_contains "Pin in ops wins over the set file" "$_blk" "^      - name: \"$_def\"\$"
+	assert_not_contains "Pin in ops wins, no defaultChannel" "$_blk" 'defaultChannel'
+
+	# A set file is not checked by verify-aba-conf. A bad pin there must not
+	# reach the JSON or the YAML.
+	printf '%s\n' 'cluster-logging:a:b' 'loki-operator:bad"chan' 'web-terminal:' 'cincinnati-operator' > "$_pin_set"
+	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=zz-pin-test" "ops=" "excl_platform=" "excl_operators=" "excl_additional="
+	assert_contains "Bad set file pins keep the good line" "$_isc" "name: cincinnati-operator"
+	assert_eq "Bad set file pins are skipped" "1" "$(count_operators "$_isc")"
+	if [ "$(grep -c 'invalid channel' "$_isc_stderr")" -eq 3 ]; then
+		PASS=$(( PASS + 1 ))
+		echo "  PASS: Each bad set file pin is warned"
+	else
+		FAIL=$(( FAIL + 1 ))
+		echo "  FAIL: Expected 3 invalid channel warnings"
+		[[ $VERBOSE -eq 1 ]] && cat "$_isc_stderr"
+	fi
+
+	# A required operator takes the pin too, also when it is named after the
+	# operator that requires it.
+	if ! grep -q '^web-terminal ' "$_idx" || ! grep -q '^devworkspace-operator ' "$_idx"; then
+		FAIL=$(( FAIL + 1 ))
+		echo "  FAIL: v${OCP_MAJOR} index is missing web-terminal or devworkspace-operator"
+	else
+		_planted="$ABA_ROOT/.index/redhat-operator-deps-v${OCP_MAJOR}"
+		printf '%s\n' 'web-terminal devworkspace-operator' > "$_planted"
+		generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=" "ops=web-terminal,devworkspace-operator:next" "excl_platform=" "excl_operators=" "excl_additional="
+		_pkg_block devworkspace-operator "$_isc"
+		assert_contains "Required operator takes the pin" "$_blk" '^      defaultChannel: "next"$'
+		rm -f "$_planted"
+		_planted=""
+	fi
+
+	# Leave the ocp set in mirror/data, as Test 14 does.
 	generate_isc "ocp_version=$OCP_VER" "ocp_channel=stable" "op_sets=ocp" "ops=" "excl_platform=" "excl_operators=" "excl_additional=" >/dev/null
 fi
 

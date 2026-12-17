@@ -105,7 +105,7 @@ cass-operator-community DataStax Kubernetes Operator for Apache Cassandra stable
 cert-manager cert-manager stable
 cert-utils-operator Cert Utils Operator alpha
 clickhouse Altinity® Kubernetes Operator for ClickHouse® latest
-clickhouse-operator clickhouse-operator stable-v0
+clickhouse-operator ClickHouse Operator stable-v0
 cluster-aas-operator Cluster as a service operator alpha
 cluster-impairment-operator cluster-impairment-operator beta
 cluster-manager Cluster Manager stable
@@ -154,7 +154,7 @@ headscale-operator Headscale Operator alpha
 hedvig-operator Hedvig Operator stable
 hermes-operator Hermes Operator stable
 horreum-operator Horreum alpha
-hostzero-keycloak-operator Keycloak Operator stable
+hostzero-keycloak-operator Keycloak Config Operator stable
 hyperfoil-bundle Hyperfoil alpha
 ibmcloud-operator IBM Cloud Operator stable
 ibm-security-verify-access-operator IBM Security Verify Access Operator stable
@@ -181,6 +181,8 @@ kollect Kollect stable
 konflux-operator Konflux stable-v0.2
 konveyor-operator Konveyor Operator konveyor-0.11
 korrel8r Korrel8r stable
+krkn-operator-acm Krkn Operator ACM stable-acm
+krkn-operator Krkn Operator stable-ocp-1.1
 kubebrowser KubeBrowser Operator fast
 kubernetes-imagepuller-operator Kubernetes Image Puller Operator stable
 l5-operator L5 Operator alpha

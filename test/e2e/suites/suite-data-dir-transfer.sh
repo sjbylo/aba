@@ -132,8 +132,8 @@ if ! e2e_omr_supported; then
 	# because the disconnected host may be a different RHEL.
 	e2e_run "Download every registry installer" "make -sC mirror download-registries"
 	e2e_run "Quay installer is on disk" "ls mirror/quay/mirror-registry-*.tar.gz >/dev/null"
-	e2e_run "Docker installer is on disk" "test -s mirror/docker/docker-reg-image.tgz"
-	e2e_run "OMR installer is on disk" "test -s mirror/omr/omr-image.tgz"
+	e2e_run "Docker installer is on disk" "ls mirror/docker/docker-reg-image-*.tgz >/dev/null"
+	e2e_run "OMR installer is on disk" "ls mirror/omr/omr-image-*.tgz >/dev/null"
 	test_end
 else
 
@@ -141,7 +141,7 @@ e2e_run -r 2 30 "Install OMR" \
 	"aba -d $_MIRROR_NAME install --vendor omr --reg-port $_PORT -H $CON_HOST --data-dir ~/e2e-ddt-data -y"
 
 e2e_run -r 2 60 "Sync platform images" \
-	"aba -d $_MIRROR_NAME sync --retry"
+	"aba -d $_MIRROR_NAME sync --retry 2"
 
 e2e_run "Verify connected registry" \
 	"aba -d $_MIRROR_NAME verify"
@@ -153,7 +153,7 @@ e2e_run "cluster-resources were written" \
 	"find $_MIRROR_NAME/data/working-dir/cluster-resources -type f | grep -q ."
 
 e2e_run "OMR installer image is on disk" \
-	"test -s mirror/omr/omr-image.tgz && test -x mirror/omr/mirror-registry"
+	"ls mirror/omr/omr-image-*.tgz >/dev/null && test -x mirror/omr/mirror-registry"
 
 e2e_run "Stop OMR before the copy" \
 	"aba -d $_MIRROR_NAME stop"
@@ -176,8 +176,8 @@ if ! e2e_omr_supported; then
 		"set -o pipefail; make -s tarrepo out=- | ssh ${INTERNAL_BASTION} 'if [ -L ~/aba ]; then rm -rf ~/aba/* ~/aba/.??*; else rm -rf ~/aba; fi && tar xf - -C ~'"
 	e2e_run_remote "Bundle marker is present" "test -f ~/aba/.bundle"
 	e2e_run_remote "Quay installer arrived in the bundle" "ls ~/aba/mirror/quay/mirror-registry-*.tar.gz >/dev/null"
-	e2e_run_remote "Docker installer arrived in the bundle" "test -s ~/aba/mirror/docker/docker-reg-image.tgz"
-	e2e_run_remote "OMR installer arrived in the bundle" "test -s ~/aba/mirror/omr/omr-image.tgz"
+	e2e_run_remote "Docker installer arrived in the bundle" "ls ~/aba/mirror/docker/docker-reg-image-*.tgz >/dev/null"
+	e2e_run_remote "OMR installer arrived in the bundle" "ls ~/aba/mirror/omr/omr-image-*.tgz >/dev/null"
 	# The refusal runs aba on disN. A light bundle does not put aba on PATH
 	# and does not carry the mirror directory.
 	e2e_run_remote "Install aba on disN" "cd ~/aba && ./install"
@@ -202,7 +202,7 @@ e2e_run_remote "Create the mirror dir" \
 	"cd ~/aba && aba mirror --name $_MIRROR_NAME"
 
 e2e_run_remote "OMR installer arrived in the bundle" \
-	"test -s ~/aba/mirror/omr/omr-image.tgz && test -x ~/aba/mirror/omr/mirror-registry"
+	"ls ~/aba/mirror/omr/omr-image-*.tgz >/dev/null && test -x ~/aba/mirror/omr/mirror-registry"
 
 e2e_run "Copy the registry data directory" \
 	"set -o pipefail; tar -C \$HOME -cf - e2e-ddt-data | ssh ${INTERNAL_BASTION} 'tar -C ~ -xf -'"

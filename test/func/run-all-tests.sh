@@ -162,6 +162,9 @@ unit_tests=(
 	test/func/test-input-validation-all.sh
 	test/func/test-distribution-helpers.sh
 	test/func/test-arch-lines.sh
+	test/func/test-rpm-list.sh
+	test/func/test-ensure-htpasswd.sh
+	test/func/test-tui-sudo.sh
 	test/func/test-ocp-major-render.sh
 	test/func/test-config-value-downstream.sh
 	test/func/test-cluster-flag-forwarding.sh
@@ -250,6 +253,7 @@ unit_tests=(
 	test/func/test-catalog-index-format.sh
 	test/func/test-index-symlink.sh
 	test/func/test-estimate-isc-size.sh
+	test/func/test-refresh-release-sizes.sh
 	test/func/test-mirror-eta.sh
 	test/func/test-catalog-pin-gone.sh
 	test/func/test-oc-mirror-incomplete-release.sh
@@ -326,6 +330,7 @@ env_tests=(
 	test/func/test-govc-error-handling.sh  # Needs real govc + vCenter + VM
 	test/func/test-infra-auto.sh           # Needs root/sudo, dnsmasq, chrony
 	test/func/test-linuxone.sh             # Must run on s390x LinuxONE host
+	test/func/test-mirror-arch-archive.sh  # mirror_arch archive, then load on LinuxONE
 	test/func/test-mirror-stop-start.sh    # Needs running mirror registry
 	test/func/test-catalog-helpers.sh      # Downloads real catalogs from registry.redhat.io
 	test/func/test-tui-version-tips-spot.sh  # TUI version menu vs fetch_* tips (tmux)

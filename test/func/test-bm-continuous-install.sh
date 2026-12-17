@@ -239,7 +239,7 @@ cp scripts/bm-ask-edit.sh "$_td/scripts/"
 ln -sfn "$PWD/scripts/agent-config-summary.sh" "$_td/scripts/agent-config-summary.sh"
 ln -sfn "$PWD/scripts/bm-ask-boot.sh" "$_td/scripts/bm-ask-boot.sh"
 for _h in normalize-aba-conf.sh normalize-cluster-conf.sh replace-value-conf \
-	ensure-ssh-conf.sh dist.sh dist-ocp.sh dist-okd.sh; do
+	ensure-ssh-conf.sh dist.sh dist-ocp.sh dist-okd.sh sudo-offer.sh; do
 	[ -e "$PWD/scripts/$_h" ] && ln -sf "$PWD/scripts/$_h" "$_td/scripts/$_h"
 done
 ln -sfn ../scripts "$_td/sno-bm-test/scripts"

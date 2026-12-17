@@ -41,6 +41,8 @@ source <(normalize-mirror-conf)
 
 verify-aba-conf || aba_abort "$_ABA_CONF_ERR"
 verify-mirror-conf || aba_abort "Invalid or incomplete mirror.conf. Check the errors above and fix mirror/mirror.conf."
+# --arch selects the release for this run. A mirror_arch= line is ignored.
+apply_mirror_arch
 aba_debug "Configuration validated"
 
 # Note that any existing data/* files will not be deleted
@@ -102,6 +104,11 @@ _resolve_operators_json() {
 	declare -A _idx_cat=()
 	declare -A _idx_channel=()
 	declare -A _idx_display=()
+	# Channel pins from name:channel entries, keyed by package name.
+	declare -A _pin=()
+	# Entries are queued, then resolved: a pin read later (in ops) must reach
+	# a package that an earlier set file or a dependency adds.
+	local -a _todo_op=() _todo_grp=()
 
 	# Per-catalog package lists (arrays of JSON strings)
 	local _redhat_pkgs=()
@@ -164,8 +171,11 @@ _resolve_operators_json() {
 		fi
 
 		_op_name=$_op
-		_op_channel=${_idx_channel[$_op]}
+		_op_channel=${_pin[$_op]:-${_idx_channel[$_op]}}
 		_op_display=${_idx_display[$_op]}
+		# oc-mirror refuses a filter that drops the catalog's default channel.
+		local _op_default=""
+		[ "$_op_channel" != "${_idx_channel[$_op]}" ] && _op_default=$_op_channel
 
 		_added_ops["$_op"]=1
 		_op_count=$(( _op_count + 1 ))
@@ -178,8 +188,8 @@ _resolve_operators_json() {
 
 		# Build JSON object for this package
 		local _pkg_json
-		_pkg_json=$(printf '{"name":"%s","channel":"%s","comment":"%s","group":"%s"}' \
-			"$_op_name" "$_op_channel" "$_comment" "$_group_label")
+		_pkg_json=$(printf '{"name":"%s","channel":"%s","default_channel":"%s","comment":"%s","group":"%s"}' \
+			"$_op_name" "$_op_channel" "$_op_default" "$_comment" "$_group_label")
 
 		# Add to the right catalog array
 		case "$_found_cat" in
@@ -229,6 +239,20 @@ _resolve_operators_json() {
 		done < "$_file"
 	done
 
+	# Queue one entry. The last pin read wins; an entry without one keeps it.
+	_queue_op() {
+		if [[ "$1" == *:* ]]; then
+			# verify-aba-conf checks ops=, but not the lines of a set file.
+			if ! _valid_channel_name "${1#*:}"; then
+				aba_warn "Operator '$1' (from set '$2') has an invalid channel -- skipping" >&2
+				return 0
+			fi
+			_pin[${1%%:*}]=${1#*:}
+		fi
+		_todo_op+=("${1%%:*}")
+		_todo_grp+=("$2")
+	}
+
 	# Build source label for the info line
 	local _src_parts=""
 	[ "$op_sets" ] && _src_parts="op_sets: $op_sets"
@@ -267,7 +291,7 @@ _resolve_operators_json() {
 			echo >&2
 			if [ "${#_op_names[@]}" -gt 0 ]; then
 				for _op in "${_op_names[@]}"; do
-					_resolve_op "$_op" "$_set_name"
+					_queue_op "$_op" "$_set_name"
 				done
 			fi
 		else
@@ -299,10 +323,16 @@ _resolve_operators_json() {
 		echo >&2
 		if [ "${#_op_names[@]}" -gt 0 ]; then
 			for _op in "${_op_names[@]}"; do
-				_resolve_op "$_op" "misc"
+				_queue_op "$_op" "misc"
 			done
 		fi
 	fi
+
+	_i=0
+	while [ "$_i" -lt "${#_todo_op[@]}" ]; do
+		_resolve_op "${_todo_op[$_i]}" "${_todo_grp[$_i]}"
+		_i=$(( _i + 1 ))
+	done
 
 	aba_debug "Number of operators included: $_op_count" >&2
 

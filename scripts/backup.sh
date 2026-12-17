@@ -192,6 +192,16 @@ elif [ ! "$with_clusters" ]; then
 	_exclude_cluster_mirror_conf='! -name mirror.conf'
 fi
 
+# * matches every filename, so a bundle for this machine keeps every installer.
+# arm64 archives are also named aarch64.
+# cli/Makefile has no architecture in its name. A cross-arch bundle still
+# needs it: registry install asks that target for the download list.
+_arch_name=${ABA_CLI_ARCH:-*}
+_arch_uname=$_arch_name
+if [ -n "${ABA_CLI_ARCH:-}" ]; then
+	_arch_uname=$(mirror_arch_uname "$ABA_CLI_ARCH") || aba_abort "ABA_CLI_ARCH=$ABA_CLI_ARCH is not amd64, arm64, ppc64le, or s390x."
+fi
+
 # All 'find expr' below are by default "and"
 # shellcheck disable=SC2086
 file_list=$(find				\
@@ -258,6 +268,17 @@ file_list=$(find				\
 	! -name "*.expected-count"					\
 	! -path "${repo_dir}/test/output.log" 				\
 	! -path "${repo_dir}/bundles*"	 				\
+	! \(								\
+		\( -path "${repo_dir}/cli/*" -o				\
+		   -path "${repo_dir}/mirror/quay/*" -o			\
+		   -path "${repo_dir}/mirror/docker/*" -o		\
+		   -path "${repo_dir}/mirror/omr/*" \)			\
+		! -name "*${_arch_name}*"				\
+		! -name "*${_arch_uname}*"				\
+		! -name Makefile					\
+		-o							\
+		-name '*.rpm' ! -name "*${_arch_name}*"			\
+	\)								\
 								\
 	\( -type f -o -type l \)				\
 								\

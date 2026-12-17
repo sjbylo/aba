@@ -282,9 +282,9 @@ aba          # Interactive mode — ABA guides you through the workflow
 
 <!-- note that the below versions (vX.Y.Z) are updated at release time -->
 ```bash
-wget https://github.com/sjbylo/aba/archive/refs/tags/v1.5.0.tar.gz
-tar xzf v1.5.0.tar.gz
-cd aba-1.5.0
+wget https://github.com/sjbylo/aba/archive/refs/tags/v1.5.1.tar.gz
+tar xzf v1.5.1.tar.gz
+cd aba-1.5.1
 ./install
 aba
 ```
@@ -292,7 +292,7 @@ aba
 Or clone a specific release tag:
 
 ```bash
-git clone --branch v1.5.0 https://github.com/sjbylo/aba.git
+git clone --branch v1.5.1 https://github.com/sjbylo/aba.git
 cd aba
 ./install
 aba
@@ -312,7 +312,7 @@ aba
 - Show available OpenShift versions: `aba ocp-versions`
 - Show available operator sets: `aba show-op-sets` (includes `ocp`, `odf`, `virt`, `ai`, `mesh3`, and more)
 
-Running `aba` (or `abatui`) creates the `aba.conf` file. Review and update values such as your preferred platform, base domain, network address, and required operators. If needed, add operators by setting `op_sets=` and/or `ops=` in `aba.conf`.
+Running `aba` (or `abatui`) creates the `aba.conf` file. Review and update values such as your preferred platform, base domain, network address, and required operators. If needed, add operators by setting `op_sets=` and/or `ops=` in `aba.conf`. To bundle another architecture, see [Architecture](#mirror-arch).
 
 **TUI (Text User Interface):** For a guided wizard experience:
 
@@ -511,7 +511,8 @@ aba bundle \
     --out - | split -b 10G - /path/to/your/large/portable/media/ocp_mycluster_
 ```
 
-- This generates several 10 GB archive files named `ocp_mycluster_4.22.1_aa|ab|ac...` etc.
+- This generates several 10 GB files named `ocp_mycluster_aa`, `ocp_mycluster_ab`, and so on. `split` adds `aa`, `ab`, `ac` to the prefix you gave it. The version is not part of the name.
+- Check the pieces with `cat /path/to/your/large/portable/media/ocp_mycluster_* | tar tvf -`, and record `cksum` of those files. On the disconnected bastion, run `cksum` again and compare. Extract with `cat /path/to/ocp_mycluster_* | tar xvf -`, then `cd aba` and `./install`.
 - The OpenShift version can be set to the most recent previous point version (`--version p`) or to the latest (`--version l`).
 - `--operator-sets` adds several predefined operator sets (run `aba show-op-sets` to list them). `--operator-set` adds one. `--op-sets` and `--op-set` are the same flags. Create your own operator set file in `aba/templates/` if needed.
 - `--operators` adds several operators (run `aba show-operators` to list them, or use `abatui` to select interactively). `--operator` adds one. `--ops` and `--op` are the same flags. Names after `--operators` are read until the next flag, so put the command first or put another flag after the list.
@@ -522,23 +523,40 @@ aba bundle \
 - Warning: `--force` overwrites any existing image-set files under `aba/mirror/data`.
 - See `aba bundle --help` for more.
 
-After the bundle is created, verify the files:
+<a id="mirror-arch"></a>
+
+#### Architecture
+
+A mirror follows the local machine's CPU architecture. `--arch` selects a different architecture for one run.
+
+`aba bundle --arch s390x` builds the s390x release, the CLI tarballs, and the registry installers. The archive name includes that architecture. `aba save --arch s390x` and `aba sync --arch s390x` mirror that release. The value is `amd64`, `arm64`, `ppc64le`, or `s390x`.
+
+Copy the archive to a host of that architecture, extract it, and load the mirror there. An agent ISO for that architecture is created on a host of that architecture.
 
 ```
-cat ocp_mycluster_4.22.1_* | tar tvf -
-cksum ocp_mycluster_4.22.1_* | tee CHECKSUM.txt
+# This machine is amd64. This bundle is for s390x.
+aba bundle --arch s390x --out /path/to/bundle-s390x.tar
 ```
 
-Copy the files to your RHEL 8/9/10 bastion in the disconnected environment. Verify integrity:
+`--out /path/to/bundle-s390x.tar` writes that one file. The name is used as given when it already ends in `.tar`.
+
+After the bundle is created, verify the archive:
 
 ```
-cksum ocp_mycluster_4.22.1_*
+tar tvf /path/to/bundle-s390x.tar
+cksum /path/to/bundle-s390x.tar | tee CHECKSUM.txt
 ```
 
-If valid, extract and install:
+Copy the archive and `CHECKSUM.txt` to your RHEL 8/9/10 bastion in the disconnected environment. Verify integrity:
 
 ```
-cat /path/to/ocp_mycluster_4.22.1_* | tar xvf -
+cksum /path/to/bundle-s390x.tar
+```
+
+Compare that line with `CHECKSUM.txt`. If it matches, extract and install:
+
+```
+tar xvf /path/to/bundle-s390x.tar
 cd aba
 ./install
 aba         # Follow the instructions (or use: abatui)
@@ -547,7 +565,7 @@ aba         # Follow the instructions (or use: abatui)
 The image-set archive file(s) are located under the `mirror/data/` directory inside the expanded ABA repository (e.g. `aba/mirror/data/mirror_000001.tar`). Install the mirror registry and load images:
 
 ```
-aba -d mirror -H registry.example.com load --retry 3
+aba -d mirror -H registry.example.com load --retry 1
 ```
 
 To create a cluster configuration and install OpenShift:
@@ -1087,7 +1105,7 @@ Use `aba -D iso` for debug output.
 > - **Auditability** — `cat aba.conf` shows the main settings at a glance. Some runtime state (credentials, markers, `~/.aba/config` overrides) lives elsewhere, but the core environment configuration is always in these files.
 >
 > A few flags are **runtime-only** (per-invocation choices that do not modify any config file):
-> `-d` (directory), `-D` (debug), `-y` (suppress prompts for this run), `--light`, `--retry`, `--force`, `--out`, `--step`, `--cmd`, `--help`, and the upgrade flags (`--to`, `--dry-run`, `--shell`, `--skip-day2`).
+> `-d` (directory), `-D` (debug), `-y` (suppress prompts for this run), `--arch`, `--light`, `--retry`, `--force`, `--out`, `--step`, `--cmd`, `--help`, and the upgrade flags (`--to`, `--dry-run`, `--shell`, `--skip-day2`).
 
 > **Tip — Per-mirror operator override:** Set `op_sets=` and/or `ops=` in `mirror.conf` to override global values for that specific mirror. Useful for different operators per team or enclave.
 
@@ -1279,7 +1297,7 @@ ABA mirrors Operators alongside the OpenShift platform images. Operators are con
 | Variable | Purpose | Example |
 | -------- | ------- | ------- |
 | `op_sets` | Predefined sets of related operators | `op_sets=ocp,odf,virt` |
-| `ops` | Individual operator package names | `ops=web-terminal,devworkspace-operator` |
+| `ops` | Individual operator package names, optionally `name:channel` | `ops=web-terminal,cluster-logging:stable-6.6` |
 
 **Step-by-step:**
 
@@ -1300,6 +1318,9 @@ ops=web-terminal,devworkspace-operator
 ```
 
 You can use `op_sets`, `ops`, or both together.
+
+To pin an operator to a channel other than the catalog default, write `name:channel`, for example `ops=cluster-logging:stable-6.6`. The image set then holds only that channel, so a Subscription to that channel resolves on a disconnected cluster. When the pin differs from the catalog default, the image set also sets it as the package's `defaultChannel`. A line in an operator set file takes the same form. If an operator is pinned more than once, the last pin wins (set files are read first, then `ops`). aba does not check that the channel exists: oc-mirror reports a channel that is not in the catalog.
+
 These settings control which operators are *mirrored* to your registry and made available in OperatorHub — operators must still be installed via the OpenShift console or `oc apply`.
 
 3. **Mirror the operator images:**
@@ -2022,7 +2043,7 @@ Convenience symlinks (`clusterstate`, `regcreds`) in the working directory point
 
 ## Supported Architectures
 
-ABA supports the following architectures, automatically detecting the host and downloading the correct OpenShift binaries:
+ABA supports the following architectures, automatically detecting the host and downloading the correct OpenShift binaries. A mirror follows this machine. Use `aba bundle --arch` to build a bundle for another architecture ([Architecture](#mirror-arch)).
 
 
 | Architecture     | `uname -m` | Status                                              |
@@ -2625,7 +2646,7 @@ Have an idea for a feature or found something that could work better? Create a [
 
 Code that landed from a pull request.
 
-- **Mateusz Slugocki** ([@mateuszslugocki](https://github.com/mateuszslugocki)) — DNS, NTP, and IP preflight ([#22](https://github.com/sjbylo/aba/pull/22)), vSphere preflight ([#25](https://github.com/sjbylo/aba/pull/25)), custom manifests ([#18](https://github.com/sjbylo/aba/pull/18), [#19](https://github.com/sjbylo/aba/pull/19), [#20](https://github.com/sjbylo/aba/pull/20)), bundle directory names ([#13](https://github.com/sjbylo/aba/pull/13)), an empty registry user and day-2 manifest batches ([#40](https://github.com/sjbylo/aba/pull/40)), the mirror self-link ([#51](https://github.com/sjbylo/aba/pull/51)), a list of node IPs ([#52](https://github.com/sjbylo/aba/pull/52)), bare-metal power-off on `aba stop` and `aba kill` ([#53](https://github.com/sjbylo/aba/pull/53)), a public SSH key ([#57](https://github.com/sjbylo/aba/pull/57)), lowercase `imageDigestSources` ([#55](https://github.com/sjbylo/aba/pull/55)), bare-metal MAC guidance ([#56](https://github.com/sjbylo/aba/pull/56)), a warning when mirror.conf names a different registry vendor ([#59](https://github.com/sjbylo/aba/pull/59)), and leaving the builder's registry login out of a primed bundle ([#54](https://github.com/sjbylo/aba/pull/54)). Initial work, with later review changes: Redfish BMC automation ([#27](https://github.com/sjbylo/aba/pull/27)), primed bundles ([#31](https://github.com/sjbylo/aba/pull/31)), CatalogSources per minor ([#44](https://github.com/sjbylo/aba/pull/44)), and the Quay registry upgrade ([#58](https://github.com/sjbylo/aba/pull/58)).
+- **Mateusz Slugocki** ([@mateuszslugocki](https://github.com/mateuszslugocki)) — DNS, NTP, and IP preflight ([#22](https://github.com/sjbylo/aba/pull/22)), vSphere preflight ([#25](https://github.com/sjbylo/aba/pull/25)), custom manifests ([#18](https://github.com/sjbylo/aba/pull/18), [#19](https://github.com/sjbylo/aba/pull/19), [#20](https://github.com/sjbylo/aba/pull/20)), bundle directory names ([#13](https://github.com/sjbylo/aba/pull/13)), an empty registry user and day-2 manifest batches ([#40](https://github.com/sjbylo/aba/pull/40)), the mirror self-link ([#51](https://github.com/sjbylo/aba/pull/51)), a list of node IPs ([#52](https://github.com/sjbylo/aba/pull/52)), bare-metal power-off on `aba stop` and `aba kill` ([#53](https://github.com/sjbylo/aba/pull/53)), a public SSH key ([#57](https://github.com/sjbylo/aba/pull/57)), lowercase `imageDigestSources` ([#55](https://github.com/sjbylo/aba/pull/55)), bare-metal MAC guidance ([#56](https://github.com/sjbylo/aba/pull/56)), a warning when mirror.conf names a different registry vendor ([#59](https://github.com/sjbylo/aba/pull/59)), pinning an operator channel ([#61](https://github.com/sjbylo/aba/pull/61)), and leaving the builder's registry login out of a primed bundle ([#54](https://github.com/sjbylo/aba/pull/54)). Initial work, with later review changes: Redfish BMC automation ([#27](https://github.com/sjbylo/aba/pull/27)), primed bundles ([#31](https://github.com/sjbylo/aba/pull/31)), CatalogSources per minor ([#44](https://github.com/sjbylo/aba/pull/44)), and the Quay registry upgrade ([#58](https://github.com/sjbylo/aba/pull/58)).
 - **Thanh Q Nguyen** ([@trendlabs](https://github.com/trendlabs)) — the initial OKD work ([#50](https://github.com/sjbylo/aba/pull/50)), with later review changes.
 - **Peter** ([@zetti12345](https://github.com/zetti12345)) — Fujitsu iRMC Redfish testing and fixes ([#43](https://github.com/sjbylo/aba/pull/43), [#45](https://github.com/sjbylo/aba/pull/45)).
 - **Kamil Błaż** ([@KamilBlaz](https://github.com/KamilBlaz)) — `oc-mirror --v1` ([#11](https://github.com/sjbylo/aba/pull/11)), the workflow diagram ([#29](https://github.com/sjbylo/aba/pull/29)), and the VM provider seam ([#30](https://github.com/sjbylo/aba/pull/30)).
@@ -2638,7 +2659,7 @@ Issues and discussions that led to improvements.
 - **Anthony Lin** ([@eanylin](https://github.com/eanylin)) — mirror help ([#38](https://github.com/sjbylo/aba/issues/38))
 - **Rachel Ma** ([@rach228](https://github.com/rach228)) — security operators ([#41](https://github.com/sjbylo/aba/issues/41))
 - **[@kahlai](https://github.com/kahlai)** — disk estimates ([#46](https://github.com/sjbylo/aba/issues/46))
-- **[@msalmanmasood](https://github.com/msalmanmasood)** — sudo, KVM ([#36](https://github.com/sjbylo/aba/issues/36), [discussion #37](https://github.com/sjbylo/aba/discussions/37), [discussion #32](https://github.com/sjbylo/aba/discussions/32))
+- **skhan** ([@msalmanmasood](https://github.com/msalmanmasood)) — sudo that does not ask for a password on every command ([#36](https://github.com/sjbylo/aba/issues/36)), Open vSwitch bridges for KVM ([discussion #37](https://github.com/sjbylo/aba/discussions/37)), downloading `govc` only for VMware ([discussion #32](https://github.com/sjbylo/aba/discussions/32)), and installing `libvirt-client` and `virt-install` with the other packages ([discussion #60](https://github.com/sjbylo/aba/discussions/60))
 - **Payman** ([@Paymanmah](https://github.com/Paymanmah)) — bare metal ([discussion #33](https://github.com/sjbylo/aba/discussions/33))
 - **Vinnie** ([@vinniet](https://github.com/vinniet)) — s390x ([discussion #16](https://github.com/sjbylo/aba/discussions/16))
 - **[@pdfruth](https://github.com/pdfruth)** — architectures ([discussion #17](https://github.com/sjbylo/aba/discussions/17))

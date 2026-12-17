@@ -486,7 +486,7 @@ _measure_local() {
 _prepare_disk_summaries() {
 	[ -s "$_isc" ] || return 0
 	local est=""
-	est=$("$ABA_ROOT/scripts/estimate-isc-size.sh" --shell --isc "$_isc" 2>/dev/null) || est=""
+	est=$("$ABA_ROOT/scripts/estimate-isc-size.sh" --shell --isc "$_isc" --arch "${ABA_ARCH:-${ARCH:-amd64}}" 2>/dev/null) || est=""
 	[ -n "$est" ] || return 0
 	# shellcheck disable=SC2163
 	eval "$est"

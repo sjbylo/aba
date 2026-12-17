@@ -20,10 +20,10 @@
 # =============================================================================
 
 # Semantic version (updated by build/release.sh at release time)
-ABA_VERSION=1.5.0
+ABA_VERSION=1.5.1
 
 # Build timestamp (updated by build/pre-commit-checks.sh)
-ABA_BUILD=20261213185747
+ABA_BUILD=20261217183553
 
 # Sanity check version and build timestamp at startup
 # FIXME: Can only use 'echo' here since can't locate the include_all.sh file yet
@@ -54,14 +54,6 @@ fi
 
 SUDO=
 which sudo 2>/dev/null >&2 && SUDO=sudo
-
-# Warn once per session (resets on reboot) if passwordless sudo is not available
-_sudo_warn="/tmp/.aba-${USER:-$(id -un)}/.sudo-warned"
-if [ "$SUDO" ] && ! sudo -n true 2>/dev/null && [ ! -f "$_sudo_warn" ]; then
-	echo "Warning: Passwordless sudo not configured. For best results, configure passwordless sudo (recommended) or run as root. With password-based sudo you may be prompted repeatedly." >&2
-	mkdir -p "$(dirname "$_sudo_warn")"
-	touch "$_sudo_warn"
-fi
 
 WORK_DIR=$PWD # Remember so can change config file here 
 
@@ -401,6 +393,8 @@ if [ "$(basename "$0")" = "abatui" ] && { [ -s "$ABA_ROOT/aba.conf" ] || [ -z "$
 fi
 
 source "$ABA_ROOT/scripts/include_all.sh"
+# A terminal can write sudoers once. -y, ask=false, and a pipe keep the warning.
+aba_sudo_offer_or_warn "$@" || exit $?
 
 # Redact sensitive flags (--reg-password) from argument strings before logging.
 _redact_args() {
@@ -775,7 +769,7 @@ _CLI_OPS_USED=
 _CLI_OP_SETS_USED=
 
 _aba_take_op() {
-	_valid_operator_name "$1" || aba_abort "invalid operator name '$1' — must be lowercase alphanumeric with hyphens (e.g. advanced-cluster-management, 3scale-operator)"
+	_valid_operator_name "$1" || aba_abort "invalid operator name '$1' - must be lowercase alphanumeric with hyphens, optionally followed by :channel (e.g. advanced-cluster-management, cluster-logging:stable-6.6)"
 }
 
 _aba_take_op_set() {
@@ -1186,6 +1180,17 @@ for i in imgs:
 				aba_abort "Unknown image action '$_img_action'. Usage: aba image {add|remove|list|set}"
 				;;
 		esac
+	elif [ "$1" = "--arch" ]; then
+		# One run. Not written to aba.conf. x86_64 is the amd64 release.
+		opt=$1
+		shift
+		[[ -z "${1:-}" || "$1" == -* ]] && aba_abort "missing argument after option $opt"
+		if ! ABA_ARCH=$(mirror_arch_platform "$1"); then
+			aba_abort "--arch $1 is not amd64, arm64, ppc64le, or s390x."
+		fi
+		export ABA_ARCH
+		aba_debug "This run uses architecture $ABA_ARCH"
+		shift
 	elif [ "$1" = "--out" -o "$1" = "-o" ]; then
 		opt=$1
 		shift
@@ -1906,6 +1911,23 @@ fi
 
 aba_parse_args "$@"
 
+# --arch is this command only. bundle also fetches that architecture's CLIs
+# and registry installers. save and sync mirror that release.
+if [ -n "${ABA_ARCH:-}" ]; then
+	case "${cur_target:-}" in
+		bundle|bundle-primed)
+			# stderr: aba bundle --out - keeps stdout as the tar.
+			aba_info "This run builds the $ABA_ARCH release, CLI tarballs, and registry installers." >&2
+			;;
+		save|sync)
+			aba_info "This run mirrors the $ABA_ARCH release." >&2
+			;;
+		*)
+			aba_abort "--arch applies to bundle, save, and sync."
+			;;
+	esac
+fi
+
 # Image flags write images.conf, then a command such as isc runs.
 # Operator flags were written during parse. With no command, stop.
 # Do not fall through into the interactive installer.
@@ -2335,13 +2357,19 @@ if [ "$cur_target" ]; then
 					"A single stage is its own command: aba iso, aba upload, aba create --start, aba mon." \
 					"To create a cluster directory and run a stage: aba cluster -s iso"
 			fi
-			# Guard: install needs a cluster, mirror, or cli directory
+			# Guard: install needs a cluster, mirror, or cli directory.
+			# A mirror directory can exist before mirror.conf. install is what
+			# creates that file. Aborting here repeats the command that failed.
 			if [ ! -f cluster.conf ] && [ ! -f mirror.conf ] && [ "$(basename "$PWD")" != "cli" ]; then
-				aba_abort "'install' requires a cluster or mirror directory." \
-					"To install ABA itself:    ./install" \
-					"To install a mirror:      aba -d mirror install" \
-					"To install a cluster:     aba -d <cluster> install" \
-					"To install CLI tools:     aba -d cli install"
+				if grep -q "Mirror Makefile" Makefile 2>/dev/null; then
+					_aba_make_mirror_conf
+				else
+					aba_abort "'install' requires a cluster or mirror directory." \
+						"To install ABA itself:    ./install" \
+						"To install a mirror:      aba -d mirror install" \
+						"To install a cluster:     aba -d <cluster> install" \
+						"To install CLI tools:     aba -d cli install"
+				fi
 			fi
 			# Idempotent install: if cluster is already installed, succeed
 			# without invoking make (avoids cascading dependency rebuilds

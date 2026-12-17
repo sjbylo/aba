@@ -1777,12 +1777,14 @@ tui_start() {
 	# Detach viewers first — an attached client racing kill/new-session
 	# caused Smoke to land on Confirm Exit / "tmux session gone".
 	$_TUI_SSH "tmux detach-client -s $_TUI_SESSION 2>/dev/null; tmux kill-session -t $_TUI_SESSION 2>/dev/null; true"
-	# Only kill stale processes if they exist
-	if $_TUI_SSH "pgrep -f abatui" >/dev/null 2>&1; then
-		$_TUI_SSH "pkill -9 -f abatui; pkill -9 -f 'dialog --'; true" 2>/dev/null
+	# Only kill stale processes if they exist.
+	# The first character is bracketed so the pattern does not match this
+	# ssh command line when the suite is running on the test host.
+	if $_TUI_SSH "pgrep -f '[a]batui'" >/dev/null 2>&1; then
+		$_TUI_SSH "pkill -9 -f '[a]batui'; pkill -9 -f '[d]ialog --'; true" 2>/dev/null
 		sleep 1
 		# Second kill in case of respawn
-		$_TUI_SSH "pgrep -f abatui >/dev/null 2>&1 && pkill -9 -f abatui; true" 2>/dev/null
+		$_TUI_SSH "pgrep -f '[a]batui' >/dev/null 2>&1 && pkill -9 -f '[a]batui'; true" 2>/dev/null
 	fi
 	tui_clear_failed_tasks
 	sleep 0.5
@@ -2110,7 +2112,7 @@ tui_wait_isc_file() {
 
 	# Wait for any currently running ISC generation to finish
 	for _i in $(seq 1 "$_timeout"); do
-		if ! $_TUI_SSH "pgrep -f 'isconf\|imageset-config' >/dev/null 2>&1"; then
+		if ! $_TUI_SSH "pgrep -f '[i]sconf\\|[i]mageset-config' >/dev/null 2>&1"; then
 			break
 		fi
 		sleep 1

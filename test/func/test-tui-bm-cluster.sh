@@ -129,8 +129,7 @@ if grep -q '^master_mem=' cluster.conf; then
 else
 	echo master_mem=20 >> cluster.conf
 fi
-printf '%s\n' '$_MAC1' > macs.conf
-touch cluster.conf macs.conf"
+printf '%s\n' '$_MAC1' > macs.conf"
 }
 
 _bm_wait_agent() {

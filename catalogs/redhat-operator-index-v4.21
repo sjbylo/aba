@@ -1,6 +1,6 @@
 3scale-operator Red Hat Integration - 3scale threescale-2.16
 advanced-cluster-management Advanced Cluster Management for Kubernetes release-2.17
-agent-sandbox-operator Red Hat build of Agent Sandbox preview-0.9
+agent-sandbox-operator Red Hat build of Agent Sandbox stable
 amq7-interconnect-operator Red Hat Integration - AMQ Interconnect 1.10.x
 amq-broker-rhel8 Red Hat Integration - AMQ Broker for RHEL 8 (Multiarch) 7.12.x
 amq-broker-rhel9 Red Hat Integration - AMQ Broker for RHEL 9 (Multiarch) 7.14.x

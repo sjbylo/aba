@@ -86,7 +86,9 @@ fi
 # line shape:  required_pkgs+=(...)  # Synced from templates/rpms-external.txt
 echo -e "${YELLOW}[2a/6] Syncing external RPM list in install script...${NC}"
 if [ -f templates/rpms-external.txt ]; then
-    rpm_list=$(cat templates/rpms-external.txt)
+    # The list file has a note after each name. install keeps names only.
+    rpm_names=$(scripts/rpm-list.sh templates/rpms-external.txt) || exit 1
+    rpm_list=$(printf '%s\n' "$rpm_names" | tr '\n' ' ' | sed 's/ *$//')
     sed -i "s|^required_pkgs+=([^)]*)  # Synced from templates/rpms-external.txt|required_pkgs+=($rpm_list)  # Synced from templates/rpms-external.txt|" install
     echo -e "${GREEN}       ✓ Synced external RPMs: $rpm_list${NC}\n"
 else
@@ -102,7 +104,8 @@ fi
 # for the internal line.
 echo -e "${YELLOW}[2b/6] Syncing internal RPM list for bundle installations...${NC}"
 if [ -f templates/rpms-internal.txt ]; then
-    rpm_internal_list=$(cat templates/rpms-internal.txt)
+    rpm_internal_names=$(scripts/rpm-list.sh templates/rpms-internal.txt) || exit 1
+    rpm_internal_list=$(printf '%s\n' "$rpm_internal_names" | tr '\n' ' ' | sed 's/ *$//')
     sed -i "s|^required_pkgs+=([^)]*)  # Synced from templates/rpms-internal.txt|required_pkgs+=($rpm_internal_list)  # Synced from templates/rpms-internal.txt|" install
     echo -e "${GREEN}       ✓ Synced internal RPMs: $rpm_internal_list${NC}\n"
 else

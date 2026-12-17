@@ -22,7 +22,7 @@ aba_progress "START|reg_download"
 aba_info "Installing Docker registry on localhost ..."
 
 # Pre-load Docker registry image from tarball (for air-gapped environments)
-_docker_image="$(aba_installer_dir docker)/docker-reg-image.tgz"
+_docker_image="$(aba_installer_dir docker)/docker-reg-image-${ARCH}.tgz"
 if [ -f "$_docker_image" ]; then
 	aba_info "Loading Docker registry image from $_docker_image ..."
 	podman load -i "$_docker_image"
@@ -41,8 +41,15 @@ mkdir -p "$REGISTRY_DATA_DIR" "$REGISTRY_CERTS_DIR" "$REGISTRY_AUTH_DIR"
 reg_ensure_server_leaf docker
 
 # --- Create htpasswd authentication ---
+# Check before the redirect. A missing htpasswd truncates the file and the
+# registry still starts.
+ensure_htpasswd "to install the Docker registry"
 aba_info "Creating authentication file ..."
-htpasswd -Bbn "$reg_user" "$reg_pw" > "$REGISTRY_AUTH_DIR/htpasswd"
+if ! htpasswd -Bbn "$reg_user" "$reg_pw" > "$REGISTRY_AUTH_DIR/htpasswd.tmp"; then
+	rm -f "$REGISTRY_AUTH_DIR/htpasswd.tmp"
+	aba_abort "Could not write the registry password file."
+fi
+mv -f "$REGISTRY_AUTH_DIR/htpasswd.tmp" "$REGISTRY_AUTH_DIR/htpasswd"
 
 # --- Skip container creation if already running (idempotent resume) ---
 if podman ps --format '{{.Names}}' | grep -q "^${REGISTRY_NAME}$"; then
@@ -80,7 +87,7 @@ else
 		if command -v loginctl >/dev/null 2>&1; then
 			if ! loginctl show-user "$USER" -p Linger 2>/dev/null | grep -q "Linger=yes"; then
 				aba_info "Enabling loginctl linger for $USER (so registry survives reboot) ..."
-				$SUDO loginctl enable-linger "$USER"
+				aba_sudo loginctl enable-linger "$USER"
 			fi
 		fi
 		# Rootless: enable the user-level restart service

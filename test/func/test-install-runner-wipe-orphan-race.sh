@@ -102,10 +102,12 @@ fi
 echo "$_a_pid" > "$WORKDIR/a.job_pid"
 echo "  job A pid=$_a_pid shared_lines=$(wc -l <"$SHARED")"
 
-# Real non-quiet ./install. PATH lists only this HOME/bin plus system dirs
+# Real non-quiet ./install. PATH lists only this HOME/bin plus system dirs.
+# A terminal would stop here to offer sudo. Closed stdin skips that offer.
+# -q would skip the runner wipe this test is checking.
 # so the copy lands here and not in /usr/local/bin or the real ~/bin.
 _inst_log="$WORKDIR/install.log"
-if env HOME="$HOME" PATH="$HOME/bin:/usr/bin:/bin" ./install >"$_inst_log" 2>&1; then
+if env HOME="$HOME" PATH="$HOME/bin:/usr/bin:/bin" ./install </dev/null >"$_inst_log" 2>&1; then
 	if grep -q "Cache cleared" "$_inst_log"; then
 		_pass "./install printed Cache cleared"
 	else

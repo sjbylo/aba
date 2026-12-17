@@ -1,4 +1,39 @@
-## [Unreleased](https://github.com/sjbylo/aba/compare/v1.5.0...HEAD)
+## [Unreleased](https://github.com/sjbylo/aba/compare/v1.5.1...HEAD)
+
+---
+
+## [1.5.1](https://github.com/sjbylo/aba/releases/tag/v1.5.1) - 2026-12-17
+
+Pin an operator to a channel, cross-build an install bundle for another architecture, and let ABA write passwordless sudo.
+
+
+### Added
+
+- **An operator can be pinned to a channel** — `ops=cluster-logging:stable-6.6` mirrors that channel instead of the catalog default. When the pin differs from the catalog default, it is also set as the package's `defaultChannel`. An operator set file line takes the same form. The last pin wins. `--op` and `--ops` accept it too. The TUI keeps a `name:channel` entry in the operator selection. Contributed by [Mateusz Slugocki](https://github.com/mateuszslugocki) (@mateuszslugocki) in [#61](https://github.com/sjbylo/aba/pull/61).
+
+### Changed
+
+- **ABA can write the sudoers file** — On a terminal, `./install` and `aba` ask whether to set passwordless sudo, then whether to extend the timeout to 5 hours. They skip both questions when this user's timeout is already at least 3 hours. `abatui` asks before its startup list. It skips those questions when the timeout is already at least 3 hours and sudo works without a password, shows that password-protected sudo is configured and that passwordless sudo is recommended, and waits a second before the startup list. After it writes a sudoers file, it waits for Enter. Choosing passwordless sudo removes that user's timeout file, because passwordless sudo does not use it. A timeout that is already that long is left alone. Answering no to both stops the TUI when the timeout is under 30 minutes. A longer timeout continues, and warns that a task stops if sudo asks. The current timeout is shown in minutes or hours. `aba` and `./install` continue and warn that a later step may ask for a password. Root does not need the file. A host that rejects the write shows the reason and stops. `aba -y`, `ask=false`, and `./install -q` do not ask. The installer fetched with curl asks after the repository is cloned, because that is when the questions are on disk.
+- **`--arch` selects the release for one command** — `aba bundle --arch s390x` builds that release, the CLI tarballs, and the registry installers. `aba save --arch` and `aba sync --arch` mirror that release. The next command follows this machine. The architecture is not stored in `aba.conf`.
+- **KVM network can be a libvirt network** — VM creation detects a host bridge or a libvirt network. Set `KVM_NETWORK_TYPE=network` in `kvm.conf` when the name is a libvirt network such as `default`.
+- **KVM packages install with the rest** — `libvirt-client` and `virt-install` are on both RPM lists. `./install` installs them with the other packages. (Thanks to [@msalmanmasood](https://github.com/msalmanmasood) for [discussion #60](https://github.com/sjbylo/aba/discussions/60).)
+- **RPM lists are one package per line** — Each name is marked required by aba, required by the TUI, or optional with the reason. Skip a package at your own risk.
+- **Connected hosts install nmstate with the other packages** — `nmstate` is on both RPM lists. A connected host builds the agent ISO, so `./install` installs it up front.
+- **TUI progress stops when sudo needs a password** — A progress run checks before it starts, and again before each root command. A password prompt cannot be answered there. The command line still prompts. Opening a firewall port and writing a DNS record are skipped when that port or record is already in place. Checking whether the Quay service is active no longer uses sudo.
+- **Shipped Red Hat operator size data for 4.22 and 5.1 is refreshed, and 5.2 is added.** The 5.0 file is unchanged.
+- **Shipped operator catalogs are refreshed** — Indexes for 4.18 through 5.1 picked up channel and package changes, including new Red Hat operators on 5.0. The Red Hat operator index for 5.2 is included, with 37 operators.
+
+### Fixed
+
+- **A stopped firewalld still opens the registry port** — `firewall-offline-cmd` only writes the zone file. When firewalld is stopped and the live filter still rejects the port, the install also inserts an iptables ACCEPT.
+- **`aba save` continues when the Docker or OMR image is missing** — Quay is still required. A missing Docker image, or a missing OMR image, warns and save goes on.
+- **A Docker registry install stops when htpasswd is missing** — The password file is not written until `htpasswd` is on the registry host. A missing command asks for `httpd-tools` and stops, instead of starting a registry with an empty password file.
+- **Agent ISO generation stops when nmstatectl is missing** — Building the ISO needs `nmstatectl` from the `nmstate` package. The ISO also includes `libnmstate`. A missing command asks for that package and stops.
+- **A refused registry lookup is tried again** — `skopeo` retries twice. RHEL 8 is not passed `--retry-delay`, which that `skopeo` rejects. The channel check and an OKD manifest read wait up to 90 seconds so those retries can finish.
+- **`aba install` in a mirror directory creates `mirror.conf`** — The file is created when that directory is a mirror and the file is not there yet.
+- **A cross-architecture bundle keeps `cli/Makefile`** — Registry install on that host uses it to choose the downloads.
+- **A DNS snippet is written beside the dnsmasq file** — dnsmasq can read that file. A snippet that already matches is left in place.
+- **The bundle build sets `ABA_ROOT` before it loads ABA** — `bundles/v2/go.sh` and the image-set steps can source ABA.
 
 ---
 

@@ -179,7 +179,7 @@ test_end
 # the working-dir (CatalogSources, IDMS/ITMS) that day2 needs.
 test_begin "Setup: sync operators to registry"
 
-e2e_run -r 3 2 "Sync images to local registry" "aba -d mirror sync --retry"
+e2e_run -r 3 2 "Sync images to local registry" "aba -d mirror sync --retry 2"
 
 test_end
 
@@ -608,7 +608,7 @@ e2e_diag "Show second mirror config" \
 # --- Sync single operator to the second mirror ---
 
 e2e_run -r 2 5 "Sync web-terminal operator to second mirror" \
-    "aba -d $_MM2_NAME sync --retry"
+    "aba -d $_MM2_NAME sync --retry 2"
 
 # Restore aba.conf immediately so the pool registry config is not affected
 e2e_run "Restore aba.conf" \
@@ -930,7 +930,7 @@ e2e_run "Resolve latest version and set target" "
 "
 
 e2e_run -r 1 2 "Sync latest version to mirror" \
-    "aba -d mirror sync --retry"
+    "aba -d mirror sync --retry 2"
 
 test_end
 
@@ -1116,7 +1116,7 @@ test_begin "Enclave: SNO install via named mirror"
 ENCLAVE_SNO="$(pool_cluster_name sno-enc)"
 
 e2e_run "Sync OCP images through enclave mirror" \
-    "aba -d $ENCLAVE_MIRROR sync --retry"
+    "aba -d $ENCLAVE_MIRROR sync --retry 2"
 
 e2e_run "Create SNO cluster config via enclave mirror" \
     "aba cluster -n $ENCLAVE_SNO -t sno --starting-ip $(pool_sno_ip) --mirror-name $ENCLAVE_MIRROR --step cluster.conf"

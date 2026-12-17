@@ -23,6 +23,37 @@ set -eo pipefail
 source "$ABA_ROOT/scripts/include_all.sh"
 aba_debug "Starting: $0 $* in $PWD"
 
+# Snippets in /etc/dnsmasq.d are often mode 600, so a non-root read cannot
+# see them. One root shell compares and leaves dnsmasq alone when the
+# addresses are already the ones we would write.
+# $1 path. $2 file body, without a trailing newline.
+_infra_dns_apply() {
+	local conf="$1"
+	local body="$2"
+	local result
+	aba_tui_sudo_ready
+	result=$(printf '%s\n' "$body" | $SUDO bash -c '
+		conf=$1
+		# mktemp in /tmp is user_tmp_t, and mv keeps that label. dnsmasq cannot
+		# read it, so a restart then refuses every lookup. A file created next
+		# to the snippet is dnsmasq_etc_t. A leading dot is ignored until rename.
+		tmp=$(mktemp "$(dirname "$conf")/.aba-dns.XXXXXX")
+		cat > "$tmp"
+		if cmp -s "$tmp" "$conf"; then
+			rm -f "$tmp"
+			printf "%s\n" same
+			exit 0
+		fi
+		mv -f "$tmp" "$conf" || { rm -f "$tmp"; exit 1; }
+		systemctl reset-failed dnsmasq >/dev/null 2>&1 || true
+		systemctl restart dnsmasq >/dev/null 2>&1 || true
+		printf "%s\n" updated
+	' _ "$conf")
+	if [ "$result" = "same" ]; then
+		aba_debug "DNS records already match $conf"
+	fi
+}
+
 _MARKER="/etc/dnsmasq.d/aba-upstream.conf"
 
 case "${1:-}" in
@@ -58,11 +89,8 @@ case "${1:-}" in
 
 		_conf="/etc/dnsmasq.d/aba-${cluster_name}.${base_domain}.conf"
 
-		$SUDO bash -c "cat > '$_conf' <<DNSEOF
-address=/api.${cluster_name}.${base_domain}/${api_ip}
-address=/.apps.${cluster_name}.${base_domain}/${apps_ip}
-DNSEOF
-systemctl reset-failed dnsmasq 2>/dev/null; systemctl restart dnsmasq || true"
+		_infra_dns_apply "$_conf" "address=/api.${cluster_name}.${base_domain}/${api_ip}
+address=/.apps.${cluster_name}.${base_domain}/${apps_ip}"
 		systemctl is-active --quiet dnsmasq 2>/dev/null || \
 			aba_warn "Failed to restart dnsmasq. Check: systemctl status dnsmasq"
 		aba_info "DNS records added for cluster ${cluster_name}.${base_domain} (ABA auto-DNS via dnsmasq, ${_conf})"
@@ -81,7 +109,7 @@ systemctl reset-failed dnsmasq 2>/dev/null; systemctl restart dnsmasq || true"
 		_conf="/etc/dnsmasq.d/aba-${local_name}.${local_domain}.conf"
 		[ -f "$_conf" ] || exit 0
 
-		$SUDO bash -c "rm -f '$_conf'; systemctl reset-failed dnsmasq 2>/dev/null; systemctl restart dnsmasq || true"
+		aba_sudo bash -c "rm -f '$_conf'; systemctl reset-failed dnsmasq 2>/dev/null; systemctl restart dnsmasq || true"
 		systemctl is-active --quiet dnsmasq 2>/dev/null || \
 			aba_warn "Failed to restart dnsmasq. Check: systemctl status dnsmasq"
 		aba_info "DNS records removed for cluster ${local_name}.${local_domain} (ABA auto-DNS via dnsmasq, was ${_conf})"
@@ -107,10 +135,7 @@ systemctl reset-failed dnsmasq 2>/dev/null; systemctl restart dnsmasq || true"
 
 		_conf="/etc/dnsmasq.d/aba-mirror.conf"
 
-		$SUDO bash -c "cat > '$_conf' <<DNSEOF
-address=/${reg_host}/${mirror_ip}
-DNSEOF
-systemctl reset-failed dnsmasq 2>/dev/null; systemctl restart dnsmasq || true"
+		_infra_dns_apply "$_conf" "address=/${reg_host}/${mirror_ip}"
 		systemctl is-active --quiet dnsmasq 2>/dev/null || \
 			aba_warn "Failed to restart dnsmasq. Check: systemctl status dnsmasq"
 		aba_info "DNS record added for mirror registry (ABA auto-DNS via dnsmasq, ${_conf})"
@@ -124,7 +149,7 @@ systemctl reset-failed dnsmasq 2>/dev/null; systemctl restart dnsmasq || true"
 		_conf="/etc/dnsmasq.d/aba-mirror.conf"
 		[ -f "$_conf" ] || exit 0
 
-		$SUDO bash -c "rm -f '$_conf'; systemctl reset-failed dnsmasq 2>/dev/null; systemctl restart dnsmasq || true"
+		aba_sudo bash -c "rm -f '$_conf'; systemctl reset-failed dnsmasq 2>/dev/null; systemctl restart dnsmasq || true"
 		systemctl is-active --quiet dnsmasq 2>/dev/null || \
 			aba_warn "Failed to restart dnsmasq. Check: systemctl status dnsmasq"
 		aba_info "DNS record removed for mirror registry (ABA auto-DNS via dnsmasq, was ${_conf})"

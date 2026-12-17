@@ -191,7 +191,7 @@ while read -r tool art; do
 			ko "unexpected extra artifact mapping: $tool $art"
 			;;
 	esac
-done < <(make -sC cli --eval 'print-extra-artifacts: ; @printf "%s %s\n" virtctl "$(virtctl_file)" kn "$(kn_tar_file)" tkn "$(tkn_tar_file)" helm "$(helm_tar_file)" opm "$(local_opm_tar)" argocd "$(argocd_tar_file)" roxctl "$(roxctl_file)"' print-extra-artifacts)
+done < <(make -sC cli --eval 'print-extra-artifacts: ; @printf "%s %s\n" virtctl "$(virtctl_file)" kn "$(kn_tar_file)" tkn "$(tkn_tar_file)" helm "$(helm_tar_file)" opm "$(opm_tar_file)" argocd "$(argocd_tar_file)" roxctl "$(roxctl_file)"' print-extra-artifacts)
 
 avail=$(make --no-print-directory -sC cli out-install-extra-available)
 for t in $EXTRA_TOOLS; do

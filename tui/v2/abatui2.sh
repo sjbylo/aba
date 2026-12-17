@@ -19,31 +19,6 @@
 #   - Fixed dialog dimensions where content changes dynamically (e.g. Basics
 #     page) to prevent dialog resize flicker.
 
-printf 'Initializing ABA TUI v2...\n'
-
-# Abort early if the filesystem is full (avoids scattered "No space left" errors)
-if ! _tui_tmpcheck=$(mktemp 2>/dev/null); then
-	printf '\n\033[31mError: Cannot create temporary files — disk may be full.\033[0m\n'
-	printf 'Free some disk space and try again.\n\n'
-	df -h / /tmp 2>/dev/null
-	exit 1
-fi
-rm -f "$_tui_tmpcheck"
-
-printf '  [ ] Loading modules\n'
-printf '  [ ] Checking mirror\n'
-printf '  [ ] Checking packages\n'
-printf '  [ ] Loading config\n'
-
-# Progress tick helper — moves cursor up and overwrites the step with a checkmark
-_TICK_TOTAL=4
-_TICK_N=0
-_tick() {
-	local lines_up=$(( _TICK_TOTAL - _TICK_N ))
-	printf '\033[%dA\r  [✓] %s\033[K\033[%dB\r' "$lines_up" "$1" "$lines_up"
-	_TICK_N=$(( _TICK_N + 1 ))
-}
-
 set -o pipefail
 set +m
 
@@ -125,6 +100,39 @@ if ! dist_tui_allowed; then
 	trap - EXIT
 	exit 1
 fi
+
+# The real terminal, before the startup list and before any dialog.
+# The EXIT trap turns every exit into 0, so a quit has to clear it first.
+if ! aba_sudo_offer --tui; then
+	rm -f "$_ABA_TUI_PID_FILE"
+	trap - EXIT
+	exit 1
+fi
+
+printf 'Initializing ABA TUI v2...\n'
+
+# Abort early if the filesystem is full (avoids scattered "No space left" errors)
+if ! _tui_tmpcheck=$(mktemp 2>/dev/null); then
+	printf '\n\033[31mError: Cannot create temporary files — disk may be full.\033[0m\n'
+	printf 'Free some disk space and try again.\n\n'
+	df -h / /tmp 2>/dev/null
+	exit 1
+fi
+rm -f "$_tui_tmpcheck"
+
+printf '  [ ] Loading modules\n'
+printf '  [ ] Checking mirror\n'
+printf '  [ ] Checking packages\n'
+printf '  [ ] Loading config\n'
+
+# Progress tick helper — moves cursor up and overwrites the step with a checkmark
+_TICK_TOTAL=4
+_TICK_N=0
+_tick() {
+	local lines_up=$(( _TICK_TOTAL - _TICK_N ))
+	printf '\033[%dA\r  [✓] %s\033[K\033[%dB\r' "$lines_up" "$1" "$lines_up"
+	_TICK_N=$(( _TICK_N + 1 ))
+}
 
 # Suppress config drift warnings during startup splash screen.
 # tui-lib.sh runs normalize-mirror-conf at source time (top-level code, line ~333)
@@ -252,7 +260,8 @@ if [[ -n "${ops:-}" ]]; then
 		_op="${_op##[[:space:]]}"               # trim leading whitespace
 		_op="${_op%%[[:space:]]}"               # trim trailing whitespace
 		[[ -z "$_op" ]] && continue
-		if [[ -n "$_ver_short" ]] && ! grep -q "^${_op}[[:space:]]" "$ABA_ROOT"/.index/*-index-v${_ver_short} 2>/dev/null; then
+		# A name:channel entry keeps its pin as the basket key; the index has the name only.
+		if [[ -n "$_ver_short" ]] && ! grep -q "^${_op%%:*}[[:space:]]" "$ABA_ROOT"/.index/*-index-v${_ver_short} 2>/dev/null; then
 			continue
 		fi
 		OP_BASKET["$_op"]=1
@@ -276,7 +285,7 @@ if [[ -n "${op_sets:-}" ]]; then
 			_line="${_line#"${_line%%[![:space:]]*}"}"    # Trim leading whitespace
 			_line="${_line%"${_line##*[![:space:]]}"}"    # Trim trailing whitespace
 			[[ -z "$_line" ]] && continue
-			if [[ -n "$_ver_short" ]] && ! grep -q "^${_line}[[:space:]]" "$ABA_ROOT"/.index/*-index-v${_ver_short} 2>/dev/null; then
+			if [[ -n "$_ver_short" ]] && ! grep -q "^${_line%%:*}[[:space:]]" "$ABA_ROOT"/.index/*-index-v${_ver_short} 2>/dev/null; then
 				continue
 			fi
 			OP_BASKET["$_line"]=1
@@ -389,11 +398,11 @@ _validate_payload() {
 	done
 	[[ "$cli_ok" == "false" ]] && return 1
 
-	# 3. Registry install files: Quay (mirror-registry*.tar.gz) and/or Docker (docker-reg-image.tgz)
+	# 3. Registry install files: Quay (mirror-registry*.tar.gz) and/or Docker (docker-reg-image-*.tgz)
 	local has_quay has_docker has_omr
 	has_quay=$(find "$ABA_ROOT/mirror/quay" -maxdepth 1 -name "mirror-registry*.tar.gz" -size +${min_size}c 2>/dev/null | head -1)
-	has_docker=$(find "$ABA_ROOT/mirror/docker" -maxdepth 1 -name "docker-reg-image.tgz" -size +${min_size}c 2>/dev/null | head -1)
-	has_omr=$(find "$ABA_ROOT/mirror/omr" -maxdepth 1 -name "omr-image.tgz" -size +${min_size}c 2>/dev/null | head -1)
+	has_docker=$(find "$ABA_ROOT/mirror/docker" -maxdepth 1 -name "docker-reg-image*.tgz" -size +${min_size}c 2>/dev/null | head -1)
+	has_omr=$(find "$ABA_ROOT/mirror/omr" -maxdepth 1 -name "omr-image*.tgz" -size +${min_size}c 2>/dev/null | head -1)
 	if [[ -z "$has_quay" && -z "$has_docker" && -z "$has_omr" ]]; then
 		tui_log "FAIL: No registry install files (mirror/quay, mirror/docker, or mirror/omr)"
 		return 1

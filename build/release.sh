@@ -24,6 +24,7 @@
 #
 # Options:
 #   --dry-run        Show what would happen without making any changes.
+#                    Lists the operator-size files that must already be committed.
 #   --ref <commit>   Release from a specific commit instead of dev HEAD.
 #                    Creates a temporary branch, applies version bump there,
 #                    tags it, then returns to dev.
@@ -33,6 +34,9 @@
 # High-level flow:
 #   1. Pre-flight: validate inputs, check gh CLI, CHANGELOG, clean tree, tag
 #   2. Run pre-commit checks (RPM sync, syntax, git pull)
+#   Operator sizes are not measured here. Run tools/refresh-release-sizes.sh
+#   and commit catalogs/sizes before this script. A missing size file stops
+#   the script before it edits anything.
 #   3-5. Update VERSION, scripts/aba.sh, README.md
 #   6. Update CHANGELOG.md (move [Unreleased] -> [X.Y.Z])
 #   7. Commit changes
@@ -349,6 +353,22 @@ else
     echo -e "${YELLOW}Skipping operator dep check (no dependency file yet)${NC}\n"
 fi
 
+# Operator sizes are refreshed and committed before this script runs.
+# Listing them does not measure and does not copy. A minor with no file
+# yet has not had that step, so stop before any file is edited.
+echo -e "${YELLOW}Checking operator size files are already committed...${NC}"
+_size_list=$(tools/refresh-release-sizes.sh --dry-run) || {
+    echo -e "${RED}Error: Could not list the operator size files.${NC}"
+    exit 1
+}
+if printf '%s\n' "$_size_list" | grep -q 'add, no current file'; then
+    echo -e "${RED}Error: Operator size data is missing for a minor this release ships.${NC}"
+    echo -e "${YELLOW}Run tools/refresh-release-sizes.sh, then commit catalogs/sizes, before releasing.${NC}"
+    printf '%s\n' "$_size_list"
+    exit 1
+fi
+echo -e "${GREEN}Operator size files are present${NC}\n"
+
 # =============================================================================
 # Dry-run: show a summary then exit — nothing is written to disk or git.
 # All read-only checks have already run above.
@@ -397,6 +417,11 @@ if $DRY_RUN; then
     if [ "$TOTAL_LINES" -gt 20 ]; then
         echo -e "  ${YELLOW}... ($((TOTAL_LINES - 20)) more lines)${NC}"
     fi
+
+    echo
+    echo -e "${YELLOW}Operator sizes (already committed, not refreshed by this script):${NC}"
+    printf '%s\n' "$_size_list"
+    echo
 
     echo
     echo -e "${GREEN}=== Dry run complete. No changes were made. ===${NC}"

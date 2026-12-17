@@ -213,7 +213,7 @@ make -s ~/bin/butane
 # Check and install butane package
 if ! which butane >/dev/null 2>&1; then
 	# No rpm available for RHEL8
-	if ! $SUDO dnf install butane -y; then
+	if ! aba_sudo dnf install butane -y; then
 		# Butane binary is architecture-independent; hosted under openshift-v4/clients/ regardless of OCP major version
 		if curl --connect-timeout 10 --retry 8 -s https://mirror.openshift.com/pub/openshift-v4/clients/butane/latest/butane --output butane; then
 			chmod +x butane

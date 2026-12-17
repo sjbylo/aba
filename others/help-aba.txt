@@ -77,11 +77,11 @@ Options:
   -N, --dns <ip address(es)>            # Set one or more DNS IP addresses
   -g, --gateway-ip <next hop ip>        # Set the default route / gateway IP of the disconnected network
   -T, --ntp <hostname(s) or IPs>        # Set the NTP hostname(s) or IP address(es) 
-      --op <operator>                   # Add one operator. Repeat the flag for another.
+      --op <operator>                   # Add one operator. Repeat the flag for another. <operator>:<channel> pins a channel
       --operator <operator>             # Same as --op
       --op-set <set>                    # Add one operator set. Repeat the flag for another. 'all' is accepted.
       --operator-set <set>              # Same as --op-set
-  -O, --ops [<list of operators>]       # Add individual operators to your image set config (ISC) file
+  -O, --ops [<list of operators>]       # Add individual operators to your image set config (ISC) file. <operator>:<channel> pins a channel
       --operators [<list of operators>] # Same as --ops
   -P, --op-sets [<operator set list>]   # Add sets of operators to your ISC file, as defined by 'aba/templates/operator-set.*' files. 'all' is accepted
       --operator-sets [<set list>]      # Same as --op-sets
@@ -89,6 +89,7 @@ Options:
   -a, --ask                             # Prompt user when needed, permanently
   -Y, --yes-permanent                   # Permanently accept defaults (writes ask=false to aba.conf)
   -o, --out <file|->                    # Output Install Bundle to destination, e.g. file or stdout (-). See 'aba bundle -h'
+      --arch <amd64|arm64|ppc64le|s390x> # Release for this bundle, save, or sync. The next command follows this machine.
   -f, --force                           # Only used with 'aba reset --force' and 'aba bundle --force'
   -V, --vmware                          # Apply this VMware config file (for govc)
       --verify <all|conf|off>           # Control validation: all (default), conf (config only), off (skip)

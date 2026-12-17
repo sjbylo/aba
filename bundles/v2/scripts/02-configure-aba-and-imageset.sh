@@ -6,6 +6,8 @@ set -x
 source "$(cd "$(dirname "$0")/.." && pwd)/common.sh"
 
 cd "$WORK_DIR/aba"
+# image_set_add writes $ABA_ROOT/images.conf. This is the tree under test.
+export ABA_ROOT=$PWD
 ./install
 
 echo "Create the bundle in $WORK_BUNDLE_DIR ..."

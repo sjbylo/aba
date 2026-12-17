@@ -37,16 +37,16 @@ fi
 ask "Remove NTP server 'allow' configuration from chronyd" || exit 1
 
 # --- Remove allow line(s) ---
-$SUDO sed -i '/^allow /d' /etc/chrony.conf
+aba_sudo sed -i '/^allow /d' /etc/chrony.conf
 aba_info "Removed 'allow' line(s) from /etc/chrony.conf"
 
 # --- Close firewall ---
 if command -v firewall-cmd >/dev/null 2>&1; then
-	$SUDO firewall-cmd --permanent --remove-service=ntp 2>/dev/null || true
-	$SUDO firewall-cmd --reload 2>/dev/null || true
+	aba_sudo firewall-cmd --permanent --remove-service=ntp 2>/dev/null || true
+	aba_sudo firewall-cmd --reload 2>/dev/null || true
 	aba_info "Firewall: closed NTP (port 123)"
 fi
 
 # --- Restart chronyd (still runs as client) ---
-$SUDO systemctl restart chronyd
+aba_sudo systemctl restart chronyd
 aba_info "chronyd restarted. NTP service to cluster network removed."

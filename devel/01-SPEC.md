@@ -815,12 +815,28 @@ See ADR 011 for full rationale.
 
 ---
 
+## Host packages
+
+`./install` installs the whole RPM set in one step. That set is the union of
+`templates/rpms-external.txt` (connected host) and `templates/rpms-internal.txt`
+(air-gapped bastion). A package a later command may need belongs on those
+lists. The admin is not asked to add one more package afterwards.
+
+`libvirt-client` and `virt-install` are on both lists. A connected host and a
+disconnected bastion can both create KVM guests. `ensure_virsh` still installs
+them at the moment of use when they are missing.
+
+conno and disco can `dnf` a missing package when a test needs it. The
+package proxy on those hosts stays reachable with disco's internet NIC down.
+A test does not bring that NIC up to install packages. A missing package is
+not a reason to remove it from either list.
+
 ## Non-goals
 
 Things ABA intentionally does not do (currently):
 
-- **ABA does not manage the mirror/bastion host OS.** The user provisions RHEL;
-  ABA installs packages it needs.
+- **ABA does not manage the mirror/bastion host OS.** The user provisions RHEL.
+  `./install` installs the RPM lists above.
 - **ABA does not provide HA for the mirror registry.** Single-instance Quay or
   Docker registry.
 - **ABA does not currently manage DNS or DHCP.** These are prerequisites the user

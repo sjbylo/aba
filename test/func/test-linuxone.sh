@@ -2,9 +2,15 @@
 # test-linuxone.sh — Automated s390x (LinuxONE) regression tests for ABA
 #
 # Validates core ABA features on an s390x host:
-#   CLI tools, mirror registry, image sync, ISC generation,
-#   additional images, save/load, ISO contents, a bare-metal ISO,
-#   an operator dependency synced by oc-mirror, and a light bundle.
+#   CLI tools, mirror registry, image sync, a registry restart, ISC
+#   generation, an upgrade image set, additional images (the stored
+#   UBI manifest is s390x), save/load, ISO contents, a bare-metal ISO,
+#   an operator dependency synced by oc-mirror, a light bundle, and
+#   an s390x bundle built on this machine, copied here, then installed
+#   and loaded into its own registry, an OMR registry installed on its
+#   own port and then removed, and a Docker registry installed on the
+#   other LinuxONE host with that saved mirror loaded into it.
+#   Uninstall of that registry removes the port it opened.
 #   No VM is booted. This host has no usable libvirt/KVM install path.
 #
 # Run from the ABA bastion/workspace host.
@@ -21,12 +27,22 @@
 #            Never wipes on FAIL (leave the crime scene).
 #
 # Environment:
-#   LINUXONE_HOST  — SSH target (default: linux1@148.100.85.72)
+#   LINUXONE_HOST     — SSH target, the client (default: linux1@148.100.85.72)
+#   LINUXONE_REMOTE   — registry host (default: linux1@148.100.85.164)
+#   LINUXONE_ONLY=remote — run only the remote-mirror phase
 
 set -uo pipefail
 
 # ── Configuration ────────────────────────────────────────────────
 HOST="${LINUXONE_HOST:-linux1@148.100.85.72}"
+REMOTE="${LINUXONE_REMOTE:-linux1@148.100.85.164}"
+REMOTE_IP="${LINUXONE_REMOTE_IP:-148.100.85.164}"
+REMOTE_FQDN="${LINUXONE_REMOTE_FQDN:-l1mirror.example.com}"
+REMOTE_PORT=8445
+# OMR is not the registry this run fills. 8443 is Docker, 8444 is the
+# bundle load, 8445 is the other host. This port is only for the install.
+OMR_PORT=8446
+ARCHIVE_HOST="${LINUXONE_ARCHIVE_HOST:-linux1@148.100.85.72}"
 GIT_REPO=$(cd "$(dirname "$0")/../.." && git remote get-url origin 2>/dev/null) \
 	|| GIT_REPO="https://github.com/sjbylo/aba.git"
 
@@ -70,19 +86,62 @@ _skip() { log "  - SKIP: $1"; RESULTS+=("SKIP  $1"); SKIP=$((SKIP + 1)); }
 _abort() { log "  ✗ ABORT: $1 — $2"; RESULTS+=("ABORT $1  ($2)"); FAIL=$((FAIL + 1)); ABORT=1; }
 
 r() {
-	# z/VM networking has intermittent pauses; retry once on SSH failure.
-	local _out _rc=0
-	_out=$(ssh -n -o BatchMode=yes -o ServerAliveInterval=30 -o ConnectTimeout=30 \
-		-o StrictHostKeyChecking=no -o LogLevel=ERROR "$HOST" "$*" 2>&1) || _rc=$?
-	if [ $_rc -eq 255 ]; then
-		log "  (SSH retry after transient failure)"
-		sleep 3
+	# z/VM drops SSH while the guest is up. One retry, 3s later, was
+	# shorter than the outage that failed the openshift-install arch check.
+	local _out _rc=0 _try=1 _max=6
+	while [ "$_try" -le "$_max" ]; do
 		_rc=0
 		_out=$(ssh -n -o BatchMode=yes -o ServerAliveInterval=30 -o ConnectTimeout=30 \
 			-o StrictHostKeyChecking=no -o LogLevel=ERROR "$HOST" "$*" 2>&1) || _rc=$?
-	fi
+		if [ "$_rc" -ne 255 ]; then
+			echo "$_out"
+			return "$_rc"
+		fi
+		log "  (SSH attempt $_try/$_max failed, retrying)"
+		_try=$(( _try + 1 ))
+		[ "$_try" -le "$_max" ] && sleep 15
+	done
 	echo "$_out"
-	return $_rc
+	return "$_rc"
+}
+
+# Same retry as r(), for a host that is not $HOST.
+rx() {
+	local _h="$1"; shift
+	local _out _rc=0 _try=1 _max=6
+	while [ "$_try" -le "$_max" ]; do
+		_rc=0
+		_out=$(ssh -n -o BatchMode=yes -o ServerAliveInterval=30 -o ConnectTimeout=30 \
+			-o StrictHostKeyChecking=no -o LogLevel=ERROR "$_h" "$*" 2>&1) || _rc=$?
+		if [ "$_rc" -ne 255 ]; then
+			echo "$_out"
+			return "$_rc"
+		fi
+		log "  (SSH attempt $_try/$_max to $_h failed, retrying)"
+		_try=$(( _try + 1 ))
+		[ "$_try" -le "$_max" ] && sleep 15
+	done
+	echo "$_out"
+	return "$_rc"
+}
+
+# Long commands. Output stays on this process's stdout so a load is visible
+# while it runs. A dropped SSH (255) is tried again; any other exit is final.
+_ssh_stream() {
+	local _h="$1"; shift
+	local _try=1 _max=6 _rc=0
+	while [ "$_try" -le "$_max" ]; do
+		_rc=0
+		ssh -n -o BatchMode=yes -o ServerAliveInterval=30 -o ConnectTimeout=30 \
+			-o StrictHostKeyChecking=no -o LogLevel=ERROR "$_h" "$@" || _rc=$?
+		if [ "$_rc" -ne 255 ]; then
+			return "$_rc"
+		fi
+		log "  (SSH attempt $_try/$_max to $_h failed, retrying)"
+		_try=$(( _try + 1 ))
+		[ "$_try" -le "$_max" ] && sleep 15
+	done
+	return "$_rc"
 }
 
 run_test() {
@@ -179,6 +238,81 @@ PY
 	r "echo $b64 | base64 -d > /tmp/aba-reg-has.py && python3 /tmp/aba-reg-has.py $qneedle; rc=\$?; rm -f /tmp/aba-reg-has.py; exit \$rc"
 }
 
+# Exit 0 when the mirrored repository containing $1 is one s390x image.
+# A manifest list still has the name in the catalog, which is not enough.
+reg_arch_s390x() {
+	local needle="$1"
+	local py b64 qneedle
+	py=$(cat <<'PY'
+import json, os, ssl, sys, urllib.request
+needle = sys.argv[1]
+secret = os.path.expanduser("~/.aba/mirror/mirror/pull-secret-mirror.json")
+auths = json.load(open(secret))["auths"]
+host = next(iter(auths))
+ctx = ssl._create_unverified_context()
+
+def get(url, accept=None):
+    headers = {"Authorization": "Basic " + auths[host]["auth"]}
+    if accept:
+        headers["Accept"] = accept
+    req = urllib.request.Request("https://" + host + url, headers=headers)
+    with urllib.request.urlopen(req, context=ctx, timeout=60) as resp:
+        return resp.read()
+
+cat = json.loads(get("/v2/_catalog?n=1000"))
+repos = [r for r in cat.get("repositories", []) if needle in r]
+if not repos:
+    print("no repository contains " + needle)
+    sys.exit(1)
+repo = repos[0]
+tags = json.loads(get("/v2/" + repo + "/tags/list")).get("tags") or []
+if not tags:
+    print("no tags for " + repo)
+    sys.exit(1)
+tag = "latest" if "latest" in tags else tags[0]
+accept = ",".join([
+    "application/vnd.docker.distribution.manifest.v2+json",
+    "application/vnd.oci.image.manifest.v1+json",
+])
+man = json.loads(get("/v2/" + repo + "/manifests/" + tag, accept))
+mt = man.get("mediaType", "")
+if "list" in mt or "index" in mt or "manifests" in man:
+    print("manifest list for " + repo + ":" + tag)
+    sys.exit(1)
+digest = man["config"]["digest"]
+cfg = json.loads(get("/v2/" + repo + "/blobs/" + digest))
+arch = cfg.get("architecture", "")
+print(repo + ":" + tag + " " + arch)
+if arch != "s390x":
+    sys.exit(1)
+PY
+)
+	b64=$(printf '%s' "$py" | base64 -w0)
+	qneedle=$(printf '%q' "$needle")
+	r "echo $b64 | base64 -d > /tmp/aba-reg-arch.py && python3 /tmp/aba-reg-arch.py $qneedle; rc=\$?; rm -f /tmp/aba-reg-arch.py; exit \$rc"
+}
+
+# Run a bash script on $1. Same SSH retry as r(). The script's exit is final.
+_remote_bash() {
+	local _h="$1" _script="$2"
+	local _out _rc=0 _try=1 _max=6
+	while [ "$_try" -le "$_max" ]; do
+		_rc=0
+		_out=$(printf '%s\n' "$_script" | ssh -o BatchMode=yes -o ServerAliveInterval=30 \
+			-o ConnectTimeout=30 -o StrictHostKeyChecking=no -o LogLevel=ERROR \
+			"$_h" "bash -s" 2>&1) || _rc=$?
+		if [ "$_rc" -ne 255 ]; then
+			echo "$_out"
+			return "$_rc"
+		fi
+		log "  (SSH attempt $_try/$_max to $_h failed, retrying)"
+		_try=$(( _try + 1 ))
+		[ "$_try" -le "$_max" ] && sleep 15
+	done
+	echo "$_out"
+	return "$_rc"
+}
+
 # ── --reset: wipe this test's trees only ────────────────────────
 phase_reset() {
 	if [ "$DO_RESET" -ne 1 ]; then
@@ -250,7 +384,11 @@ phase_setup() {
 	# Overlay that checkout so the run tests the release candidate.
 	log "  Overlaying bastion checkout onto ~/aba ..."
 	_src=$(cd "$(dirname "$0")/../.." && pwd)
+	# A fresh clone already has catalogs/. GNU tar then refuses to mkdir that
+	# same path out of this archive (ENOENT) and the overlay aborts. Remove
+	# the paths this archive replaces, then extract.
 	# No ssh -n: the archive is the remote tar's stdin.
+	r "cd ~/aba && rm -rf scripts tui templates catalogs && rm -f Makefile VERSION CHANGELOG.md cli/Makefile"
 	if tar -C "$_src" -czf - scripts tui templates Makefile VERSION cli/Makefile catalogs CHANGELOG.md \
 		| ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ConnectTimeout=30 \
 			-o StrictHostKeyChecking=no -o LogLevel=ERROR "$HOST" 'cd ~/aba && tar xzf -'; then
@@ -292,6 +430,9 @@ phase_setup() {
 		log "  Adding public upstream DNS (dnsmasq had none)"
 		r "echo 'server=8.8.8.8' | sudo tee /etc/dnsmasq.d/aba-upstream.conf > /dev/null && sudo systemctl restart dnsmasq"
 	fi
+	# resolv.conf names only dnsmasq. A restart leaves a gap, and oc-mirror
+	# then fails the sync with "connection refused" to 127.0.0.1:53.
+	r "grep -q '^nameserver 8.8.8.8' /etc/resolv.conf || echo 'nameserver 8.8.8.8' | sudo tee -a /etc/resolv.conf >/dev/null"
 
 	log "  Setting up NTP (chrony) via ABA ..."
 	run_critical "Setup NTP" \
@@ -308,9 +449,6 @@ phase_setup() {
 
 	run_test "cli Makefile keeps s390x" \
 		"make -C ~/aba/cli --no-print-directory --eval='show: ; @echo ARCH=\$(ARCH)' show | grep -qx ARCH=s390x"
-
-	run_test "Quay tarball name is s390x" \
-		"make -C ~/aba/mirror --no-print-directory --eval='show: ; @echo MR=\$(MR_ARCH)' show | grep -qx MR=s390x"
 
 	r "rm -f ~/.kvm.conf ~/aba/kvm.conf; cd ~/aba && timeout 25 aba kvm" || true
 	run_test "s390x KVM boots disk then cdrom" \
@@ -337,6 +475,45 @@ phase_cli() {
 		"file \$(which oc-mirror) | grep -qi 'S/390'"
 }
 
+# ── Phase 3b: OMR on its own port ───────────────────────────────
+# Install only. The release is synced into the Docker registry later.
+# quay.service is one per user, so this registry is removed before that.
+phase_omr() {
+	log "=== Phase 3b: OMR install on port ${OMR_PORT} ==="
+	[ "$ABORT" -eq 1 ] && { _skip "OMR install (prior failure)"; return; }
+
+	# A previous attempt leaves quay.service and this data dir.
+	r "if [ -d ~/aba/omr ]; then cd ~/aba && aba -y -d omr uninstall --yes --delete-data || true; fi; rm -rf ~/aba/omr ~/aba-omr-data; systemctl --user stop quay.service >/dev/null 2>&1 || true; true"
+
+	r "cd ~/aba && aba mirror --name omr >/dev/null 2>&1 || true"
+	r "cd ~/aba && aba -d omr --reg-host ${REG_FQDN} --reg-port ${OMR_PORT} --vendor omr --data-dir ~/aba-omr-data"
+	r "cd ~/aba && aba mirror --name omr"
+
+	run_critical "OMR mirror.conf is port ${OMR_PORT}" \
+		"grep -E '^reg_port=${OMR_PORT}([[:space:]]|\$)' ~/aba/omr/mirror.conf && grep -E '^reg_vendor=omr([[:space:]]|\$)' ~/aba/omr/mirror.conf && grep -E '^data_dir=.*aba-omr-data' ~/aba/omr/mirror.conf"
+	[ "$ABORT" -eq 1 ] && return
+
+	run_critical_stream "OMR install on port ${OMR_PORT}" \
+		"cd ~/aba && aba -y -d omr install"
+	[ "$ABORT" -eq 1 ] && { log "  Left ~/aba/omr and ~/aba-omr-data"; return; }
+
+	run_critical "OMR answers on port ${OMR_PORT}" \
+		"code=\$(curl -k -sS -o /dev/null -w '%{http_code}' --connect-timeout 10 https://${REG_FQDN}:${OMR_PORT}/v2/); echo HTTP_\$code; echo \$code | grep -qE '^(200|401)\$'"
+	[ "$ABORT" -eq 1 ] && { log "  Left ~/aba/omr and ~/aba-omr-data"; return; }
+
+	run_critical_stream "OMR uninstall" \
+		"cd ~/aba && aba -y -d omr uninstall --yes --delete-data"
+	[ "$ABORT" -eq 1 ] && { log "  Left ~/aba/omr and ~/aba-omr-data"; return; }
+
+	if run_test "OMR port ${OMR_PORT} is closed" \
+		"code=\$(curl -k -sS -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 8 https://${REG_FQDN}:${OMR_PORT}/v2/ || true); echo HTTP_\$code; echo \$code | grep -vqE '^(200|401)\$'"; then
+		r "rm -rf ~/aba/omr ~/aba-omr-data"
+	else
+		ABORT=1
+		log "  Left ~/aba/omr and ~/aba-omr-data"
+	fi
+}
+
 # ── Phase 4: Mirror registry ────────────────────────────────────
 phase_mirror() {
 	log "=== Phase 4: Mirror registry ==="
@@ -344,10 +521,17 @@ phase_mirror() {
 
 	r "cd ~/aba && aba mirror --name mirror >/dev/null 2>&1 || true"
 
-	# docker: classic Quay is too heavy; omr image is amd64-only.
+	# Docker is the registry this run fills. Classic Quay is heavy on this
+	# guest. OMR is installed on its own port in phase_omr and removed
+	# before this sync, so the release is mirrored once.
 	r "cd ~/aba && aba -d mirror --reg-host ${REG_FQDN} --vendor docker"
 
 	r "cd ~/aba && aba mirror --name mirror"
+
+	# mirror/Makefile is created with the mirror directory. A fresh clone
+	# does not have that directory yet, so this check cannot run in setup.
+	run_test "Quay tarball name is s390x" \
+		"make -C ~/aba/mirror --no-print-directory --eval='show: ; @echo MR=\$(MR_ARCH)' show | grep -qx MR=s390x"
 
 	# Ensure the registry is in a clean state before install.
 	if ! r "curl -k -sS -o /dev/null -w '%{http_code}' --connect-timeout 5 https://${REG_FQDN}:8443/v2/" 2>&1 | grep -qE '(200|401)'; then
@@ -380,7 +564,21 @@ phase_sync() {
 	fi
 	[ "$ABORT" -eq 1 ] && return
 
-	run_test "Release image in registry" \
+	if ! run_test "Release image in registry" \
+		"cd ~/aba && aba -d mirror verify"; then
+		return
+	fi
+
+	# Stop and start keep the data. verify must still see the release.
+	run_critical_stream "Registry stop" \
+		"cd ~/aba && aba -y -d mirror stop"
+	[ "$ABORT" -eq 1 ] && return
+	run_test "Registry does not answer while stopped" \
+		"code=\$(curl -k -sS -o /dev/null -w '%{http_code}' --connect-timeout 5 https://${REG_FQDN}:8443/v2/ || true); echo HTTP_\$code; echo \$code | grep -vqE '^(200|401)\$'"
+	run_critical_stream "Registry start" \
+		"cd ~/aba && aba -y -d mirror start"
+	[ "$ABORT" -eq 1 ] && return
+	run_test "Release image is present after restart" \
 		"cd ~/aba && aba -d mirror verify"
 }
 
@@ -394,6 +592,48 @@ phase_isc() {
 
 	run_test "Image set architecture is only s390x" \
 		"awk '/^    architectures:/{p=1; next} p && /^    - /{print; next} p {exit}' ~/aba/mirror/data/imageset-config.yaml | grep -qx '    - s390x'"
+
+	# The next release that Cincinnati can reach from this version. No sync
+	# and no cluster: imagesetconf rejects a target that has no path, then
+	# the file is put back so save does not mirror the upgrade.
+	log "  Upgrade image set (current release and the next reachable one)"
+	local up_rc=0 up_out
+	up_out=$(_remote_bash "$HOST" '
+set -eu
+cd "$HOME/aba"
+cp -a mirror/mirror.conf /tmp/aba-mirror.conf.l1up
+restore() {
+	cp -a /tmp/aba-mirror.conf.l1up mirror/mirror.conf || true
+	aba -d mirror imagesetconf >/dev/null || true
+}
+trap restore EXIT
+cur=$(sed -n "s/^ocp_version=//p" aba.conf | awk "NR==1 { print \$1 }")
+ch=$(sed -n "s/^ocp_channel=//p" aba.conf | awk "NR==1 { print \$1 }")
+test -n "$cur"
+test -n "$ch"
+tgt=$(ABA_ROOT="$PWD" bash -c "source scripts/include_all.sh >/dev/null; fetch_upgrade_targets \"\$1\" \"\$2\" | awk -F\"\\t\" \"NF{print \\\$2; exit}\"" _ "$cur" "$ch")
+test -n "$tgt"
+if grep -q "^[#]*ocp_upgrade_to=" mirror/mirror.conf; then
+	sed -i "s/^[#]*ocp_upgrade_to=.*/ocp_upgrade_to=${tgt}/" mirror/mirror.conf
+else
+	printf "ocp_upgrade_to=%s\n" "$tgt" >> mirror/mirror.conf
+fi
+aba -d mirror imagesetconf
+grep -q "minVersion: ${cur}$" mirror/data/imageset-config.yaml
+grep -q "maxVersion: ${tgt}$" mirror/data/imageset-config.yaml
+grep -q "shortestPath: true" mirror/data/imageset-config.yaml
+echo "upgrade ${cur} -> ${tgt}"
+') || up_rc=$?
+	if [ "$up_rc" -eq 0 ]; then
+		_pass "Upgrade image set has a real path"
+	else
+		local up_reason
+		up_reason=$(echo "$up_out" | grep -v '^$' | tail -2 | tr '\n' ' ')
+		_fail "Upgrade image set has a real path" "${up_reason:-(exit $up_rc)}"
+		log "  --- output (last 30 lines) ---"
+		echo "$up_out" | tail -30 | while IFS= read -r line; do log "  | $line"; done
+		log "  --- end ---"
+	fi
 }
 
 # ── Phase 7: Additional images ──────────────────────────────────
@@ -411,12 +651,26 @@ phase_images() {
 	run_test "aba image list shows image" \
 		"cd ~/aba && aba image list | grep '/'"
 
+	# The release sync can leave oc-mirror holding port 55000. The next
+	# sync then fails before it copies the added image.
+	r "pkill -f 'oc-mirror --v2' || true"
+	r "sleep 2; true"
+
 	# Sync while the image is still configured, so the registry check is
 	# the bytes oc-mirror stored, not only the imageset line.
 	run_stream "Sync added image into the registry" \
 		"cd ~/aba && aba -y -d mirror sync --retry 2"
 	if reg_has "ubi9/ubi"; then
 		_pass "Added image is in the registry"
+		local arch_rc=0 arch_out
+		arch_out=$(reg_arch_s390x "ubi9/ubi") || arch_rc=$?
+		if [ "$arch_rc" -eq 0 ]; then
+			_pass "Added image is s390x"
+		else
+			local arch_reason
+			arch_reason=$(echo "$arch_out" | grep -v '^$' | tail -2 | tr '\n' ' ')
+			_fail "Added image is s390x" "${arch_reason:-(exit $arch_rc)}"
+		fi
 	else
 		_fail "Added image is in the registry" "ubi9/ubi missing from the registry catalog"
 	fi
@@ -453,6 +707,9 @@ phase_iso() {
 		"grep -E '^master_mem=24' ~/aba/$SNO_NAME/cluster.conf"
 	r "cd ~/aba && aba -d $SNO_NAME --starting-ip 10.0.0.100 --master-cpu 8 --master-memory 16 --ports enc0"
 	r "sed -i 's/^#*data_disk=.*/data_disk=/' ~/aba/$SNO_NAME/cluster.conf"
+	# The ISO target stops while agent-config.yaml still has a placeholder MAC.
+	# Same locally administered address as the bare-metal phase. Nothing is booted.
+	r "printf '%s\n' '02:00:00:00:00:02' > ~/aba/$SNO_NAME/macs.conf"
 	# Skip network checks (arping, NTP reachability) — we use dummy IPs for ISO-only.
 	r "cd ~/aba && aba --verify conf"
 
@@ -524,8 +781,13 @@ phase_saveload() {
 	[ "$ABORT" -eq 1 ] && { _skip "Save and load (prior failure)"; return; }
 	check_disks || true
 
+	# A sync that was killed can leave oc-mirror on port 55000. The next
+	# save then exits before it copies anything.
+	r "pkill -f 'oc-mirror --v2' || true"
+	r "sleep 2; true"
+
 	run_critical_stream "Mirror save" \
-		"cd ~/aba && aba -y -d mirror save"
+		"cd ~/aba && aba -y -d mirror save --retry 2"
 	[ "$ABORT" -eq 1 ] && return
 	run_critical "Save archive exists" \
 		"find ~/aba/mirror/data -name 'mirror_*.tar' -size +1M | grep -q ."
@@ -538,7 +800,7 @@ phase_saveload() {
 		"cd ~/aba && aba -y -d mirror install"
 	[ "$ABORT" -eq 1 ] && return
 	run_critical_stream "Mirror load" \
-		"cd ~/aba && aba -y -d mirror load"
+		"cd ~/aba && aba -y -d mirror load --retry 2"
 	[ "$ABORT" -eq 1 ] && return
 	run_test "Release image is back after load" \
 		"cd ~/aba && aba -d mirror verify"
@@ -581,6 +843,383 @@ phase_bundle() {
 	run_test "Bundle contains an s390x CLI archive" \
 		"tar tf /tmp/linuxone-bundle.tar | grep -q s390x"
 	r "rm -f /tmp/linuxone-bundle.tar"
+}
+
+# ── s390x bundle built here, installed and loaded on the Z VM ────
+# The native mirror stays on port 8443. This registry is another port and
+# another data directory so the two Docker containers do not share a name
+# or a data dir. The mirror directory is renamed on extract because
+# ~/.aba state is keyed by that name, and "mirror" is already in use.
+ARCH_REG_PORT=8444
+
+phase_arch() {
+	log "=== Phase 13: s390x bundle, install and load on LinuxONE ==="
+	[ "$ABORT" -eq 1 ] && { _skip "s390x bundle (prior failure)"; return; }
+
+	# A previous run of this phase leaves the 8444 registry and the archive.
+	# Drop those before the disk check. The native registry on 8443 stays.
+	# registry-8444 is this phase's container name (registry-$port).
+	r "if [ -x ~/aba-from-bundle/aba/aba ]; then cd ~/aba-from-bundle/aba && ./aba -y -d bundle-mirror uninstall --yes --delete-data; fi; true"
+	r "podman rm -f registry-${ARCH_REG_PORT} >/dev/null 2>&1; true"
+	r "rm -rf ~/aba-from-bundle ~/aba-s390x-bundle.tar ~/aba-bundle-data"
+	rm -rf "$HOME"/tmp/aba-arch-bundle.* 2>/dev/null || true
+
+	check_disks || true
+	[ "$ABORT" -eq 1 ] && return
+
+	local src work tarfile isc conf arch_ok=1 ver pct
+	local ssh_e="ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ConnectTimeout=30 -o StrictHostKeyChecking=no -o LogLevel=ERROR"
+
+	# This machine is amd64. --arch s390x is the bundle the Z VM can load.
+	# A scratch tree keeps the live mirror/ and this aba.conf out of it.
+	src=$(cd "$(dirname "$0")/../.." && pwd)
+	mkdir -p "$HOME/tmp"
+	work=$(mktemp -d "$HOME/tmp/aba-arch-bundle.XXXXXX")
+	tarfile="$work/aba-s390x-bundle.tar"
+	log "  Scratch tree $work"
+
+	pct=$(df -P "$work" | awk 'NR>1 {gsub(/%/,"",$5); print $5}')
+	log "    bastion $(df -P "$work" | awk 'NR>1 {print $6}') ${pct}% used"
+	if [ "${pct:-0}" -ge "$DISK_FAIL_PCT" ] 2>/dev/null; then
+		_fail "Bastion disk space" "${pct}% used (limit ${DISK_FAIL_PCT}%)"
+		ABORT=1
+		return
+	fi
+
+	log "  Copying a release-only tree ..."
+	if ! rsync -a \
+		--exclude .git \
+		--exclude mirror \
+		--exclude test \
+		--exclude '**/iso-agent-based' \
+		"$src/" "$work/tree/"; then
+		_fail "Scratch tree" "rsync of $src failed"
+		ABORT=1
+		log "  Left $work"
+		return
+	fi
+	rm -rf "$work/tree/mirror"
+	mkdir -p "$work/tree/mirror"
+	if ! cp "$src/mirror/Makefile" "$work/tree/mirror/Makefile"; then
+		_fail "Scratch tree" "mirror/Makefile was not copied"
+		ABORT=1
+		log "  Left $work"
+		return
+	fi
+	# Release only. Operators and additional images are not what --arch selects.
+	sed -i \
+		-e 's/^ops=.*/ops=/' \
+		-e 's/^op_sets=.*/op_sets=/' \
+		-e 's/^excl_operators=false/excl_operators=true/' \
+		-e 's/^excl_additional=false/excl_additional=true/' \
+		"$work/tree/aba.conf"
+
+	# Private HOME so this bundle's task stamps stay out of the bastion ~/.aba.
+	# The pull secret path in aba.conf is still ~/.pull-secret.json.
+	mkdir -p "$work/home"
+	ln -sfn "$HOME/.pull-secret.json" "$work/home/.pull-secret.json"
+	log "  Building the s390x bundle (one release; this takes a while) ..."
+	if ! ( cd "$work/tree" && HOME="$work/home" ./aba -y bundle --arch s390x --out "$tarfile" ) >"$work/bundle.log" 2>&1; then
+		tail -40 "$work/bundle.log" | while IFS= read -r line; do log "  | $line"; done
+		_fail "s390x bundle" "aba bundle --arch s390x failed (see $work/bundle.log)"
+		ABORT=1
+		return
+	fi
+	_pass "s390x bundle created"
+
+	if grep -q 'This run builds the s390x release' "$work/bundle.log"; then
+		_pass "--arch told the operator this run is s390x"
+	else
+		_fail "--arch told the operator this run is s390x" "bundle log has no s390x release line"
+		arch_ok=0
+	fi
+
+	isc=$(tar tf "$tarfile" | grep '^aba/mirror/data/imageset-config.yaml$' | head -1)
+	conf=$(tar tf "$tarfile" | grep '^aba/aba.conf$' | head -1)
+	if [ -z "$isc" ] || [ -z "$conf" ]; then
+		_fail "Bundle layout" "archive has no imageset or aba.conf"
+		arch_ok=0
+	else
+		if tar -xOf "$tarfile" "$isc" | awk '/^    architectures:/{p=1; next} p && /^    - /{print; next} p {exit}' | grep -qx '    - s390x' \
+			&& ! tar -xOf "$tarfile" "$isc" | grep -q '^  platforms:'; then
+			_pass "Bundle image set architecture is only s390x"
+		else
+			_fail "Bundle image set architecture is only s390x" "see $isc in $tarfile"
+			arch_ok=0
+		fi
+		if tar -xOf "$tarfile" "$conf" | grep -q '^mirror_arch='; then
+			_fail "Bundle aba.conf stores no architecture" "mirror_arch= is in the archive"
+			arch_ok=0
+		else
+			_pass "Bundle aba.conf stores no architecture"
+		fi
+	fi
+	# grep -q returns on the first match and closes the pipe. pipefail then
+	# reports tar's SIGPIPE, so the check fails even when the archive has
+	# the s390x installers.
+	if ! tar tf "$tarfile" | grep s390x >/dev/null; then
+		_fail "Bundle contains an s390x installer" "no s390x path in $tarfile"
+		arch_ok=0
+	else
+		_pass "Bundle contains an s390x installer"
+	fi
+	if [ "$arch_ok" -ne 1 ]; then
+		ABORT=1
+		log "  Left $work"
+		return
+	fi
+
+	log "  Copying the bundle to $HOST ..."
+	if ! rsync -a --partial -e "$ssh_e" "$tarfile" "$HOST:aba-s390x-bundle.tar"; then
+		_fail "Copy bundle to LinuxONE" "rsync to $HOST failed"
+		ABORT=1
+		log "  Left $work and the remote file if the copy was partial"
+		return
+	fi
+	_pass "Bundle copied to LinuxONE"
+
+	# Extract beside ~/aba. The tar root is aba/ after the bundle rename.
+	run_critical "Extract bundle" \
+		"rm -rf ~/aba-from-bundle && mkdir ~/aba-from-bundle && tar -C ~/aba-from-bundle -xf ~/aba-s390x-bundle.tar && test -f ~/aba-from-bundle/aba/aba.conf && test -d ~/aba-from-bundle/aba/mirror/data"
+	[ "$ABORT" -eq 1 ] && { log "  Left $work and ~/aba-s390x-bundle.tar on $HOST"; return; }
+
+	run_critical_stream "Install the bundle" \
+		"cd ~/aba-from-bundle/aba && ./install"
+	[ "$ABORT" -eq 1 ] && { log "  Left $work and ~/aba-from-bundle on $HOST"; return; }
+
+	# Registry state is keyed by the directory name. "mirror" is already the
+	# native registry. Load still unpacks aba-transfer.tar through the path
+	# mirror/data, and installer tarballs are read from mirror/<vendor>.
+	# A symlink keeps both of those paths working.
+	run_critical "Point mirror at the bundle registry dir" \
+		"cd ~/aba-from-bundle/aba && mv mirror bundle-mirror && ln -s bundle-mirror mirror && test -f mirror/data/aba-transfer.tar && test -d mirror/docker"
+	[ "$ABORT" -eq 1 ] && { log "  Left $work and ~/aba-from-bundle on $HOST"; return; }
+
+	# NetworkManager rewrites resolv.conf during the long bundle build.
+	# dig does not read /etc/hosts, so dnsmasq has to be the nameserver again.
+	r "grep -q '${REG_FQDN}' /etc/hosts || echo '${HOST_IP} ${REG_FQDN}' | sudo tee -a /etc/hosts >/dev/null"
+	r "grep -q '^nameserver 127.0.0.1' /etc/resolv.conf || sudo sed -i '1i nameserver 127.0.0.1' /etc/resolv.conf"
+
+	run_critical_stream "Install the bundle registry" \
+		"cd ~/aba-from-bundle/aba && ./aba -y -d bundle-mirror --reg-host ${REG_FQDN} --reg-port ${ARCH_REG_PORT} --vendor docker --data-dir ~/aba-bundle-data install"
+	[ "$ABORT" -eq 1 ] && { log "  Left $work and ~/aba-from-bundle on $HOST"; return; }
+
+	run_critical_stream "Load the bundle mirror" \
+		"cd ~/aba-from-bundle/aba && ./aba -y -d bundle-mirror load --retry 2"
+	[ "$ABORT" -eq 1 ] && { log "  Left $work and ~/aba-from-bundle on $HOST"; return; }
+
+	run_test "Bundle registry answers on port ${ARCH_REG_PORT}" \
+		"code=\$(curl -k -sS -o /dev/null -w '%{http_code}' --connect-timeout 10 https://${REG_FQDN}:${ARCH_REG_PORT}/v2/); echo HTTP_\$code; echo \$code | grep -qE '^(200|401)\$'" || arch_ok=0
+
+	ver=$(r "sed -n 's/^ocp_version=//p' ~/aba-from-bundle/aba/aba.conf | awk '{print \$1}'")
+	ver=$(printf '%s' "$ver" | tr -d '[:space:]')
+	if [ -n "$ver" ]; then
+		run_test "Loaded release ${ver}-s390x is s390x" \
+			"skopeo inspect --tls-verify=false --authfile ~/.aba/mirror/bundle-mirror/pull-secret-mirror.json docker://${REG_FQDN}:${ARCH_REG_PORT}/ocp4/openshift4/openshift/release-images:${ver}-s390x | grep -q '\"Architecture\": *\"s390x\"'" || arch_ok=0
+	else
+		_fail "Loaded release is s390x" "ocp_version is empty"
+		arch_ok=0
+	fi
+
+	# The native registry on 8443 stays. This one exists only for the bundle.
+	if [ "$arch_ok" -eq 1 ]; then
+		r "cd ~/aba-from-bundle/aba && ./aba -y -d bundle-mirror uninstall --yes --delete-data; true"
+		r "rm -rf ~/aba-from-bundle ~/aba-s390x-bundle.tar ~/aba-bundle-data"
+		rm -rf "$work"
+	else
+		ABORT=1
+		log "  Left $work, ~/aba-from-bundle, and the registry on port ${ARCH_REG_PORT}"
+	fi
+}
+
+# Append $1's public key to $2 so aba can SSH from the client to the registry.
+_authorize_key() {
+	local _from="$1" _to="$2" _pub
+	_pub=$(ssh -n -o BatchMode=yes -o ConnectTimeout=30 \
+		-o StrictHostKeyChecking=no -o LogLevel=ERROR "$_from" 'cat ~/.ssh/id_rsa.pub') || return 1
+	[ -n "$_pub" ] || return 1
+	printf '%s\n' "$_pub" | ssh -o BatchMode=yes -o ConnectTimeout=30 \
+		-o StrictHostKeyChecking=no -o LogLevel=ERROR "$_to" \
+		'umask 077; mkdir -p ~/.ssh; cat > ~/.ssh/.aba-l1-pub; touch ~/.ssh/authorized_keys; grep -qxF -f ~/.ssh/.aba-l1-pub ~/.ssh/authorized_keys || cat ~/.ssh/.aba-l1-pub >> ~/.ssh/authorized_keys; rm -f ~/.ssh/.aba-l1-pub'
+}
+
+# ── Registry on the other LinuxONE host, then load the saved mirror ─
+# The client is $HOST. The registry process is on $REMOTE (the other Z VM).
+# Port 8445 and ~/aba-l1remote-data keep the host's existing registry.
+# A name other than "mirror" keeps this state away from the primary registry.
+phase_remote() {
+	log "=== Phase 14: Remote mirror on the other LinuxONE host ==="
+	[ "$ABORT" -eq 1 ] && { _skip "Remote mirror (prior failure)"; return; }
+
+	local src reg_path ver parallel="" arch_ok=1
+	src=$(cd "$(dirname "$0")/../.." && pwd)
+
+	# Drop a previous attempt of this phase. registry-8443 on the other host stays.
+	# A leftover ACCEPT would make install think the port was already open,
+	# and uninstall would not be the step that closes it.
+	rx "$REMOTE" "podman rm -f registry-${REMOTE_PORT} >/dev/null 2>&1; rm -rf ~/aba-l1remote-data; while sudo iptables -C INPUT -p tcp --dport ${REMOTE_PORT} -j ACCEPT >/dev/null 2>&1; do sudo iptables -D INPUT -p tcp --dport ${REMOTE_PORT} -j ACCEPT; done; true"
+	r "rm -rf ~/aba-l1remote ~/.aba/mirror/l1remote"
+
+	log "  Authorizing SSH from the client to $REMOTE"
+	if ! _authorize_key "$HOST" "$REMOTE"; then
+		_abort "SSH to the other LinuxONE host" "could not install the client key"
+		return
+	fi
+	if [ "$HOST" != "$ARCHIVE_HOST" ]; then
+		log "  Authorizing SSH from $ARCHIVE_HOST so the saved mirror can be copied"
+		if ! _authorize_key "$ARCHIVE_HOST" "$HOST"; then
+			_abort "SSH for the mirror copy" "could not install the archive host key"
+			return
+		fi
+	fi
+	_pass "SSH to the other LinuxONE host"
+
+	# dig does not read /etc/hosts. The client's dnsmasq has to answer the name.
+	log "  Pointing $REMOTE_FQDN at $REMOTE_IP on the client"
+	if ! r "printf '%s\n' 'address=/${REMOTE_FQDN}/${REMOTE_IP}' | sudo tee /etc/dnsmasq.d/aba-l1mirror.conf >/dev/null && sudo systemctl restart dnsmasq"; then
+		_abort "DNS for the remote registry" "dnsmasq restart failed"
+		return
+	fi
+	got=$(r "dig +short ${REMOTE_FQDN}" | awk 'NF { p = $0 } END { print p }' | tr -d '[:space:]')
+	if [ "$got" != "$REMOTE_IP" ]; then
+		_abort "DNS for the remote registry" "dig ${REMOTE_FQDN} returned '${got:-nothing}'"
+		return
+	fi
+	_pass "Client resolves ${REMOTE_FQDN}"
+
+	r "mkdir -p ~/.aba; if [ ! -f ~/.aba/ssh.conf ]; then printf '%s\n' 'StrictHostKeyChecking no' 'UserKnownHostsFile=/dev/null' 'BatchMode=yes' 'ConnectTimeout=15' 'LogLevel=ERROR' > ~/.aba/ssh.conf; fi"
+	if ! r "test -s ~/.pull-secret.json"; then
+		log "  Copying the pull secret to the client"
+		scp -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=no -o LogLevel=ERROR \
+			"$HOME/.pull-secret.json" "${HOST}:.pull-secret.json" || {
+			_abort "Pull secret" "copy to $HOST failed"
+			return
+		}
+	fi
+
+	reg_path=$(rx "$ARCHIVE_HOST" "sed -nE 's/^reg_path=([^[:space:]#]*).*/\1/p' ~/aba/mirror/mirror.conf" | awk 'NF { p = $0 } END { print p }' | tr -d '[:space:]')
+	if [ -z "$reg_path" ]; then
+		_abort "Saved mirror" "reg_path is empty on $ARCHIVE_HOST"
+		return
+	fi
+	log "  Saved mirror path is ${reg_path}"
+
+	log "  Copying the ABA tree to the client"
+	if ! rsync -a \
+		--exclude .git --exclude mirror --exclude test --exclude catalogs --exclude ai \
+		-e "ssh -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=no -o LogLevel=ERROR" \
+		"$src/" "${HOST}:aba-l1remote/"; then
+		_abort "ABA tree on the client" "rsync failed"
+		return
+	fi
+	if ! r "mkdir -p ~/aba-l1remote/l1remote/docker ~/aba-l1remote/l1remote/data"; then
+		_abort "ABA tree on the client" "could not create the mirror directory"
+		return
+	fi
+	if ! scp -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=no -o LogLevel=ERROR \
+		"$src/mirror/Makefile" "${HOST}:aba-l1remote/l1remote/Makefile"; then
+		_abort "ABA tree on the client" "mirror/Makefile was not copied"
+		return
+	fi
+	r "cd ~/aba-l1remote && ln -sfn l1remote mirror"
+	_pass "ABA tree is on the client"
+
+	if rx "$ARCHIVE_HOST" "test -f ~/aba/mirror/docker/docker-reg-image-s390x.tgz"; then
+		log "  Copying the s390x registry image"
+		if [ "$HOST" = "$ARCHIVE_HOST" ]; then
+			r "cp -l ~/aba/mirror/docker/docker-reg-image-s390x.tgz ~/aba-l1remote/l1remote/docker/ 2>/dev/null || cp ~/aba/mirror/docker/docker-reg-image-s390x.tgz ~/aba-l1remote/l1remote/docker/"
+		else
+			if ! rx "$ARCHIVE_HOST" "rsync -a -q -e 'ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o LogLevel=ERROR' ~/aba/mirror/docker/docker-reg-image-s390x.tgz ${HOST}:aba-l1remote/l1remote/docker/docker-reg-image-s390x.tgz"; then
+				_abort "s390x registry image" "copy to $HOST failed"
+				return
+			fi
+		fi
+	fi
+
+	log "  Copying the saved mirror (the large archive)"
+	if [ "$HOST" = "$ARCHIVE_HOST" ]; then
+		if ! r "cp -l ~/aba/mirror/data/imageset-config.yaml ~/aba/mirror/data/aba-transfer.tar ~/aba/mirror/data/mirror_*.tar ~/aba-l1remote/l1remote/data/ 2>/dev/null || cp ~/aba/mirror/data/imageset-config.yaml ~/aba/mirror/data/aba-transfer.tar ~/aba/mirror/data/mirror_*.tar ~/aba-l1remote/l1remote/data/"; then
+			_abort "Saved mirror" "could not link the archive on $HOST"
+			return
+		fi
+	else
+		avail=$(r "df -P ~ | awk 'NR>1 { print \$4 }'" | awk 'NF { p = $0 } END { print p }' | tr -d '[:space:]')
+		if [ -n "$avail" ] && [ "$avail" -lt 30000000 ] 2>/dev/null; then
+			_abort "Disk space" "$HOST has ${avail}KB free, the archive needs about 30GB"
+			return
+		fi
+		if ! rx "$ARCHIVE_HOST" "rsync -a --partial -q -e 'ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o LogLevel=ERROR' ~/aba/mirror/data/imageset-config.yaml ~/aba/mirror/data/aba-transfer.tar ~/aba/mirror/data/mirror_*.tar ${HOST}:aba-l1remote/l1remote/data/"; then
+			_abort "Saved mirror" "rsync to $HOST failed"
+			return
+		fi
+	fi
+	_pass "Saved mirror is on the client"
+
+	# Eight parallel copies exhaust the 8 GB host. The 24 GB host keeps the default.
+	if [ "$HOST" = "$REMOTE" ]; then
+		parallel="OC_MIRROR_PARALLEL_IMAGES=2 "
+		log "  The client is the 8 GB host, so the load uses 2 parallel copies"
+	fi
+
+	log "  Installing the Docker registry on $REMOTE ($REMOTE_FQDN:$REMOTE_PORT)"
+	if ! _ssh_stream "$HOST" "cd ~/aba-l1remote && ./aba -y -d l1remote --reg-host ${REMOTE_FQDN} --reg-port ${REMOTE_PORT} --reg-path ${reg_path} --reg-ssh-key ~/.ssh/id_rsa --reg-ssh-user linux1 --vendor docker --data-dir ~/aba-l1remote-data install"; then
+		_abort "Remote registry install" "aba install on $REMOTE failed"
+		log "  Left ~/aba-l1remote on $HOST and port ${REMOTE_PORT} on $REMOTE"
+		return
+	fi
+	_pass "Remote registry install"
+
+	log "  Loading the saved mirror into $REMOTE_FQDN:$REMOTE_PORT"
+	if ! _ssh_stream "$HOST" "cd ~/aba-l1remote && ${parallel}./aba -y -d l1remote load --retry 2"; then
+		_abort "Remote mirror load" "aba load into $REMOTE failed"
+		log "  Left ~/aba-l1remote on $HOST and port ${REMOTE_PORT} on $REMOTE"
+		return
+	fi
+	_pass "Remote mirror load"
+
+	ver=$(r "sed -n 's/^[[:space:]]*minVersion:[[:space:]]*//p' ~/aba-l1remote/l1remote/data/imageset-config.yaml" | awk 'NF { print; exit }' | tr -d '[:space:]')
+	if [ -z "$ver" ]; then
+		_fail "Loaded release is s390x" "minVersion is empty"
+		arch_ok=0
+	else
+		if ! r "command -v skopeo >/dev/null || sudo dnf install -y skopeo"; then
+			_fail "Loaded release is s390x" "skopeo is not available"
+			arch_ok=0
+		elif r "skopeo inspect --tls-verify=false --authfile ~/.aba/mirror/l1remote/pull-secret-mirror.json docker://${REMOTE_FQDN}:${REMOTE_PORT}${reg_path}/openshift/release-images:${ver}-s390x | grep -q '\"Architecture\": *\"s390x\"'"; then
+			_pass "Loaded release ${ver}-s390x is s390x"
+		else
+			_fail "Loaded release ${ver}-s390x is s390x" "skopeo did not report s390x"
+			arch_ok=0
+		fi
+	fi
+
+	if [ "$arch_ok" -eq 1 ]; then
+		r "cd ~/aba-l1remote && ./aba -y -d l1remote uninstall --yes --delete-data; true"
+		# The other host rejects new ports except SSH. Install inserts an
+		# iptables ACCEPT. Uninstall has to remove that rule.
+		if rx "$REMOTE" "sudo iptables -C INPUT -p tcp --dport ${REMOTE_PORT} -j ACCEPT >/dev/null 2>&1"; then
+			_fail "Remote uninstall closed port ${REMOTE_PORT}" "tcp/${REMOTE_PORT} is still accepted"
+			ABORT=1
+			log "  Left ~/aba-l1remote on $HOST and port ${REMOTE_PORT} on $REMOTE"
+			return
+		fi
+		code=$(r "curl -sk -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 8 https://${REMOTE_IP}:${REMOTE_PORT}/v2/" || true)
+		code=$(printf '%s\n' "$code" | awk 'NF { p = $0 } END { print p }')
+		if printf '%s\n' "$code" | grep -qE '^(200|401)$'; then
+			_fail "Remote uninstall closed port ${REMOTE_PORT}" "https://${REMOTE_IP}:${REMOTE_PORT}/v2/ returned ${code}"
+			ABORT=1
+			log "  Left ~/aba-l1remote on $HOST and port ${REMOTE_PORT} on $REMOTE"
+			return
+		fi
+		_pass "Remote uninstall closed port ${REMOTE_PORT}"
+		r "rm -rf ~/aba-l1remote"
+		rx "$REMOTE" "rm -rf ~/aba-l1remote-data; true"
+		r "sudo rm -f /etc/dnsmasq.d/aba-l1mirror.conf; sudo systemctl restart dnsmasq; true"
+		_pass "Remote registry removed"
+	else
+		ABORT=1
+		log "  Left ~/aba-l1remote on $HOST and the registry on port ${REMOTE_PORT}"
+	fi
 }
 
 # ── Teardown: --clean after PASS only ────────────────────────────
@@ -629,6 +1268,15 @@ report() {
 
 # ── Main ─────────────────────────────────────────────────────────
 main() {
+	if [ "${LINUXONE_ONLY:-}" = remote ]; then
+		log "ABA s390x remote mirror — client=$HOST registry=$REMOTE"
+		log ""
+		phase_remote
+		report
+		[ "$FAIL" -gt 0 ] && exit 1
+		exit 0
+	fi
+
 	log "ABA s390x test run — branch=$BRANCH host=$HOST reset=$DO_RESET clean=$DO_CLEAN"
 	log ""
 
@@ -642,6 +1290,7 @@ main() {
 	phase_prereqs
 	phase_setup
 	phase_cli
+	phase_omr
 	phase_mirror
 	phase_sync
 	phase_isc
@@ -651,6 +1300,8 @@ main() {
 	phase_saveload
 	phase_operators
 	phase_bundle
+	phase_arch
+	phase_remote
 	check_disks || true
 	phase_final_cleanup
 	report
