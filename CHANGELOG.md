@@ -1,4 +1,11 @@
-## [Unreleased](https://github.com/sjbylo/aba/compare/v1.5.0...HEAD)
+## [Unreleased](https://github.com/sjbylo/aba/compare/v1.5.1...HEAD)
+
+---
+
+## [1.5.1](https://github.com/sjbylo/aba/releases/tag/v1.5.1) - 2026-12-17
+
+Pin an operator to a channel, cross-build an install bundle for another architecture, and let ABA write passwordless sudo.
+
 
 ### Added
 
