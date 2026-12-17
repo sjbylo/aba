@@ -106,7 +106,7 @@ e2e_run -q "Hide all pull secrets for must-fail test" \
      _xdg=\${XDG_RUNTIME_DIR:-/run/user/\$(id -u)}; \
      [ -f \$_xdg/containers/auth.json ] && mv \$_xdg/containers/auth.json \$_xdg/containers/auth.json.bak || true"
 e2e_run_must_fail "Sync without pull secret should fail" \
-    "aba -d mirror sync --retry -H $DIS_HOST -k ~/.ssh/id_rsa --data-dir '~/e2e-test-neg-datadir'"
+    "aba -d mirror sync --retry 2 -H $DIS_HOST -k ~/.ssh/id_rsa --data-dir '~/e2e-test-neg-datadir'"
 # aba sync installs a Quay registry on disN as a dependency before syncing.
 # The sync fails (expected), but the registry is left running on disN.
 # Must uninstall it to avoid interfering with later registry tests (e.g. omr).
@@ -206,7 +206,7 @@ e2e_run "Create custom cache dir" "mkdir -pv \$HOME/.custom_oc_mirror_cache"
 e2e_run -q "Clean custom cache dir" "rm -rf \$HOME/.custom_oc_mirror_cache/*"
 
 e2e_run -r 3 2 "Verify OC_MIRROR_CACHE env var is respected" \
-    "export OC_MIRROR_CACHE=\$HOME/.custom_oc_mirror_cache && aba -d mirror save --retry && test -d \$HOME/.custom_oc_mirror_cache/.oc-mirror"
+    "export OC_MIRROR_CACHE=\$HOME/.custom_oc_mirror_cache && aba -d mirror save --retry 2 && test -d \$HOME/.custom_oc_mirror_cache/.oc-mirror"
 
 e2e_run -q "Clean up custom cache dir" "rm -rf \$HOME/.custom_oc_mirror_cache"
 
@@ -255,7 +255,7 @@ e2e_run -q "Ensure OC_MIRROR_FLAGS is unset in ~/.aba/config" \
 # Save/load reinstall regression: verify save+load auto-reinstalls the
 # registry when it was uninstalled (ported from old test1 lines 376-380).
 e2e_add_to_mirror_cleanup "$PWD/mirror"
-e2e_run -r 3 2 "Save and load (should reinstall registry)" "aba --dir mirror save load --retry"
+e2e_run -r 3 2 "Save and load (should reinstall registry)" "aba --dir mirror save load --retry 2"
 
 # Verify --remove-signatures is NOT active in OC_MIRROR_FLAGS
 e2e_run "Verify no active --remove-signatures in config" \
@@ -294,7 +294,7 @@ e2e_run "Verify ISC has kiali-ossm" "grep 'kiali-ossm' mirror/data/imageset-conf
 e2e_run "Verify ISC has servicemeshoperator3" "grep 'servicemeshoperator3' mirror/data/imageset-config.yaml"
 
 e2e_run -r 3 2 "Differential save and load (delta only, pushes to remote registry)" \
-    "aba -d mirror save load --retry"
+    "aba -d mirror save load --retry 2"
 
 # Verify both operator sets are in the registry catalog.
 # Check ALL tags — oc-mirror may push a new tag per save/load cycle and
@@ -397,7 +397,7 @@ e2e_run "Uninstall registry" "aba --dir mirror uninstall"
 e2e_run "Assert: registry fully removed on disN" "e2e_assert_registry_removed"
 e2e_diag "Markers: after uninstall-1" "_marker_snap"
 
-e2e_run -r 3 2 "Save and reload images (should install mirror)" "aba --dir mirror save load --retry"
+e2e_run -r 3 2 "Save and reload images (should install mirror)" "aba --dir mirror save load --retry 2"
 e2e_diag "Markers: after save-load" "_marker_snap"
 
 # Uninstall before changing mirror.conf: this test intentionally wants a
@@ -423,7 +423,7 @@ e2e_run "Show mirror.conf" "cat mirror/mirror.conf | cut -d'#' -f1 | sed '/^[[:s
 e2e_run "Clean mirror working state" "aba -d mirror clean"
 e2e_diag "Markers: before sync" "_marker_snap"
 e2e_add_to_mirror_cleanup "$PWD/mirror"
-e2e_run -r 3 2 "Sync images with testy user config (should install mirror)" "aba --dir mirror sync --retry"
+e2e_run -r 3 2 "Sync images with testy user config (should install mirror)" "aba --dir mirror sync --retry 2"
 
 # Connected mode: ~/.docker/config.json must have BOTH mirror AND Red Hat credentials
 e2e_run "Pull secret: mirror registry present in config.json" \

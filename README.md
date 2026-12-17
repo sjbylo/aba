@@ -511,7 +511,8 @@ aba bundle \
     --out - | split -b 10G - /path/to/your/large/portable/media/ocp_mycluster_
 ```
 
-- This generates several 10 GB archive files named `ocp_mycluster_4.22.1_aa|ab|ac...` etc.
+- This generates several 10 GB files named `ocp_mycluster_aa`, `ocp_mycluster_ab`, and so on. `split` adds `aa`, `ab`, `ac` to the prefix you gave it. The version is not part of the name.
+- Check the pieces with `cat /path/to/your/large/portable/media/ocp_mycluster_* | tar tvf -`, and record `cksum` of those files. On the disconnected bastion, run `cksum` again and compare. Extract with `cat /path/to/ocp_mycluster_* | tar xvf -`, then `cd aba` and `./install`.
 - The OpenShift version can be set to the most recent previous point version (`--version p`) or to the latest (`--version l`).
 - `--operator-sets` adds several predefined operator sets (run `aba show-op-sets` to list them). `--operator-set` adds one. `--op-sets` and `--op-set` are the same flags. Create your own operator set file in `aba/templates/` if needed.
 - `--operators` adds several operators (run `aba show-operators` to list them, or use `abatui` to select interactively). `--operator` adds one. `--ops` and `--op` are the same flags. Names after `--operators` are read until the next flag, so put the command first or put another flag after the list.
@@ -526,7 +527,7 @@ aba bundle \
 
 #### Architecture
 
-A mirror follows this machine. `--arch` selects a different architecture for one command and is not stored in `aba.conf`. The next command follows this machine again.
+A mirror follows the local machine's CPU architecture. `--arch` selects a different architecture for one run.
 
 `aba bundle --arch s390x` builds the s390x release, the CLI tarballs, and the registry installers. The archive name includes that architecture. `aba save --arch s390x` and `aba sync --arch s390x` mirror that release. The value is `amd64`, `arm64`, `ppc64le`, or `s390x`.
 
@@ -534,26 +535,28 @@ Copy the archive to a host of that architecture, extract it, and load the mirror
 
 ```
 # This machine is amd64. This bundle is for s390x.
-aba bundle --arch s390x --out /path/to/bundle.tar
+aba bundle --arch s390x --out /path/to/bundle-s390x.tar
 ```
 
-After the bundle is created, verify the files:
+`--out /path/to/bundle-s390x.tar` writes that one file. The name is used as given when it already ends in `.tar`.
+
+After the bundle is created, verify the archive:
 
 ```
-cat ocp_mycluster_4.22.1_* | tar tvf -
-cksum ocp_mycluster_4.22.1_* | tee CHECKSUM.txt
+tar tvf /path/to/bundle-s390x.tar
+cksum /path/to/bundle-s390x.tar | tee CHECKSUM.txt
 ```
 
-Copy the files to your RHEL 8/9/10 bastion in the disconnected environment. Verify integrity:
+Copy the archive and `CHECKSUM.txt` to your RHEL 8/9/10 bastion in the disconnected environment. Verify integrity:
 
 ```
-cksum ocp_mycluster_4.22.1_*
+cksum /path/to/bundle-s390x.tar
 ```
 
-If valid, extract and install:
+Compare that line with `CHECKSUM.txt`. If it matches, extract and install:
 
 ```
-cat /path/to/ocp_mycluster_4.22.1_* | tar xvf -
+tar xvf /path/to/bundle-s390x.tar
 cd aba
 ./install
 aba         # Follow the instructions (or use: abatui)
@@ -562,7 +565,7 @@ aba         # Follow the instructions (or use: abatui)
 The image-set archive file(s) are located under the `mirror/data/` directory inside the expanded ABA repository (e.g. `aba/mirror/data/mirror_000001.tar`). Install the mirror registry and load images:
 
 ```
-aba -d mirror -H registry.example.com load --retry 3
+aba -d mirror -H registry.example.com load --retry 1
 ```
 
 To create a cluster configuration and install OpenShift:

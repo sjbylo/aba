@@ -138,7 +138,7 @@ e2e_run_must_fail "Uninstall existing reg should abort (state=existing)" \
 # ADR-007: -H with a host that differs from installed state must abort.
 # The core fix in aba.sh checks persistent state and refuses to override.
 e2e_run_must_fail "-H to different host should abort (state locks reg_host)" \
-    "aba -d mirror sync -H unknown.example.com --retry"
+    "aba -d mirror sync -H unknown.example.com --retry 2"
 
 # Pool registry is already registered -- idempotent install must succeed (skip)
 e2e_run "Install on already-registered registry succeeds (idempotent)" \
@@ -163,7 +163,7 @@ test_end
 test_begin "Save images to disk"
 
 e2e_snapshot_file "initial-save" "mirror/data/imageset-config.yaml"
-e2e_run -r 3 2 "Save images" "aba -d mirror save --retry"
+e2e_run -r 3 2 "Save images" "aba -d mirror save --retry 2"
 
 e2e_run "Show saved files" "ls -lh mirror/data/"
 
@@ -246,7 +246,7 @@ e2e_run_remote -q "Remove regcreds" \
     "rm -rf ~/.aba/mirror/mirror/"
 
 e2e_run_must_fail_remote "Load without regcreds should fail" \
-    "cd ~/aba && aba -d mirror load --retry"
+    "cd ~/aba && aba -d mirror load --retry 2"
 
 e2e_run_remote "Restore regcreds from backup" \
     "rm -rf ~/.aba/mirror/mirror && cp -a /tmp/e2e-regcreds-backup ~/.aba/mirror/mirror && rm -rf /tmp/e2e-regcreds-backup"
@@ -286,7 +286,7 @@ test_begin "Load images into existing registry"
 
 e2e_snapshot_file_remote "initial-load" "aba/mirror/data/imageset-config.yaml"
 e2e_run_remote -r 3 2 "Load images into registry" \
-    "cd ~/aba && aba -d mirror load --retry"
+    "cd ~/aba && aba -d mirror load --retry 2"
 e2e_run_remote "Verify aba-transfer.tar kept after load" \
     "cd ~/aba && test -f mirror/data/aba-transfer.tar"
 e2e_run_remote -q "Remove loaded archives" "cd ~/aba && rm -f mirror/data/mirror_*.tar"
@@ -379,13 +379,13 @@ mirror:
 EOF"
 e2e_snapshot_file "voteapp-save" "mirror/data/imageset-config.yaml"
 e2e_run -r 3 2 "Save vote-app image to disk" \
-    "aba -d mirror save --retry"
+    "aba -d mirror save --retry 2"
 e2e_run "Transfer vote-app archive to internal bastion" \
     "scp mirror/data/*.tar ${INTERNAL_BASTION}:aba/mirror/data/"
 e2e_run -q "Remove transferred archives" "rm -f mirror/data/mirror_*.tar"
 e2e_snapshot_file_remote "voteapp-load" "aba/mirror/data/imageset-config.yaml"
 e2e_run_remote -r 3 2 "Load vote-app images" \
-    "cd ~/aba && aba -d mirror load --retry"
+    "cd ~/aba && aba -d mirror load --retry 2"
 e2e_run_remote -q "Remove loaded archives" "cd ~/aba && rm -f mirror/data/mirror_*.tar"
 
 e2e_run_remote "Verify vote-app image in mirror (skopeo)" \
@@ -433,14 +433,14 @@ EOF"
 e2e_diag "Show save+load config" "cat mirror/data/imageset-config.yaml"
 
 e2e_snapshot_file "acm-save" "mirror/data/imageset-config.yaml"
-e2e_run -r 3 2 "Save ACM images" "aba -d mirror save --retry"
+e2e_run -r 3 2 "Save ACM images" "aba -d mirror save --retry 2"
 
 e2e_run "Transfer archive to internal bastion" \
     "scp mirror/data/*.tar ${INTERNAL_BASTION}:aba/mirror/data/"
 e2e_run -q "Remove transferred archives" "rm -f mirror/data/mirror_*.tar"
 e2e_snapshot_file_remote "acm-load" "aba/mirror/data/imageset-config.yaml"
 e2e_run_remote -r 3 2 "Load ACM images" \
-    "cd ~/aba && aba -d mirror load --retry"
+    "cd ~/aba && aba -d mirror load --retry 2"
 e2e_run_remote -q "Remove loaded archives" "cd ~/aba && rm -f mirror/data/mirror_*.tar"
 
 e2e_run_remote "Apply day2 config (ACM operator resources)" \

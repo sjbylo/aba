@@ -68,7 +68,7 @@ rm -rf $TEST_DIR_CONN/aba   # Save disk space, not needed anymore
 aba     # Show the bundle instructions again
 aba | grep -i "bundle .*detected"  # Verify it's the bundle!
 aba -d mirror -H $MY_HOST install-docker-registry   # Preempt mirror installation and use docker (works on arm64)
-aba -d mirror load -H $MY_HOST -r -y
+aba -d mirror load -H $MY_HOST --retry 2 -y
 rm -rf $CLUSTER_NAME
 # Start bare-metal install ...
 mkdir -p $CLUSTER_NAME

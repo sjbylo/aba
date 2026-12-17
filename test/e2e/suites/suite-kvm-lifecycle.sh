@@ -140,7 +140,7 @@ test_end
 # ============================================================================
 test_begin "Setup: sync images to registry"
 
-e2e_run -r 3 2 "Sync images to local registry" "aba -d mirror sync --retry"
+e2e_run -r 3 2 "Sync images to local registry" "aba -d mirror sync --retry 2"
 
 test_end
 

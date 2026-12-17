@@ -133,7 +133,7 @@ test_end
 # ============================================================================
 test_begin "Setup: sync images to registry"
 
-e2e_run -r 3 2 "Sync images to named mirror" "aba -d $NAMED_MIRROR sync --retry"
+e2e_run -r 3 2 "Sync images to named mirror" "aba -d $NAMED_MIRROR sync --retry 2"
 
 test_end
 

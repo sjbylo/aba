@@ -218,7 +218,7 @@ unset http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY
 [ -f ~/.proxy-unset.sh ] && source ~/.proxy-unset.sh
 
 e2e_run -r 2 10 "Save the OKD release to disk" \
-	"set -o pipefail; aba -d mirror save --retry 2>&1 | tee /tmp/e2e-okd-save.log"
+	"set -o pipefail; aba -d mirror save --retry 2 2>&1 | tee /tmp/e2e-okd-save.log"
 e2e_run "Save passed --remove-signatures to oc-mirror" \
 	"grep -q -- '--remove-signatures' /tmp/e2e-okd-save.log"
 e2e_run "Archive exists" "ls mirror/data/mirror_*.tar >/dev/null"
@@ -248,7 +248,7 @@ else
 e2e_add_to_mirror_cleanup "$PWD/mirror" remote
 e2e_run_remote "Install the registry on disN" "cd ~/aba && aba -d mirror install"
 e2e_run_remote -r 2 10 "Load the archive" \
-	"cd ~/aba && set -o pipefail; aba -d mirror load --retry 2>&1 | tee /tmp/e2e-okd-load.log"
+	"cd ~/aba && set -o pipefail; aba -d mirror load --retry 2 2>&1 | tee /tmp/e2e-okd-load.log"
 e2e_run_remote "Load passed --remove-signatures to oc-mirror" \
 	"grep -q -- '--remove-signatures' /tmp/e2e-okd-load.log"
 e2e_run_remote "Load wrote a community CatalogSource" \

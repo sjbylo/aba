@@ -67,7 +67,7 @@ cd aba
 rm -rf $TEST_DIR_CONN/aba   # Not needed anymore
 aba     # Show the bundle instructions
 aba | grep -i "bundle .*detected"  # Verify it's the bundle!
-aba -d mirror load -H $MY_HOST -r -y
+aba -d mirror load -H $MY_HOST --retry 2 -y
 rm -rf $CLUSTER_NAME
 aba cluster -n $CLUSTER_NAME -t sno -i $STARTING_IP -s install -y || { sleep 60; aba -d $CLUSTER_NAME mon; } # wait and try again!
 . <(aba -d $CLUSTER_NAME login) || . <(aba -d $CLUSTER_NAME shell)

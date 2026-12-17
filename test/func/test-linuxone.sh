@@ -7,8 +7,9 @@
 #   UBI manifest is s390x), save/load, ISO contents, a bare-metal ISO,
 #   an operator dependency synced by oc-mirror, a light bundle, and
 #   an s390x bundle built on this machine, copied here, then installed
-#   and loaded into its own registry, and a Docker registry installed
-#   on the other LinuxONE host with that saved mirror loaded into it.
+#   and loaded into its own registry, an OMR registry installed on its
+#   own port and then removed, and a Docker registry installed on the
+#   other LinuxONE host with that saved mirror loaded into it.
 #   Uninstall of that registry removes the port it opened.
 #   No VM is booted. This host has no usable libvirt/KVM install path.
 #
@@ -38,6 +39,9 @@ REMOTE="${LINUXONE_REMOTE:-linux1@148.100.85.164}"
 REMOTE_IP="${LINUXONE_REMOTE_IP:-148.100.85.164}"
 REMOTE_FQDN="${LINUXONE_REMOTE_FQDN:-l1mirror.example.com}"
 REMOTE_PORT=8445
+# OMR is not the registry this run fills. 8443 is Docker, 8444 is the
+# bundle load, 8445 is the other host. This port is only for the install.
+OMR_PORT=8446
 ARCHIVE_HOST="${LINUXONE_ARCHIVE_HOST:-linux1@148.100.85.72}"
 GIT_REPO=$(cd "$(dirname "$0")/../.." && git remote get-url origin 2>/dev/null) \
 	|| GIT_REPO="https://github.com/sjbylo/aba.git"
@@ -471,6 +475,45 @@ phase_cli() {
 		"file \$(which oc-mirror) | grep -qi 'S/390'"
 }
 
+# ── Phase 3b: OMR on its own port ───────────────────────────────
+# Install only. The release is synced into the Docker registry later.
+# quay.service is one per user, so this registry is removed before that.
+phase_omr() {
+	log "=== Phase 3b: OMR install on port ${OMR_PORT} ==="
+	[ "$ABORT" -eq 1 ] && { _skip "OMR install (prior failure)"; return; }
+
+	# A previous attempt leaves quay.service and this data dir.
+	r "if [ -d ~/aba/omr ]; then cd ~/aba && aba -y -d omr uninstall --yes --delete-data || true; fi; rm -rf ~/aba/omr ~/aba-omr-data; systemctl --user stop quay.service >/dev/null 2>&1 || true; true"
+
+	r "cd ~/aba && aba mirror --name omr >/dev/null 2>&1 || true"
+	r "cd ~/aba && aba -d omr --reg-host ${REG_FQDN} --reg-port ${OMR_PORT} --vendor omr --data-dir ~/aba-omr-data"
+	r "cd ~/aba && aba mirror --name omr"
+
+	run_critical "OMR mirror.conf is port ${OMR_PORT}" \
+		"grep -E '^reg_port=${OMR_PORT}([[:space:]]|\$)' ~/aba/omr/mirror.conf && grep -E '^reg_vendor=omr([[:space:]]|\$)' ~/aba/omr/mirror.conf && grep -E '^data_dir=.*aba-omr-data' ~/aba/omr/mirror.conf"
+	[ "$ABORT" -eq 1 ] && return
+
+	run_critical_stream "OMR install on port ${OMR_PORT}" \
+		"cd ~/aba && aba -y -d omr install"
+	[ "$ABORT" -eq 1 ] && { log "  Left ~/aba/omr and ~/aba-omr-data"; return; }
+
+	run_critical "OMR answers on port ${OMR_PORT}" \
+		"code=\$(curl -k -sS -o /dev/null -w '%{http_code}' --connect-timeout 10 https://${REG_FQDN}:${OMR_PORT}/v2/); echo HTTP_\$code; echo \$code | grep -qE '^(200|401)\$'"
+	[ "$ABORT" -eq 1 ] && { log "  Left ~/aba/omr and ~/aba-omr-data"; return; }
+
+	run_critical_stream "OMR uninstall" \
+		"cd ~/aba && aba -y -d omr uninstall --yes --delete-data"
+	[ "$ABORT" -eq 1 ] && { log "  Left ~/aba/omr and ~/aba-omr-data"; return; }
+
+	if run_test "OMR port ${OMR_PORT} is closed" \
+		"code=\$(curl -k -sS -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 8 https://${REG_FQDN}:${OMR_PORT}/v2/ || true); echo HTTP_\$code; echo \$code | grep -vqE '^(200|401)\$'"; then
+		r "rm -rf ~/aba/omr ~/aba-omr-data"
+	else
+		ABORT=1
+		log "  Left ~/aba/omr and ~/aba-omr-data"
+	fi
+}
+
 # ── Phase 4: Mirror registry ────────────────────────────────────
 phase_mirror() {
 	log "=== Phase 4: Mirror registry ==="
@@ -479,8 +522,8 @@ phase_mirror() {
 	r "cd ~/aba && aba mirror --name mirror >/dev/null 2>&1 || true"
 
 	# Docker is the registry this run fills. Classic Quay is heavy on this
-	# guest. OMR's published image includes s390x, and a second registry
-	# would sync the release again, so this run stays on Docker.
+	# guest. OMR is installed on its own port in phase_omr and removed
+	# before this sync, so the release is mirrored once.
 	r "cd ~/aba && aba -d mirror --reg-host ${REG_FQDN} --vendor docker"
 
 	r "cd ~/aba && aba mirror --name mirror"
@@ -757,7 +800,7 @@ phase_saveload() {
 		"cd ~/aba && aba -y -d mirror install"
 	[ "$ABORT" -eq 1 ] && return
 	run_critical_stream "Mirror load" \
-		"cd ~/aba && aba -y -d mirror load"
+		"cd ~/aba && aba -y -d mirror load --retry 2"
 	[ "$ABORT" -eq 1 ] && return
 	run_test "Release image is back after load" \
 		"cd ~/aba && aba -d mirror verify"
@@ -1247,6 +1290,7 @@ main() {
 	phase_prereqs
 	phase_setup
 	phase_cli
+	phase_omr
 	phase_mirror
 	phase_sync
 	phase_isc

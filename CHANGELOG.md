@@ -2,7 +2,7 @@
 
 ### Added
 
-- **An operator can be pinned to a channel** — `ops=cluster-logging:stable-6.6` mirrors that channel instead of the catalog default. When the pin differs from the catalog default, it is also set as the package's `defaultChannel`. An operator set file line takes the same form. The last pin wins. `--op` and `--ops` accept it too. Contributed by [Mateusz Slugocki](https://github.com/mateuszslugocki) (@mateuszslugocki) in [#61](https://github.com/sjbylo/aba/pull/61).
+- **An operator can be pinned to a channel** — `ops=cluster-logging:stable-6.6` mirrors that channel instead of the catalog default. When the pin differs from the catalog default, it is also set as the package's `defaultChannel`. An operator set file line takes the same form. The last pin wins. `--op` and `--ops` accept it too. The TUI keeps a `name:channel` entry in the operator selection. Contributed by [Mateusz Slugocki](https://github.com/mateuszslugocki) (@mateuszslugocki) in [#61](https://github.com/sjbylo/aba/pull/61).
 
 ### Changed
 
@@ -13,11 +13,13 @@
 - **RPM lists are one package per line** — Each name is marked required by aba, required by the TUI, or optional with the reason. Skip a package at your own risk.
 - **Connected hosts install nmstate with the other packages** — `nmstate` is on both RPM lists. A connected host builds the agent ISO, so `./install` installs it up front.
 - **TUI progress stops when sudo needs a password** — A progress run checks before it starts, and again before each root command. A password prompt cannot be answered there. The command line still prompts. Opening a firewall port and writing a DNS record are skipped when that port or record is already in place. Checking whether the Quay service is active no longer uses sudo.
-- **Shipped Red Hat operator size data for 4.22, 5.0, and 5.1 is updated.**
-- **Shipped operator catalogs are refreshed** — Indexes for 4.18 through 5.1 picked up channel and package changes, including new Red Hat operators on 5.0.
+- **Shipped Red Hat operator size data for 4.22 and 5.1 is refreshed, and 5.2 is added.** The 5.0 file is unchanged.
+- **Shipped operator catalogs are refreshed** — Indexes for 4.18 through 5.1 picked up channel and package changes, including new Red Hat operators on 5.0. The Red Hat operator index for 5.2 is included, with 37 operators.
 
 ### Fixed
 
+- **A stopped firewalld still opens the registry port** — `firewall-offline-cmd` only writes the zone file. When firewalld is stopped and the live filter still rejects the port, the install also inserts an iptables ACCEPT.
+- **`aba save` continues when the Docker or OMR image is missing** — Quay is still required. A missing Docker image, or a missing OMR image, warns and save goes on.
 - **A Docker registry install stops when htpasswd is missing** — The password file is not written until `htpasswd` is on the registry host. A missing command asks for `httpd-tools` and stops, instead of starting a registry with an empty password file.
 - **Agent ISO generation stops when nmstatectl is missing** — Building the ISO needs `nmstatectl` from the `nmstate` package. The ISO also includes `libnmstate`. A missing command asks for that package and stops.
 - **A refused registry lookup is tried again** — `skopeo` retries twice. RHEL 8 is not passed `--retry-delay`, which that `skopeo` rejects. The channel check and an OKD manifest read wait up to 90 seconds so those retries can finish.

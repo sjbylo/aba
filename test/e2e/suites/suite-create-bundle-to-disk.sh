@@ -330,7 +330,7 @@ e2e_run_remote "Verify ~/aba exists on internal bastion" "ls ~/aba/aba.conf"
 e2e_run_remote "Install aba on internal bastion" "cd ~/aba && ./install"
 e2e_add_to_mirror_cleanup "$PWD/mirror" remote
 e2e_run_remote -r 3 2 "Install mirror registry and load images from bundle" \
-    "cd ~/aba && aba -d mirror load -H $DIS_HOST --retry"
+    "cd ~/aba && aba -d mirror load -H $DIS_HOST --retry 2"
 
 # Bundle unpack leaves extra CLI artifacts under cli/. cli-install-all.sh
 # installs them when present. These CLIs are not required for install, mirror,
@@ -727,7 +727,7 @@ e2e_run_remote "Remove mirror_*.tar from disco (config-only test)" \
 
 # Run aba load — should extract configs gracefully, exit 0
 e2e_run_remote "Config-only load: aba -d mirror load (no images)" \
-    "cd ~/aba && aba -d mirror load 2>&1 | grep -q 'Config-only transfer'"
+    "cd ~/aba && aba -d mirror load --retry 2 2>&1 | grep -q 'Config-only transfer'"
 
 e2e_run_remote "Verify cluster dir extracted on disco" \
     "test -f ~/aba/cfg-test/cluster.conf"

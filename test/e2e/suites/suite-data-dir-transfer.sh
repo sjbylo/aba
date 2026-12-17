@@ -141,7 +141,7 @@ e2e_run -r 2 30 "Install OMR" \
 	"aba -d $_MIRROR_NAME install --vendor omr --reg-port $_PORT -H $CON_HOST --data-dir ~/e2e-ddt-data -y"
 
 e2e_run -r 2 60 "Sync platform images" \
-	"aba -d $_MIRROR_NAME sync --retry"
+	"aba -d $_MIRROR_NAME sync --retry 2"
 
 e2e_run "Verify connected registry" \
 	"aba -d $_MIRROR_NAME verify"
