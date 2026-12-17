@@ -1,5 +1,6 @@
 dbaas-operator ack-rds-controller
 eclipse-che devworkspace-operator
+krkn-operator-acm krkn-operator
 l5-operator crunchy-postgres-operator
 ndmspc-operator keycloak-operator
 ndmspc-operator knative-operator

@@ -218,7 +218,7 @@ silicom-sts-operator Silicom STS Operator stable
 smilecdr-operator Smilecdr Operator alpha
 sn-operator StreamNative Operator alpha
 splunk-operator Splunk Operator stable
-spyre-operator IBM Spyre Operator stable-v1.4
+spyre-operator IBM Spyre Operator stable-v1.5
 sriov-fec SRIOV-FEC Operator for Intel vRAN Boost Accelerators stable
 stackable-airflow-operator Stackable Operator for Apache Airflow stable
 stackable-commons-operator Stackable Commons Operator stable
