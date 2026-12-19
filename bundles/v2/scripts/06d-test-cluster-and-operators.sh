@@ -148,6 +148,9 @@ for test_module in $TESTS; do
 	test_script="$V2_TEMPLATES/test-${test_module}.sh"
 	if [ -x "$test_script" ]; then
 		echo_step "Running test module: test-${test_module}.sh"
+		# oc new-project sticks as the current project. The next module lists
+		# package manifests there, and a deleted project is empty.
+		oc project default >/dev/null
 		cp -p "$test_script" "$WORK_BUNDLE_DIR_BUILD/"
 		timeout 2700 "$WORK_BUNDLE_DIR_BUILD/test-${test_module}.sh" 3>> "$TEST_LOG_06D"
 	else
