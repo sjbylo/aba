@@ -105,6 +105,14 @@ r() {
 	return "$_rc"
 }
 
+# pkill -f matches the SSH session running this command, because the
+# pattern is in that command line. The session dies (client exit 255).
+# The bracket keeps this shell out of the match. sshd is excluded too.
+stop_leftover_oc_mirror() {
+	r "ps -eo pid=,args= | awk '/[o]c-mirror --v2/ && \$0 !~ /sshd/ { print \$1 }' | while read -r pid; do kill \"\$pid\" 2>/dev/null || true; done; true"
+	r "sleep 2; true"
+}
+
 # Same retry as r(), for a host that is not $HOST.
 rx() {
 	local _h="$1"; shift
@@ -653,8 +661,7 @@ phase_images() {
 
 	# The release sync can leave oc-mirror holding port 55000. The next
 	# sync then fails before it copies the added image.
-	r "pkill -f 'oc-mirror --v2' || true"
-	r "sleep 2; true"
+	stop_leftover_oc_mirror
 
 	# Sync while the image is still configured, so the registry check is
 	# the bytes oc-mirror stored, not only the imageset line.
@@ -783,8 +790,7 @@ phase_saveload() {
 
 	# A sync that was killed can leave oc-mirror on port 55000. The next
 	# save then exits before it copies anything.
-	r "pkill -f 'oc-mirror --v2' || true"
-	r "sleep 2; true"
+	stop_leftover_oc_mirror
 
 	run_critical_stream "Mirror save" \
 		"cd ~/aba && aba -y -d mirror save --retry 2"
