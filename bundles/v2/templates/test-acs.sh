@@ -48,9 +48,83 @@ spec:
   source: redhat-operators
   sourceNamespace: openshift-marketplace
   installPlanApproval: Automatic
+  config:
+    env:
+    - name: IGNORE_UNSAFE_RBAC
+      value: "true"
+EOF
+
+# 4.22.25 drops roleAggregation from OLMConfig (the field arrives in
+# 4.22.26). RHACS 5.0.2 then taints Central. This policy is the
+# documented stand-in: a namespace editor cannot create Central.
+cat << 'EOF' | oc apply -f -
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: rhacs-require-cluster-privileges
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["platform.stackrox.io"]
+      apiVersions: ["*"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["centrals", "securedclusters"]
+  variables:
+  - name: canListAllSecrets
+    expression: "authorizer.group('').resource('secrets').check('list').allowed()"
+  - name: canUpdateAllDeployments
+    expression: "authorizer.group('apps').resource('deployments').check('update').allowed()"
+  validations:
+  - expression: "variables.canListAllSecrets && variables.canUpdateAllDeployments"
+    reason: Forbidden
+    messageExpression: >-
+      'Creating or updating a ' + request.kind.kind +
+      ' requires cluster-wide permission to list secrets and update deployments.'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: rhacs-require-cluster-privileges
+spec:
+  policyName: rhacs-require-cluster-privileges
+  validationActions: [Deny, Audit]
 EOF
 
 wait_for_csv "rhacs-operator"
+
+# The CSV can already be Succeeded while the deployment is still rolling
+# out the env. Central created before that rollout is tainted again.
+echo_step "Wait for the RHACS operator to receive IGNORE_UNSAFE_RBAC"
+start_s=$(date +%s)
+op_dep=
+until [ -n "$op_dep" ]; do
+	for name in $(oc get deploy -n "$NS" -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}'); do
+		if oc get deploy "$name" -n "$NS" -o jsonpath='{range .spec.template.spec.containers[*].env[*]}{.name}={.value}{"\n"}{end}' | grep -qx 'IGNORE_UNSAFE_RBAC=true'; then
+			op_dep=$name
+			break
+		fi
+	done
+	if [ -n "$op_dep" ]; then
+		break
+	fi
+	sleep 5
+	elapsed_s=$(( $(date +%s) - start_s ))
+	if [ "$elapsed_s" -gt 600 ]; then
+		echo "ERROR: RHACS operator did not receive IGNORE_UNSAFE_RBAC within 600s" >&2
+		oc get deploy -n "$NS" -o yaml >&2
+		exit 1
+	fi
+done
+oc rollout status "deploy/$op_dep" -n "$NS" --timeout=600s
+
+if oc get central stackrox-central-services -n "$NS" >/dev/null 2>&1; then
+	tainted=$(oc get central stackrox-central-services -n "$NS" -o jsonpath='{.status.conditions[?(@.type=="Tainted")].status}')
+	if [ "$tainted" = True ]; then
+		echo_step "Delete tainted Central so it can be recreated"
+		oc delete central stackrox-central-services -n "$NS" --wait=true
+	fi
+fi
 
 result_out "ACS Operator installation test: ok"
 

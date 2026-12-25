@@ -2,7 +2,7 @@
 #
 # Usage:
 #   make VER=4.18.0 NAME=release
-#   make VER=4.18.0 NAME=virt OP_SETS="ocp odf virt" TESTS="odf virt mtv"
+#   make VER=4.18.0 NAME=virt TITLE="OpenShift + OCP Virtualization + ODF" OP_SETS="ocp odf virt" TESTS="odf virt mtv"
 #   make clean VER=4.18.0 NAME=release   # clean one bundle's markers
 #   make clean                            # clean all markers (re-run from top)
 #   make reset                            # full reset: uninstall registry, remove all state
@@ -33,7 +33,8 @@ endif
 BUNDLE_NAME = $(VER)-$(NAME)
 M            = $(WORK_DIR)/$(BUNDLE_NAME)/build
 
-export VER NAME OP_SETS TESTS BUNDLE_VENDOR BUNDLE_REPLACE
+# TITLE is the display name go.sh passes. A hand-run make without it falls back to NAME.
+export VER NAME OP_SETS TESTS TITLE BUNDLE_VENDOR BUNDLE_REPLACE
 
 .PHONY: all clean cleanwork reset
 

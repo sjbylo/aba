@@ -55,7 +55,7 @@ result_out "OpenShift AI Operator installation test: ok"
 echo_step "Install DataScienceCluster operand"
 
 cat << EOF | oc apply -f -
-apiVersion: datasciencecluster.opendatahub.io/v2
+apiVersion: datasciencecluster.opendatahub.io/v3
 kind: DataScienceCluster
 metadata:
   name: default-dsc
@@ -63,18 +63,24 @@ spec:
   components:
     aipipelines:
       managementState: Managed
+    # RHOAI 3.6 moved the core dashboard under standard. The old
+    # dashboard.managementState field is pruned, which leaves it Removed.
     dashboard:
-      managementState: Managed
+      standard:
+        managementState: Managed
     kserve:
       managementState: Removed
     kueue:
       managementState: Removed
     ray:
       managementState: Removed
-    trainingoperator:
+    # RHOAI 3.6 removed TrainingOperator v1. Trainer v2 is the replacement.
+    trainer:
       managementState: Managed
+    # RHOAI 3.6 TrustyAI watches KServe InferenceService and crashloops
+    # when that CRD is absent. This test leaves KServe Removed.
     trustyai:
-      managementState: Managed
+      managementState: Removed
     workbenches:
       managementState: Managed
       workbenchNamespace: rhods-notebooks
@@ -99,7 +105,7 @@ result_out "OpenShift AI operand installation test: ok"
 
 echo_step "Verifying installed components in DataScienceCluster status"
 
-for comp in dashboard aipipelines trainingoperator trustyai workbenches; do
+for comp in dashboard aipipelines trainer workbenches; do
 	# RHOAI 3.5+: installedComponents removed; check .status.components instead
 	val=$(oc get datasciencecluster default-dsc -o jsonpath="{.status.components.$comp.managementState}" 2>/dev/null)
 	[ "$val" = "Managed" ] && val="true"
@@ -111,6 +117,21 @@ for comp in dashboard aipipelines trainingoperator trustyai workbenches; do
 done
 
 result_out "DataScienceCluster installed components verification: ok"
+
+# RHOAI 3.6 creates odh-observability-webhook without the serving-cert
+# annotation. The webhook-certs volume then never gets its secret and
+# odh-observability stays ContainerCreating.
+_svc_wait=0
+while [ "$_svc_wait" -lt 30 ]; do
+	oc get svc odh-observability-webhook -n redhat-ods-applications >/dev/null 2>&1 && break
+	sleep 2
+	_svc_wait=$(( _svc_wait + 1 ))
+done
+if oc get svc odh-observability-webhook -n redhat-ods-applications >/dev/null 2>&1; then
+	oc annotate svc odh-observability-webhook -n redhat-ods-applications \
+		service.beta.openshift.io/serving-cert-secret-name=odh-observability-webhook-cert \
+		--overwrite
+fi
 
 echo_step "Waiting for pods in redhat-ods-applications"
 
