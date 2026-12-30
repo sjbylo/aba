@@ -225,7 +225,7 @@ upload: .iso-uploaded  ## Upload the ISO to the hypervisor platform.
 	@if [ -z "$(HV_PREFIX)" ]; then \
 		touch .iso-uploaded; \
 	else \
-		$(SCRIPTS)/$(HV_PREFIX)-upload.sh; \
+		$(SCRIPTS)/$(HV_PREFIX)-upload.sh && \
 		touch .iso-uploaded; \
 	fi
 
@@ -233,7 +233,7 @@ upload: .iso-uploaded  ## Upload the ISO to the hypervisor platform.
 	@if [ -z "$(HV_PREFIX)" ]; then \
 		touch .vms-ready; \
 	else \
-		$(SCRIPTS)/$(HV_PREFIX)-refresh.sh; \
+		$(SCRIPTS)/$(HV_PREFIX)-refresh.sh && \
 		touch .vms-ready; \
 	fi
 

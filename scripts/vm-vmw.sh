@@ -174,8 +174,31 @@ vmp_upload_iso() {
 vmp_create_vm() {
 	local vm_name=$1 cpu=$2 mem_gb=$3 mac=$4 datastore=$5 network=$6 folder=$7 nested_hv=$8
 	local data_disk_gb=${9:-}
+	local _ex=0 _obj _vmpath _inv
 
 	aba_debug "vmp_create_vm: $vm_name ${cpu}C/${mem_gb}G mac=$mac ds=$datastore net=$network folder=$folder nested=$nested_hv data_disk=${data_disk_gb:-none}"
+
+	# A vmx left on the datastore after the VM drops out of inventory makes
+	# vm.create fail. The install used to continue and wait on that old node.
+	vmp_exists "$vm_name" || _ex=$?
+	if [ "$_ex" -eq 2 ]; then
+		aba_abort "Cannot reach the hypervisor — not creating $vm_name"
+	fi
+	if [ "$_ex" -eq 1 ]; then
+		aba_info "Removing leftover datastore files for $vm_name"
+		govc datastore.rm -ds="$datastore" "$vm_name" || true
+		# A missing vmx still registered by its datastore path makes the next
+		# create land in ${vm_name}_1. The disk is then created as
+		# ${vm_name}/${vm_name}.vmdk and ESXi reports that file was not found.
+		govc find -type m 2>/dev/null | while read -r _obj; do
+			case "$_obj" in
+			*/"${vm_name}/${vm_name}.vmx")
+				aba_info "Unregistering stale inventory object for $vm_name"
+				govc vm.unregister "$_obj" || true
+				;;
+			esac
+		done || true
+	fi
 
 	govc vm.create \
 		-version vmx-15 \
@@ -190,6 +213,21 @@ vmp_create_vm() {
 		-folder="$folder" \
 		-on=false \
 		"$vm_name"
+
+	# The VM name is not an inventory path. object.collect on the name comes
+	# back empty on ESXi, and an empty result is not a wrong datastore folder.
+	_inv="${folder%/}/$vm_name"
+	_vmpath=$(govc object.collect -s "$_inv" config.files.vmPathName 2>/dev/null || true)
+	case "$_vmpath" in
+	*" ${vm_name}/${vm_name}.vmx") ;;
+	"")
+		aba_abort "Created $vm_name but could not read its datastore path"
+		;;
+	*)
+		govc vm.destroy "$vm_name" || true
+		aba_abort "Created $vm_name at $_vmpath; expected ${vm_name}/${vm_name}.vmx"
+		;;
+	esac
 
 	# OpenShift enables this. OKD leaves it off.
 	if dist_vm_secure_boot; then
