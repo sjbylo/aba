@@ -1436,7 +1436,7 @@ Configures OpenShift to use your *internal mirror registry* as the source for Op
 
 ## Custom Manifests for Day-2
 
-You can automatically apply your own Kubernetes manifests during `aba day2` by placing them in the `day2-custom-manifests/` directory within your cluster folder.
+You can automatically apply your own Kubernetes manifests during `aba day2` by placing them in the `day2-custom-manifests/` directory within your cluster folder. `aba upgrade` runs day-2 without them; run `aba day2` after the upgrade completes to apply them.
 
 ```bash
 cd <cluster-name>

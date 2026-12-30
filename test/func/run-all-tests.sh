@@ -251,6 +251,7 @@ unit_tests=(
 	test/func/test-day2-catalog-retry-wait.sh
 	test/func/test-day2-osus-skip.sh
 	test/func/test-upgrade-cv-reread.sh
+	test/func/test-upgrade-mcp-gate.sh
 	test/func/test-operator-sets.sh
 	test/func/test-catalog-index-format.sh
 	test/func/test-index-symlink.sh
