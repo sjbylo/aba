@@ -1520,14 +1520,17 @@ When numbered subdirectories (`[0-9]*`) are present, ABA switches to **waved mod
 - Top-level flat files are applied before any waves
 - An optional `.wait` file in a wave directory gates the next wave
 
-The `.wait` file contains `oc wait` arguments, one invocation per line:
+The `.wait` file contains `oc wait` arguments, one invocation per line. Each line is split on whitespace and passed to `oc wait` as is. Shell quoting is not processed, so quotes reach `oc` literally. Empty lines and `#` comment lines are skipped. A whitespace-only line is not skipped and fails the gate. A last line without a trailing newline is ignored, so that gate does not run.
 
 ```bash
 # Wait for the operator deployment to be available (timeout 2 min)
 --for=condition=available deployment/my-operator -n my-namespace --timeout=120s
+
+# Wait for the namespace to become Active (timeout 2 min)
+--for=jsonpath={.status.phase}=Active namespace/my-ns --timeout=120s
 ```
 
-If a wait gate fails, a warning is issued and the next wave continues (non-fatal).
+If a wait gate fails, day-2 stops with an error. Fix the issue and re-run `aba -d <cluster> day2`.
 
 If no numbered subdirectories exist, the flat (legacy) mode is used automatically.
 

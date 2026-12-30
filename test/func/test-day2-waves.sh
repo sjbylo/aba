@@ -11,6 +11,7 @@
 # 7. Backward compatibility: no dir = no-op
 # 8-10. Under errexit (how day2.sh actually runs): every wave runs, flat mode
 #       completes, and a failed apply does not stop the following waves
+# 11. .wait line reaches oc as whitespace-split argv, quotes kept literally
 
 set -e
 
@@ -212,6 +213,33 @@ stderr_output=$(cd "$CLUSTER" && bash -e "$TMPDIR/harness.sh" 2>&1 1>/dev/null) 
 assert_contains "errexit: failed apply still warns" "$stderr_output" "Failed to apply"
 assert_contains "errexit: later wave still runs" "$output" "good.yaml"
 assert_eq "errexit: run with a failure still exits 0" "0" "$rc"
+
+# --- Test 11: .wait line reaches oc as plain whitespace-split argv ---
+# Own stub: prints one [arg] per argument so quoting and splitting are visible.
+echo "Test 11: .wait argv is split on whitespace, no quote handling"
+rm -rf "$CLUSTER/day2-custom-manifests"
+mkdir -p "$CLUSTER/day2-custom-manifests/10-ns"
+echo "kind: Namespace" > "$CLUSTER/day2-custom-manifests/10-ns/ns.yaml"
+cat > "$CLUSTER/day2-custom-manifests/10-ns/.wait" << 'EOF'
+# comment
+
+--for=jsonpath={.status.phase}=Active namespace/x
+--for=jsonpath='{.a}'=B namespace/y
+EOF
+sed '$d' "$TMPDIR/harness.sh" > "$TMPDIR/harness-argv.sh"
+cat >> "$TMPDIR/harness-argv.sh" << 'EOF'
+oc() {
+	[ "$1" = "wait" ] || return 0
+	printf 'ARGV:'
+	printf '[%s]' "$@"
+	echo
+}
+apply_custom_manifests
+EOF
+output=$(cd "$CLUSTER" && bash "$TMPDIR/harness-argv.sh" 2>/dev/null)
+expected="ARGV:[wait][--for=jsonpath={.status.phase}=Active][namespace/x]
+ARGV:[wait][--for=jsonpath='{.a}'=B][namespace/y]"
+assert_eq "oc gets the exact argv of each gate line" "$expected" "$output"
 
 # --- Summary ---
 echo

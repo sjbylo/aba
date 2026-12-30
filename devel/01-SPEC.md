@@ -803,13 +803,18 @@ Independent of "primed" — available to any cluster using custom day-2 manifest
 
 ### .wait file format
 
-Each non-comment line is passed as arguments to `oc wait`:
+Each line is one `oc wait` argument list. It is split on whitespace and
+passed to `oc wait` as is. Shell quoting is not processed, so quotes reach
+`oc` literally. Empty lines and `#` comment lines are skipped. A
+whitespace-only line is not skipped and fails the gate. A last line without
+a trailing newline is ignored, so that gate does not run.
 
 ```
 --for=condition=available deployment/my-operator -n my-ns --timeout=120s
+--for=jsonpath={.status.phase}=Active namespace/my-ns --timeout=120s
 ```
 
-Failed `oc wait` is non-fatal (warning + continue).
+A failed `oc wait` stops day-2 with an error (fix the issue and re-run day2).
 
 See ADR 011 for full rationale.
 
