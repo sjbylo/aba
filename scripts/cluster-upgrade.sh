@@ -388,25 +388,37 @@ if [ ! "$upgrade_already_running" ]; then
 	fi
 
 	# Read ClusterVersion.
-	# Return 0 and set _cv_upgradeable / _cv_upg_msg when Upgradeable=False.
-	# Return 1 when the object was read and that condition is not False.
+	# Return 0 and set _cv_upgradeable / _cv_upg_msg when Upgradeable=False
+	# blocks this update.
+	# Return 1 when the object was read and that condition is not False, or
+	# it is False but this is a patch update without an unmanaged override.
 	# Return 2 when oc or jq could not be read. A previous reason stays.
 	# The message is stored for the abort text. It is not inspected.
 	_cv_read_upgradeable() {
-		local json reason
+		local json reason unmanaged
 		json=$(oc get clusterversion version -o json 2>/dev/null) || return 2
 		[ -n "$json" ] || return 2
 		reason=$(printf '%s\n' "$json" | jq -r '.status.conditions[] | select(.type=="Upgradeable" and .status=="False") | .reason // "unknown"' 2>/dev/null) || return 2
 		if [ -z "$reason" ]; then
 			return 1
 		fi
+		# On Upgradeable=False the CVO allows a patch update. The exception is
+		# an unmanaged entry in spec.overrides: the CVO blocks on it up to
+		# 4.21 and only warns from 4.22. Stop for it on every version.
+		if [ "$(_ver_minor "$current_ver")" = "$(_ver_minor "$target_ver")" ]; then
+			unmanaged=$(printf '%s\n' "$json" | jq -r '[.spec.overrides[]? | select(.unmanaged == true)] | length' 2>/dev/null) || return 2
+			if [ "$unmanaged" = 0 ]; then
+				aba_debug "Patch update: Upgradeable=False blocks only minor or major updates"
+				return 1
+			fi
+		fi
 		_cv_upgradeable=$reason
 		_cv_upg_msg=$(printf '%s\n' "$json" | jq -r '.status.conditions[] | select(.type=="Upgradeable" and .status=="False") | .message // ""' 2>/dev/null) || _cv_upg_msg=""
 		return 0
 	}
 
-	# try_cmd stops when this returns 0. Upgradeable=False and an unreadable
-	# API both return 1 so the same wait covers both.
+	# try_cmd stops when this returns 0. A blocking Upgradeable=False and an
+	# unreadable API both return 1 so the same wait covers both.
 	_cv_upgradeable_ready() {
 		local rc=0
 		_cv_read_upgradeable || rc=$?
@@ -414,7 +426,8 @@ if [ ! "$upgrade_already_running" ]; then
 	}
 
 	# Warn, wait out a transient Upgradeable=False, or abort.
-	# --force is the only bypass and does not wait.
+	# A patch update passes (see _cv_read_upgradeable). Otherwise --force is
+	# the only bypass and does not wait.
 	# Do not --auto-yes here: ask=false must not bypass admin-ack /
 	# Upgradeable=False gates. Use --force to proceed intentionally.
 	# Do not decide this by reading oc output. Matching
@@ -422,7 +435,7 @@ if [ ! "$upgrade_already_running" ]; then
 	# "context deadline exceeded", "connection refused", a TLS handshake
 	# error) is too weak and can break when the wording changes.
 	# try_cmd re-reads ClusterVersion every 15 seconds (13 attempts, 3 minutes).
-	# Anything still False when that wait ends, including AdminAckRequired,
+	# Anything still blocking when that wait ends, including AdminAckRequired,
 	# is a hard stop.
 	# Usage: cluster_upgrade_upgradeable_gate [delay_seconds] [attempts]
 	cluster_upgrade_upgradeable_gate() {
@@ -470,7 +483,7 @@ if [ ! "$upgrade_already_running" ]; then
 	fi
 
 	# Re-reads ClusterVersion. A False that clears is the post-day2 API blip.
-	# A False that remains is a hard stop. See cluster_upgrade_upgradeable_gate.
+	# A blocking False that remains is a hard stop. See cluster_upgrade_upgradeable_gate.
 	cluster_upgrade_upgradeable_gate
 
 	# Pre-flight: check if target version is an available upgrade.
