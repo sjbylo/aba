@@ -51,6 +51,13 @@ else
 	exit 1
 fi
 
+# A vCenter datacenter or cluster name makes govc vm.info return nothing on
+# standalone ESXi, so an existing golden looks missing and gets rebuilt.
+_api_type=$(govc about -json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("about",{}).get("apiType",""))' 2>/dev/null || true)
+if [ "$_api_type" = "HostAgent" ]; then
+	unset GOVC_DATACENTER GOVC_CLUSTER
+fi
+
 # --- Require govc (fail fast; use ABA ensure_govc when available) ------------
 _ensure_govc() {
 	if command -v govc >/dev/null; then
