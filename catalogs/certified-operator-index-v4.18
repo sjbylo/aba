@@ -37,6 +37,7 @@ cloudnative-pg CloudNativePG stable-v1
 cloud-native-postgresql EDB Postgres for Kubernetes fast
 cnfv-operator CloudNFV alpha
 cockroachdb-certified CockroachDB Public Operator stable
+cockroachdb-operator-v2 CockroachDB Enterprise Operator stable
 coherence-operator Coherence Kubernetes Operator stable
 confluent-for-kubernetes Confluent for Kubernetes 3.4
 conjur-follower-operator Conjur Enterprise Follower Operator stable
@@ -123,7 +124,7 @@ jenkins2tekton-operator Jenkins2Tekton Operator stable
 joget-dx8-operator Joget DX 8 Operator alpha
 joget-dx-operator Joget DX Operator alpha
 k10-kasten-operator-rhmp Veeam Kasten stable
-k8s-triliovault Trilio for Kubernetes 5.4.x
+k8s-triliovault Trilio for Kubernetes 5.5.x
 kalybr-ent-operator Kalybr Enterprise operator stable
 kedify-agent-helm-operator kedify-agent-helm-operator stable
 keysight-ati-updates Keysight ATI Updates Operator alpha
@@ -212,7 +213,7 @@ redis-enterprise-operator-cert Redis Enterprise Operator 8.0.20
 runtime-component-operator-certified Runtime Component v1.6
 runtime-fabric-operator Runtime Fabric Operator stable
 sanstoragecsi-operator-bundle NEC Storage M Series CSI Operator stable
-scaleops-operator ScaleOps stable-v1.36
+scaleops-operator ScaleOps stable-v1.37
 seawise-backup-operator Seawise Backup Dashboard alpha
 silicom-sts-operator Silicom STS Operator stable
 smilecdr-operator Smilecdr Operator alpha

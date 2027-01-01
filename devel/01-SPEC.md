@@ -181,6 +181,10 @@ see https://access.redhat.com/solutions/7087353).
 
 State backup in `~/.aba/clusters/` is not affected.
 
+### A bundle download must succeed
+
+`aba bundle` stops, and does not write the archive, when the Quay tarball, the Docker registry image, the OMR image, or the image save failed. `aba bundle --arch` uses the same rule. The disconnected host has no way to fetch that file. A partial archive fails there, and the operator has to create the bundle again on the connected host. `aba bundle --light` and `excl_platform` still omit release archives on purpose. `aba save` alone still continues when the Docker image is missing, or when the OMR image for another architecture is missing.
+
 ### Bundle content rules
 
 `backup.sh` controls what goes into bundles (`aba tar`, `aba bundle`).
@@ -803,13 +807,18 @@ Independent of "primed" — available to any cluster using custom day-2 manifest
 
 ### .wait file format
 
-Each non-comment line is passed as arguments to `oc wait`:
+Each line is one `oc wait` argument list. It is split on whitespace and
+passed to `oc wait` as is. Shell quoting is not processed, so quotes reach
+`oc` literally. Empty lines and `#` comment lines are skipped. A
+whitespace-only line is not skipped and fails the gate. A last line without
+a trailing newline is ignored, so that gate does not run.
 
 ```
 --for=condition=available deployment/my-operator -n my-ns --timeout=120s
+--for=jsonpath={.status.phase}=Active namespace/my-ns --timeout=120s
 ```
 
-Failed `oc wait` is non-fatal (warning + continue).
+A failed `oc wait` stops day-2 with an error (fix the issue and re-run day2).
 
 See ADR 011 for full rationale.
 

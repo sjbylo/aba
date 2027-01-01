@@ -282,9 +282,9 @@ aba          # Interactive mode — ABA guides you through the workflow
 
 <!-- note that the below versions (vX.Y.Z) are updated at release time -->
 ```bash
-wget https://github.com/sjbylo/aba/archive/refs/tags/v1.5.1.tar.gz
-tar xzf v1.5.1.tar.gz
-cd aba-1.5.1
+wget https://github.com/sjbylo/aba/archive/refs/tags/v1.5.2.tar.gz
+tar xzf v1.5.2.tar.gz
+cd aba-1.5.2
 ./install
 aba
 ```
@@ -292,7 +292,7 @@ aba
 Or clone a specific release tag:
 
 ```bash
-git clone --branch v1.5.1 https://github.com/sjbylo/aba.git
+git clone --branch v1.5.2 https://github.com/sjbylo/aba.git
 cd aba
 ./install
 aba
@@ -475,6 +475,8 @@ Now continue with [Installing a Cluster](#installing-a-cluster) below.
 ## Custom Bundles
 
 You can create an install bundle with everything you need to install OpenShift in a fully disconnected (air-gapped) environment.
+
+`aba bundle` does not write the archive if a registry installer or the mirrored images failed to download. The disconnected host cannot fetch the missing file. The install would fail there, and you would have to come back to this host and create the bundle again. `--arch` does not change that. `aba bundle --light` still leaves the image archives out on purpose.
 
 > **Download ready-made install bundles from: [https://red.ht/disco-easy](https://red.ht/disco-easy) (requires Google account)**
 
@@ -1436,7 +1438,7 @@ Configures OpenShift to use your *internal mirror registry* as the source for Op
 
 ## Custom Manifests for Day-2
 
-You can automatically apply your own Kubernetes manifests during `aba day2` by placing them in the `day2-custom-manifests/` directory within your cluster folder.
+You can automatically apply your own Kubernetes manifests during `aba day2` by placing them in the `day2-custom-manifests/` directory within your cluster folder. `aba upgrade` runs day-2 without them; run `aba day2` after the upgrade completes to apply them.
 
 ```bash
 cd <cluster-name>
@@ -1520,14 +1522,17 @@ When numbered subdirectories (`[0-9]*`) are present, ABA switches to **waved mod
 - Top-level flat files are applied before any waves
 - An optional `.wait` file in a wave directory gates the next wave
 
-The `.wait` file contains `oc wait` arguments, one invocation per line:
+The `.wait` file contains `oc wait` arguments, one invocation per line. Each line is split on whitespace and passed to `oc wait` as is. Shell quoting is not processed, so quotes reach `oc` literally. Empty lines and `#` comment lines are skipped. A whitespace-only line is not skipped and fails the gate. A last line without a trailing newline is ignored, so that gate does not run.
 
 ```bash
 # Wait for the operator deployment to be available (timeout 2 min)
 --for=condition=available deployment/my-operator -n my-namespace --timeout=120s
+
+# Wait for the namespace to become Active (timeout 2 min)
+--for=jsonpath={.status.phase}=Active namespace/my-ns --timeout=120s
 ```
 
-If a wait gate fails, a warning is issued and the next wave continues (non-fatal).
+If a wait gate fails, day-2 stops with an error. Fix the issue and re-run `aba -d <cluster> day2`.
 
 If no numbered subdirectories exist, the flat (legacy) mode is used automatically.
 
@@ -2646,7 +2651,7 @@ Have an idea for a feature or found something that could work better? Create a [
 
 Code that landed from a pull request.
 
-- **Mateusz Slugocki** ([@mateuszslugocki](https://github.com/mateuszslugocki)) — DNS, NTP, and IP preflight ([#22](https://github.com/sjbylo/aba/pull/22)), vSphere preflight ([#25](https://github.com/sjbylo/aba/pull/25)), custom manifests ([#18](https://github.com/sjbylo/aba/pull/18), [#19](https://github.com/sjbylo/aba/pull/19), [#20](https://github.com/sjbylo/aba/pull/20)), bundle directory names ([#13](https://github.com/sjbylo/aba/pull/13)), an empty registry user and day-2 manifest batches ([#40](https://github.com/sjbylo/aba/pull/40)), the mirror self-link ([#51](https://github.com/sjbylo/aba/pull/51)), a list of node IPs ([#52](https://github.com/sjbylo/aba/pull/52)), bare-metal power-off on `aba stop` and `aba kill` ([#53](https://github.com/sjbylo/aba/pull/53)), a public SSH key ([#57](https://github.com/sjbylo/aba/pull/57)), lowercase `imageDigestSources` ([#55](https://github.com/sjbylo/aba/pull/55)), bare-metal MAC guidance ([#56](https://github.com/sjbylo/aba/pull/56)), a warning when mirror.conf names a different registry vendor ([#59](https://github.com/sjbylo/aba/pull/59)), pinning an operator channel ([#61](https://github.com/sjbylo/aba/pull/61)), and leaving the builder's registry login out of a primed bundle ([#54](https://github.com/sjbylo/aba/pull/54)). Initial work, with later review changes: Redfish BMC automation ([#27](https://github.com/sjbylo/aba/pull/27)), primed bundles ([#31](https://github.com/sjbylo/aba/pull/31)), CatalogSources per minor ([#44](https://github.com/sjbylo/aba/pull/44)), and the Quay registry upgrade ([#58](https://github.com/sjbylo/aba/pull/58)).
+- **Mateusz Slugocki** ([@mateuszslugocki](https://github.com/mateuszslugocki)) — DNS, NTP, and IP preflight ([#22](https://github.com/sjbylo/aba/pull/22)), vSphere preflight ([#25](https://github.com/sjbylo/aba/pull/25)), custom manifests ([#18](https://github.com/sjbylo/aba/pull/18), [#19](https://github.com/sjbylo/aba/pull/19), [#20](https://github.com/sjbylo/aba/pull/20)), bundle directory names ([#13](https://github.com/sjbylo/aba/pull/13)), an empty registry user and day-2 manifest batches ([#40](https://github.com/sjbylo/aba/pull/40)), the mirror self-link ([#51](https://github.com/sjbylo/aba/pull/51)), a list of node IPs ([#52](https://github.com/sjbylo/aba/pull/52)), bare-metal power-off on `aba stop` and `aba kill` ([#53](https://github.com/sjbylo/aba/pull/53)), a public SSH key ([#57](https://github.com/sjbylo/aba/pull/57)), lowercase `imageDigestSources` ([#55](https://github.com/sjbylo/aba/pull/55)), bare-metal MAC guidance ([#56](https://github.com/sjbylo/aba/pull/56)), a warning when mirror.conf names a different registry vendor ([#59](https://github.com/sjbylo/aba/pull/59)), pinning an operator channel ([#61](https://github.com/sjbylo/aba/pull/61)), showing why a registry download failed during save ([#62](https://github.com/sjbylo/aba/pull/62)), the day-2 `.wait` line format ([#63](https://github.com/sjbylo/aba/pull/63)), a patch upgrade on Upgradeable=False ([#64](https://github.com/sjbylo/aba/pull/64)), waiting for machine config pools before an upgrade ([#65](https://github.com/sjbylo/aba/pull/65)), and leaving the builder's registry login out of a primed bundle ([#54](https://github.com/sjbylo/aba/pull/54)). Initial work, with later review changes: Redfish BMC automation ([#27](https://github.com/sjbylo/aba/pull/27)), primed bundles ([#31](https://github.com/sjbylo/aba/pull/31)), CatalogSources per minor ([#44](https://github.com/sjbylo/aba/pull/44)), and the Quay registry upgrade ([#58](https://github.com/sjbylo/aba/pull/58)).
 - **Thanh Q Nguyen** ([@trendlabs](https://github.com/trendlabs)) — the initial OKD work ([#50](https://github.com/sjbylo/aba/pull/50)), with later review changes.
 - **Peter** ([@zetti12345](https://github.com/zetti12345)) — Fujitsu iRMC Redfish testing and fixes ([#43](https://github.com/sjbylo/aba/pull/43), [#45](https://github.com/sjbylo/aba/pull/45)).
 - **Kamil Błaż** ([@KamilBlaz](https://github.com/KamilBlaz)) — `oc-mirror --v1` ([#11](https://github.com/sjbylo/aba/pull/11)), the workflow diagram ([#29](https://github.com/sjbylo/aba/pull/29)), and the VM provider seam ([#30](https://github.com/sjbylo/aba/pull/30)).

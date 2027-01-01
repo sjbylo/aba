@@ -30,7 +30,7 @@ fail=0
 _pass() { pass=$(( pass + 1 )); printf "  \033[32mPASS\033[0m  %s\n" "$*"; }
 _fail() { fail=$(( fail + 1 )); printf "  \033[31mFAIL\033[0m  %s\n" "$*"; }
 
-WORKDIR=$(mktemp -d /tmp/repro-catalog-dl-race.XXXXXX)
+WORKDIR=$(mktemp -d "${TMPDIR:-/tmp}/repro-catalog-dl-race.XXXXXX")
 trap 'rm -rf "$WORKDIR"' EXIT
 
 CONFIGS="$WORKDIR/configs"

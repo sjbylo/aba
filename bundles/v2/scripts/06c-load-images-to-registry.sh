@@ -11,6 +11,8 @@ source "$(cd "$(dirname "$0")/.." && pwd)/common.sh"
 int_down
 
 cd "$WORK_TEST_INSTALL/aba"
+# cli-install-all.sh refuses to run unless ABA_ROOT is this tree.
+export ABA_ROOT=$PWD
 
 echo_step "Load images into mirror registry ..."
 

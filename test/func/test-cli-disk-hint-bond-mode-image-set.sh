@@ -12,7 +12,7 @@ fail=0
 _pass() { pass=$(( pass + 1 )); printf "  \033[32mPASS\033[0m  %s\n" "$*"; }
 _fail() { fail=$(( fail + 1 )); printf "  \033[31mFAIL\033[0m  %s\n" "$*"; }
 
-_tmp=$(mktemp -d /tmp/aba-test-cli-XXXXXX)
+_tmp=$(mktemp -d "${TMPDIR:-/tmp}/aba-test-cli-XXXXXX")
 
 # Non-interactive: create-cluster-conf calls edit_file when ask=true
 cp aba.conf aba.conf.test-cli-dh-backup

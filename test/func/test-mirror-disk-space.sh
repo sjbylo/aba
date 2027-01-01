@@ -229,6 +229,7 @@ check "load is plenty" "$disk_load_level" "ok"
 check "save stays quiet when space looks fine" "$disk_save_summary" ""
 check "sync stays quiet when space looks fine" "$disk_sync_summary" ""
 check "load stays quiet when space looks fine" "$disk_load_summary" ""
+check "estimate is shown when space looks fine" "$estimate_size" "~$(disk_amt "$content")"
 check "save is not a warning" "$disk_save_short" "false"
 
 echo "=== save is tight when archive and cache share a volume ==="

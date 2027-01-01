@@ -469,6 +469,14 @@ _tui_mirror_status_shell() {
 	(cd "$ABA_ROOT/mirror" && "$ABA_ROOT/scripts/mirror-status.sh" --shell "$@") 2>/dev/null || true
 }
 
+# Dialog fragment. Empty when the size is unknown. The \n stays for dialog.
+_mirror_size_clause() {
+	local estimate_size=""
+	eval "$(_tui_mirror_status_shell --skip-release-check)"
+	[[ -n "$estimate_size" ]] || return 0
+	printf '%s' "\nEstimated size: ${estimate_size}"
+}
+
 # Stdout of transfer-info.sh --shell for the TUI to eval.
 #
 # Default (no extra arg): if mirror/data/aba-transfer.tar exists, parse the ISC
@@ -564,6 +572,7 @@ _mirror_op_confirm() {
 	# --skip-release-check: confirm dialog doesn't need the live registry probe.
 	local disk_save_summary="" disk_sync_summary="" disk_load_summary=""
 	local disk_save_short=false disk_sync_short=false disk_load_short=false
+	local estimate_size=""
 	local upgrade_path_exists="" upgrade_path_conditional="" upgrade_risks=""
 	local operator_count="" operators=""
 	eval "$(_tui_mirror_status_shell --skip-release-check)"
@@ -624,6 +633,10 @@ _mirror_op_confirm() {
 		elif [[ "$upgrade_path_exists" == "false" ]]; then
 			_summary+="\n\\Z1WARNING: No upgrade path available!\\Zn\n"
 		fi
+	fi
+
+	if [[ -n "$estimate_size" ]]; then
+		_summary+="Estimated size: ${estimate_size}\n"
 	fi
 
 	local _disk_line="" _disk_short=false
@@ -1254,8 +1267,10 @@ How do you want to mirror the upgrade images?" 0 0 0 \
 		1)
 			_ensure_platform_for_upgrade
 			if ! mirror_available; then
+				local _sz
+				_sz=$(_mirror_size_clause)
 				dlg --backtitle "$(ui_backtitle)" --title "$TUI2_TITLE_MIRROR_REQUIRED" \
-					--yesno "Mirror registry is not installed.\n\nA mirror will be installed first, then upgrade images will be synced.\n\nContinue?" 0 0
+					--yesno "Mirror registry is not installed.\n\nA mirror will be installed first, then upgrade images will be synced.${_sz}\n\nContinue?" 0 0
 				[[ $? -ne 0 ]] && return 1
 				_mirror_config_review || return 1
 				_tui_install_mirror "Install Mirror" || return 1

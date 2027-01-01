@@ -12,7 +12,7 @@ fail=0
 _pass() { pass=$(( pass + 1 )); printf '  PASS  %s\n' "$*"; }
 _fail() { fail=$(( fail + 1 )); printf '  FAIL  %s\n' "$*"; }
 
-WORK=$(mktemp -d /tmp/aba-bmc-poweroff.XXXXXX)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/aba-bmc-poweroff.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 CL=$WORK/cluster
 mkdir -p "$WORK/bin" "$CL"

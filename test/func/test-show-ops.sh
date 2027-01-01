@@ -82,7 +82,7 @@ _count_ops() {
 
 # --- Backup & restore ---
 
-_backup_dir=$(mktemp -d /tmp/test-show-ops.XXXXXX)
+_backup_dir=$(mktemp -d "${TMPDIR:-/tmp}/test-show-ops.XXXXXX")
 
 _restore_all() {
 	# Restore .index/ files

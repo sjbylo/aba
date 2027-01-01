@@ -104,6 +104,7 @@ expected_keys=(
 	disk_load_summary
 	disk_load_short
 	disk_load_level
+	estimate_size
 )
 
 for key in "${expected_keys[@]}"; do

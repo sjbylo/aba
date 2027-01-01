@@ -1,7 +1,9 @@
 #!/bin/bash
 # Test: upgrade pre-flight re-reads ClusterVersion without parsing oc text
 # Regression: Upgradeable=False right after day2 clears on the next read.
-# A condition that stays False, including AdminAckRequired, still aborts.
+# A condition that stays False, including AdminAckRequired, still aborts
+# a minor update. A patch update passes unless spec.overrides has an
+# unmanaged entry.
 # Tier: unit (no network; oc is a stub)
 
 cd "$(dirname "$0")/../.." || exit 1
@@ -105,12 +107,14 @@ aba_warn() { echo "WARN: $*"; }
 aba_success() { echo "OK: $*"; }
 aba_abort() { echo "ABORT: $*"; exit 1; }
 opt_force="${OPT_FORCE:-}"
+current_ver="$CUR"
+target_ver="$TGT"
 oc() {
 	local n
 	n=$(cat "$COUNT")
 	n=$(( n + 1 ))
 	echo "$n" > "$COUNT"
-	if [ "${OC_FAIL:-}" = 1 ]; then
+	if [ "${OC_FAIL:-}" = 1 ] || { [ "${OC_FAIL_FIRST:-}" = 1 ] && [ "$n" -eq 1 ]; }; then
 		echo "oc: connection refused" >&2
 		return 1
 	fi
@@ -131,7 +135,9 @@ chmod +x "$TMP/harness.sh"
 _run() {
 	local seq="$1" interval="$2" max="$3" force="$4" oc_fail="${5:-}"
 	echo 0 > "$TMP/count"
-	RUN_OUT=$(SEQ="$seq" COUNT="$TMP/count" INTERVAL="$interval" MAX="$max" OPT_FORCE="$force" OC_FAIL="$oc_fail" bash "$TMP/harness.sh" 2>&1) && RUN_RC=0 || RUN_RC=$?
+	# Cross-minor by default: tests 1-7 cover a minor update.
+	RUN_OUT=$(SEQ="$seq" COUNT="$TMP/count" INTERVAL="$interval" MAX="$max" OPT_FORCE="$force" OC_FAIL="$oc_fail" \
+		OC_FAIL_FIRST="${OC_FAIL_FIRST:-}" CUR="${CUR:-4.21.5}" TGT="${TGT:-4.22.3}" bash "$TMP/harness.sh" 2>&1) && RUN_RC=0 || RUN_RC=$?
 	RUN_CALLS=$(cat "$TMP/count")
 }
 
@@ -216,6 +222,63 @@ if [ "$RUN_RC" -eq 0 ] && echo "$RUN_OUT" | grep -q 'GATE_OK' \
 	_pass "oc failure retried then continued (calls=$RUN_CALLS)"
 else
 	_fail "oc failure aborted (rc=$RUN_RC calls=$RUN_CALLS)"
+	echo "$RUN_OUT"
+fi
+
+# --- Patch update: the CVO does not block it on Upgradeable=False ---
+echo "Test 8: patch update passes Upgradeable=False on the first read"
+for _reason in ClusterOperatorsNotUpgradeable AdminAckRequired; do
+	mkdir -p "$TMP/patch-$_reason"
+	_cv_json False "$_reason" "not upgradeable" > "$TMP/patch-$_reason/last.json"
+	CUR=4.22.13 TGT=4.22.25 _run "$TMP/patch-$_reason" 1 3 ""
+	if [ "$RUN_RC" -eq 0 ] && echo "$RUN_OUT" | grep -q 'GATE_OK' \
+		&& ! echo "$RUN_OUT" | grep -q 'retrying in' \
+		&& [ "$RUN_CALLS" -eq 1 ]; then
+		_pass "patch update with $_reason did not wait (calls=$RUN_CALLS)"
+	else
+		_fail "patch update with $_reason waited or aborted (rc=$RUN_RC calls=$RUN_CALLS)"
+		echo "$RUN_OUT"
+	fi
+done
+
+# --- Patch update after an API blip: the next good read exempts it ---
+echo "Test 8a: patch update after a failed read does not abort"
+CUR=4.22.13 TGT=4.22.25 OC_FAIL_FIRST=1 _run "$TMP/patch-ClusterOperatorsNotUpgradeable" 0 3 ""
+if [ "$RUN_RC" -eq 0 ] && echo "$RUN_OUT" | grep -q 'GATE_OK' \
+	&& ! echo "$RUN_OUT" | grep -q '^ABORT:' \
+	&& [ "$RUN_CALLS" -eq 2 ]; then
+	_pass "patch update passed on the read after the blip (calls=$RUN_CALLS)"
+else
+	_fail "patch update after a blip aborted or waited (rc=$RUN_RC calls=$RUN_CALLS)"
+	echo "$RUN_OUT"
+fi
+
+# --- Patch update with an unmanaged override: the CVO blocks it up to 4.21 ---
+echo "Test 8b: patch update with an unmanaged override still aborts"
+mkdir -p "$TMP/override"
+_cv_json False ClusterVersionOverridesSet "overrides set" \
+	| jq '.spec.overrides=[{kind:"Deployment",group:"apps",namespace:"x",name:"y",unmanaged:true}]' \
+	> "$TMP/override/last.json"
+CUR=4.22.13 TGT=4.22.25 _run "$TMP/override" 0 2 ""
+if [ "$RUN_RC" -eq 1 ] && echo "$RUN_OUT" | grep -q 'ABORT:' \
+	&& echo "$RUN_OUT" | grep -q 'ClusterVersionOverridesSet'; then
+	_pass "unmanaged override aborted the patch update (calls=$RUN_CALLS)"
+else
+	_fail "unmanaged override did not abort (rc=$RUN_RC calls=$RUN_CALLS)"
+	echo "$RUN_OUT"
+fi
+
+# A managed override (unmanaged:false) does not block a patch update.
+mkdir -p "$TMP/override-managed"
+_cv_json False ClusterOperatorsNotUpgradeable "not upgradeable" \
+	| jq '.spec.overrides=[{kind:"Deployment",group:"apps",namespace:"x",name:"y",unmanaged:false}]' \
+	> "$TMP/override-managed/last.json"
+CUR=4.22.13 TGT=4.22.25 _run "$TMP/override-managed" 0 2 ""
+if [ "$RUN_RC" -eq 0 ] && echo "$RUN_OUT" | grep -q 'GATE_OK' \
+	&& [ "$RUN_CALLS" -eq 1 ]; then
+	_pass "managed override did not block the patch update (calls=$RUN_CALLS)"
+else
+	_fail "managed override blocked the patch update (rc=$RUN_RC calls=$RUN_CALLS)"
 	echo "$RUN_OUT"
 fi
 

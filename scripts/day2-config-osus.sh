@@ -143,6 +143,13 @@ _osus_wait_for_csv() {
 	return 0
 }
 
+# Name of a Succeeded CSV in this namespace, or empty.
+# A working operator is enough. Do not install a second one over it.
+_osus_working_csv() {
+	oc get csv -n "$NAMESPACE" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.phase}{"\n"}{end}' 2>/dev/null \
+		| awk '$2 == "Succeeded" { print $1; exit }' || true
+}
+
 #####################
 aba_info "Accessing the cluster ..."
 
@@ -161,7 +168,7 @@ if ! oc get catalogsource -n openshift-marketplace -o name 2>/dev/null | grep -q
 	aba_warn "No CatalogSources found in OperatorHub." \
 		"'aba day2' must run first to configure OperatorHub before OSUS can be installed."
 	if ask "Run 'aba day2' now"; then
-		"$ABA_ROOT/scripts/day2.sh" || exit 1
+		"$ABA_ROOT/scripts/day2.sh" "$@" || exit 1
 	else
 		aba_abort "Cannot install OSUS without CatalogSources. Run 'aba day2' first."
 	fi
@@ -230,26 +237,32 @@ else
 fi
 
 #####################
-# Pre-flight: if the OSUS operator is already installed and healthy, skip to deployment.
-# If the subscription exists but is not healthy/complete (previous failed attempt, stuck,
-# etc.), clean up so we can start fresh. This makes the script safely re-runnable.
+# Pre-flight: a Succeeded CSV means the operator is already installed, whichever
+# subscription owns it. Do not add another. Otherwise, if our subscription is
+# missing its CSV or the CSV is not Succeeded, clean up and install again.
 _osus_installed=
-_existing_csv=$(oc get sub update-service-subscription -n $NAMESPACE -o jsonpath='{.status.installedCSV}' 2>/dev/null || true)
-if [ "$_existing_csv" ]; then
-	_csv_phase=$(oc get csv "$_existing_csv" -n $NAMESPACE -o jsonpath='{.status.phase}' || true)
-	if [ "$_csv_phase" = "Succeeded" ]; then
-		aba_info "OSUS operator already installed ($_existing_csv) -- skipping to deployment"
-		_osus_installed=1
-	else
-		aba_info "OSUS subscription not healthy/complete (CSV=$_existing_csv, phase=$_csv_phase) -- cleaning up"
+_working_csv=$(_osus_working_csv)
+if [ -n "$_working_csv" ]; then
+	aba_info "OSUS operator already installed ($_working_csv) -- skipping to deployment"
+	_osus_installed=1
+else
+	_existing_csv=$(oc get sub update-service-subscription -n $NAMESPACE -o jsonpath='{.status.installedCSV}' 2>/dev/null || true)
+	if [ "$_existing_csv" ]; then
+		_csv_phase=$(oc get csv "$_existing_csv" -n $NAMESPACE -o jsonpath='{.status.phase}' || true)
+		if [ "$_csv_phase" = "Succeeded" ]; then
+			aba_info "OSUS operator already installed ($_existing_csv) -- skipping to deployment"
+			_osus_installed=1
+		else
+			aba_info "OSUS subscription not healthy/complete (CSV=$_existing_csv, phase=$_csv_phase) -- cleaning up"
+			_osus_log
+			_osus_cleanup_sub
+		fi
+	elif oc get sub update-service-subscription -n $NAMESPACE >/dev/null 2>&1; then
+		# Subscription exists but has no installedCSV at all (stuck/failed)
+		aba_info "OSUS subscription exists but has no installedCSV -- cleaning up"
 		_osus_log
 		_osus_cleanup_sub
 	fi
-elif oc get sub update-service-subscription -n $NAMESPACE >/dev/null 2>&1; then
-	# Subscription exists but has no installedCSV at all (stuck/failed)
-	aba_info "OSUS subscription exists but has no installedCSV -- cleaning up"
-	_osus_log
-	_osus_cleanup_sub
 fi
 
 #####################

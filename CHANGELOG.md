@@ -1,4 +1,30 @@
-## [Unreleased](https://github.com/sjbylo/aba/compare/v1.5.1...HEAD)
+## [Unreleased](https://github.com/sjbylo/aba/compare/v1.5.2...HEAD)
+
+---
+
+## [1.5.2](https://github.com/sjbylo/aba/releases/tag/v1.5.2) - 2027-01-02
+
+An upgrade waits for the nodes to settle, a patch update proceeds when Upgradeable=False, and a failed VMware create is retried.
+
+
+### Changed
+
+- **Save, sync, and load show the estimated size before they start** — The confirm and the command line show it when free space is comfortable. A direct or proxy install shows the release download size. A Quay installer download shows the tarball size. After a failure, the dialog names the command to run next. After save, sync, load, or a finished install, it names the next command.
+- **Quay installs use mirror-registry 2.0.14** — The download stays pinned. `latest` is still 3.0.0, the OMR installer, which rejects `--quayHostname`.
+- **`aba upgrade` leaves custom day-2 manifests for later** — Mirror configuration still runs. Files in `day2-custom-manifests/` are applied by `aba day2` after the upgrade. Before the upgrade starts, MachineConfigPools must be updated. A degraded pool, or an interrupted wait, stops the upgrade. `--force` skips the wait. `--skip-day2` skips day-2 and that wait. Contributed by [Mateusz Slugocki](https://github.com/mateuszslugocki) (@mateuszslugocki) in [#65](https://github.com/sjbylo/aba/pull/65).
+- **A `.wait` line is split on whitespace and passed to `oc wait`** — Quotes stay literal. Empty lines and `#` comments are skipped. A whitespace-only line fails the gate. A last line with no newline does not run. A failed gate stops day-2. Contributed by [Mateusz Slugocki](https://github.com/mateuszslugocki) (@mateuszslugocki) in [#63](https://github.com/sjbylo/aba/pull/63).
+- **An install bundle records its title** — `README.txt` and the build log show the long name, such as `OpenShift + OCP Virtualization + ODF`. The directory name stays short (`virt`).
+
+### Fixed
+
+- **`aba install` of OMR stops on RHEL 8 before the download and before DNS** — The host that will run the installer is checked. RHEL 9 and RHEL 10 continue. `aba save` and `aba bundle` still download the image, so a RHEL 8 host can build a bundle for a host that runs it on RHEL 9 or 10. On RHEL 8, install the Quay mirror registry.
+- **A crashed CLI download's temporary file is removed before the next download** — The file name carries the process id. A process that is still running keeps its file. An extract directory is left alone.
+- **A patch upgrade proceeds when Upgradeable=False** — The target is the same minor, and ClusterVersion has no unmanaged override. AdminAckRequired still blocks a minor update. An unmanaged override still blocks the patch. `--force` is the bypass. Contributed by [Mateusz Slugocki](https://github.com/mateuszslugocki) (@mateuszslugocki) in [#64](https://github.com/sjbylo/aba/pull/64).
+- **`aba bundle` stops when the Quay tarball, the Docker image, or the OMR image did not download** — `aba bundle --arch` does the same. The bundle is not written. The disconnected host cannot fetch a missing file, so a partial archive would fail there and have to be created again.
+- **`aba save` stops when `reg_vendor=omr` and this machine's OMR image did not download** — `aba save --arch` for another architecture still warns and continues. A missing Docker image still warns. A missing Quay tarball still stops the save, except on aarch64. The end of the failed download log is printed. Contributed by [Mateusz Slugocki](https://github.com/mateuszslugocki) (@mateuszslugocki) in [#62](https://github.com/sjbylo/aba/pull/62).
+- **`aba day2-osus` skips the install when a Succeeded CSV is already in the namespace** — A second OperatorGroup is not added over a working operator.
+- **A failed VMware ISO upload or VM create is not marked done** — The next run retries it. Create stops when the hypervisor cannot be reached. A leftover datastore directory for that VM is removed first. A VM whose file is not `name/name.vmx` is destroyed, and the create stops.
+- **Bare-metal sim delete stops when the VM list cannot be read** — A failed search is not treated as an empty host. On standalone ESXi, the datacenter and cluster names in `vmware.conf` are not used for that search. A destroy that fails stops the script.
 
 ---
 

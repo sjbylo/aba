@@ -23,7 +23,7 @@ _pass() { pass=$(( pass + 1 )); printf "  \033[32mPASS\033[0m  %s\n" "$*"; }
 _fail() { fail=$(( fail + 1 )); printf "  \033[31mFAIL\033[0m  %s\n" "$*"; }
 _skip() { skip=$(( skip + 1 )); printf "  \033[33mSKIP\033[0m  %s\n" "$*"; }
 
-WORK=$(mktemp -d /tmp/aba-arch-bins.XXXXXX)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/aba-arch-bins.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/tree/cli" "$WORK/tree/mirror" "$WORK/home" "$WORK/stage"
 ln -s "$PWD/aba.conf" "$WORK/tree/aba.conf"
@@ -105,11 +105,93 @@ _artifact_urls() {
 	esac
 }
 
+# Verified downloads from an earlier run of this test. The Make recipe checks
+# the checksum once. A later run copies that file back when its sha256 still
+# matches, so a CDN blip does not fail a file this host already verified.
+# The cache lives under the real home, not the temp HOME this test exports.
+_dl_cache() {
+	if [ -z "${_DL_CACHE:-}" ]; then
+		_DL_CACHE="$(getent passwd "$(id -un)" | awk -F: '{print $6}')/.aba/func-isolate/dl-cache"
+		mkdir -p "$_DL_CACHE"
+	fi
+	printf '%s' "$_DL_CACHE"
+}
+
+# url and output path, one per line. Captured while the outputs are absent,
+# because Make prints a recipe only when the file is missing.
+_plan_outputs() {
+	local dir="$1" uname_arch="$2"
+	shift 2
+	make -C "$dir" -n --no-print-directory PLAIN_OUTPUT=1 arch="$uname_arch" "$@" 2>/dev/null \
+		| python3 -c '
+import re, sys
+text = sys.stdin.read()
+urls = re.findall(r"-o \$_tmp -L (https://\S+)", text)
+files = re.findall(r"mv \$_tmp (\S+)", text)
+for url, name in zip(urls, files):
+    print(url)
+    print(name)
+for match in re.finditer(r"-o (?!\$_tmp)(\S+) (https://\S+)", text):
+    dest, url = match.group(1), match.group(2)
+    if dest.endswith(".sha256") or dest.endswith(".sha256sum"):
+        continue
+    print(url)
+    print(dest)
+' || true
+}
+
+_cache_dest() {
+	local dir="$1" file="$2"
+	case "$file" in
+		/*) printf '%s' "$file" ;;
+		*) printf '%s' "$dir/$file" ;;
+	esac
+}
+
+_seed_plan() {
+	local dir="$1" plan="$2" url file key src sum dest cache
+	cache=$(_dl_cache)
+	while read -r url && read -r file; do
+		[ -n "$url" ] && [ -n "$file" ] || continue
+		key=$(printf '%s' "$url" | sha256sum | awk '{print $1}')
+		src="$cache/$key"
+		[ -s "$src" ] && [ -f "$src.sha" ] || continue
+		sum=$(sha256sum "$src" | awk '{print $1}')
+		[ "$sum" = "$(cat "$src.sha")" ] || continue
+		dest=$(_cache_dest "$dir" "$file")
+		mkdir -p "$(dirname "$dest")"
+		cp -p "$src" "$dest"
+		echo "cache hit $(basename "$dest")"
+	done <<EOF
+$plan
+EOF
+}
+
+_store_plan() {
+	local dir="$1" plan="$2" url file key dest cache sum
+	cache=$(_dl_cache)
+	while read -r url && read -r file; do
+		[ -n "$url" ] && [ -n "$file" ] || continue
+		dest=$(_cache_dest "$dir" "$file")
+		[ -s "$dest" ] || continue
+		key=$(printf '%s' "$url" | sha256sum | awk '{print $1}')
+		sum=$(sha256sum "$dest" | awk '{print $1}')
+		cp -p "$dest" "$cache/$key"
+		printf '%s\n' "$sum" > "$cache/$key.sha"
+	done <<EOF
+$plan
+EOF
+}
+
 # Download one Make target. Checksum verification is inside the recipe.
+# A cache hit skips that recipe; the ELF checks below still run.
 _make_download() {
-	local dir="$1" uname_arch="$2" target="$3"
+	local dir="$1" uname_arch="$2" target="$3" plan
 	echo "--- $uname_arch $target ---"
+	plan=$(_plan_outputs "$dir" "$uname_arch" "$target")
+	_seed_plan "$dir" "$plan"
 	if make -C "$dir" --no-print-directory PLAIN_OUTPUT=1 arch="$uname_arch" "$target"; then
+		_store_plan "$dir" "$plan"
 		return 0
 	fi
 	_fail "$uname_arch $target download+verify"
@@ -142,6 +224,9 @@ _check_elf() {
 	if [ "$uname_arch" = "$HOST" ]; then
 		if _runs "$bin"; then
 			_pass "$label ($uname_arch, runs)"
+		elif ldd "$bin" 2>&1 | grep -q 'not found'; then
+			# Right CPU, wrong C library: a RHEL 9 build on a RHEL 8 pool.
+			_pass "$label ($uname_arch ELF, different userspace)"
 		else
 			_fail "$label ($uname_arch ELF ok, did not run)"
 		fi
@@ -269,7 +354,11 @@ _cli_one() {
 	if [ "$n_ok" -eq "$n_all" ]; then
 		files=("$target")
 	fi
+	local plan
+	plan=$(_plan_outputs "$CLI" "$uname_arch" "${files[@]}")
+	_seed_plan "$CLI" "$plan"
 	if make -C "$CLI" --no-print-directory PLAIN_OUTPUT=1 arch="$uname_arch" "${files[@]}"; then
+		_store_plan "$CLI" "$plan"
 		_check_downloaded "$CLI" "$uname_arch"
 		return 0
 	fi

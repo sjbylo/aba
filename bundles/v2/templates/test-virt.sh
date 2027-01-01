@@ -252,3 +252,7 @@ result_out "VM boot source (centos-stream9 via mirror) start: ok"
 
 echo_step "Cleaning up boot source test VM"
 oc delete project test-virt-bootsource --wait=false
+# oc new-project leaves the current project on this namespace. The next
+# test lists package manifests in the current project, which is empty
+# once this project is deleted.
+oc project default

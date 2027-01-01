@@ -21,7 +21,7 @@ trap - ERR
 VERBOSE=0
 [[ "${1:-}" == "-v" ]] && VERBOSE=1
 
-TMPDIR_TEST=$(mktemp -d /tmp/aba-wait-test.XXXXXX)
+TMPDIR_TEST=$(mktemp -d "${TMPDIR:-/tmp}/aba-wait-test.XXXXXX")
 trap 'rm -rf "$TMPDIR_TEST"' EXIT
 
 PASS=0

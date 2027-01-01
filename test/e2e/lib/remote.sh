@@ -10,8 +10,28 @@
 
 # SSH options: suppress host-key noise, fail fast, non-interactive, keepalive.
 # ControlMaster reuses connections — cuts deploy from ~80 SSH handshakes to ~8.
-_E2E_SSH_CONTROL_DIR="/tmp/.e2e-ssh-$$"
+# Sockets live under one directory. A dead process's directory is removed
+# once ControlPersist (120s) has passed, so /tmp does not fill with ssh-*.
+_E2E_SSH_PARENT="/tmp/aba-e2e"
+_E2E_SSH_CONTROL_DIR="${_E2E_SSH_PARENT}/ssh-$$"
 mkdir -p "$_E2E_SSH_CONTROL_DIR" 2>/dev/null
+_e2e_ssh_reap_stale() {
+	local d pid now mtime
+	now=$(date +%s)
+	for d in "${_E2E_SSH_PARENT}"/ssh-* /tmp/.e2e-ssh-*; do
+		[ -d "$d" ] || continue
+		pid=${d##*-}
+		case "$pid" in
+			''|*[!0-9]*) continue ;;
+		esac
+		[ "$pid" = "$$" ] && continue
+		[ -d "/proc/$pid" ] && continue
+		mtime=$(stat -c %Y "$d" 2>/dev/null) || continue
+		[ $(( now - mtime )) -gt 180 ] || continue
+		rm -rf "$d"
+	done
+}
+_e2e_ssh_reap_stale
 _E2E_SSH_OPTS="-o LogLevel=ERROR -o ConnectTimeout=30 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ControlMaster=auto -o ControlPath=${_E2E_SSH_CONTROL_DIR}/%r@%h:%p -o ControlPersist=120"
 
 # Close pool-lock fds so child processes don't inherit (and hold) the flocks.

@@ -10,7 +10,8 @@
 #            repo file. govc on PATH or in ~/bin.
 # PRODUCES:  Nothing. The named VMs and their vCenter folder are gone.
 # SIDE EFFECTS: Does NOT touch Make stamps, the cluster directory, or DNS.
-# IDEMPOTENT: Yes. Missing VMs are success.
+# IDEMPOTENT: Yes. Missing VMs are success. A failed govc inventory
+# search is not "no VMs" and exits non-zero.
 #
 # Usage:
 #   tools/bm-sim-delete.sh                 # cluster dir = cwd
@@ -92,7 +93,35 @@ if ! command -v govc >/dev/null 2>&1; then
 	exit 1
 fi
 
+# Template defaults (GOVC_DATACENTER=Datacenter, GOVC_CLUSTER=Cluster) make
+# govc about and govc find fail on standalone ESXi. An empty find used to
+# exit 0, so the VMs stayed up and the next cluster saw their IPs as in use.
+# Same reason normalize-vmware-conf clears these before HostAgent detection.
+_saved_dc="${GOVC_DATACENTER:-}"
+_saved_cl="${GOVC_CLUSTER:-}"
+unset GOVC_DATACENTER GOVC_CLUSTER
+if ! _about=$(govc about 2>&1); then
+	echo "Error: govc about failed; refusing to treat that as no VMs" >&2
+	printf '%s\n' "$_about" >&2
+	exit 1
+fi
+if ! printf '%s\n' "$_about" | grep -q "^API type:.*HostAgent$"; then
+	GOVC_DATACENTER="$_saved_dc"
+	GOVC_CLUSTER="$_saved_cl"
+	export GOVC_DATACENTER GOVC_CLUSTER
+fi
+
 echo "[ABA] BM sim: delete VMs for $CLUSTER_NAME"
+
+_find_out=$(mktemp)
+_find_err=$(mktemp)
+if ! govc find / -type m >"$_find_out" 2>"$_find_err"; then
+	echo "Error: govc find failed; refusing to treat that as no VMs" >&2
+	cat "$_find_err" >&2
+	rm -f "$_find_out" "$_find_err"
+	exit 1
+fi
+rm -f "$_find_err"
 
 found=0
 while IFS= read -r vm; do
@@ -102,12 +131,18 @@ while IFS= read -r vm; do
 		"$CLUSTER_NAME"|"$CLUSTER_NAME"-*)
 			found=1
 			echo "[ABA] BM sim: power off $vm"
+			# Already powered off is fine. A destroy that fails is not.
 			govc vm.power -off -force "$vm" || true
 			echo "[ABA] BM sim: destroy $vm"
-			govc vm.destroy "$vm" || true
+			if ! govc vm.destroy "$vm"; then
+				echo "Error: destroy failed for $vm" >&2
+				rm -f "$_find_out"
+				exit 1
+			fi
 			;;
 	esac
-done < <(govc find / -type m 2>/dev/null || true)
+done < "$_find_out"
+rm -f "$_find_out"
 
 if [ -n "${VC_FOLDER:-}" ]; then
 	govc object.destroy "${VC_FOLDER}/${CLUSTER_NAME}" >/dev/null 2>&1 || true

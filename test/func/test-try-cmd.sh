@@ -57,7 +57,7 @@ assert_not_contains() {
 }
 
 # Helper: a command that fails N times then succeeds
-_fail_counter_file=$(mktemp /tmp/try-cmd-test.XXXXXX)
+_fail_counter_file=$(mktemp "${TMPDIR:-/tmp}/try-cmd-test.XXXXXX")
 trap 'rm -f "$_fail_counter_file"' EXIT
 
 _reset_fail_counter() {
@@ -104,7 +104,7 @@ out=$(try_cmd -n 3 -d 0 -m "flaky-op" -- bash -c "$(declare -f _cmd_fail_n_times
 # Reset and use a simpler mechanism.
 
 # Use a temp file as a counter directly
-_tc_file=$(mktemp /tmp/try-cmd-tc.XXXXXX)
+_tc_file=$(mktemp "${TMPDIR:-/tmp}/try-cmd-tc.XXXXXX")
 echo 0 > "$_tc_file"
 rc=0
 out=$(try_cmd -n 3 -d 0 -m "flaky-op" -- bash -c '
@@ -166,7 +166,7 @@ assert_contains "label is command name in failure" "false" "$out"
 
 # ── 9. Increasing backoff (-D) ──────────────────────────────────────
 echo "Test 9: Increasing backoff (-D) timing"
-_tc_file2=$(mktemp /tmp/try-cmd-tc2.XXXXXX)
+_tc_file2=$(mktemp "${TMPDIR:-/tmp}/try-cmd-tc2.XXXXXX")
 : > "$_tc_file2"
 start_time=$(date +%s)
 rc=0
@@ -222,7 +222,7 @@ assert_contains "command ran correctly" "hello" "$out"
 
 # ── 14. Command with arguments containing spaces ────────────────────
 echo "Test 14: Command with spaces in args"
-_tc_file3=$(mktemp /tmp/try-cmd-tc3.XXXXXX)
+_tc_file3=$(mktemp "${TMPDIR:-/tmp}/try-cmd-tc3.XXXXXX")
 rc=0
 try_cmd -Q -n 1 -- bash -c "echo 'hello world' > '$_tc_file3'" || rc=$?
 result=$(< "$_tc_file3")

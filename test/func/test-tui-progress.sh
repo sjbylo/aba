@@ -137,6 +137,20 @@ if [ "${#_tp_nexts[@]}" -ne 1 ]; then
 fi
 echo "PASS: NEXT event parsed"
 
+_tp_parse_event "THEN|aba -d <cluster> day2"
+if [ "${#_tp_thens[@]}" -ne 1 ] || [ "${_tp_thens[0]}" != "aba -d <cluster> day2" ]; then
+	echo "FAIL: THEN event not parsed"
+	exit 1
+fi
+echo "PASS: THEN event parsed"
+
+_extra=$(_tp_next_block)
+if ! printf '%s' "$_extra" | grep -q 'aba -d mirror sync'; then
+	echo "FAIL: next block did not name the command"
+	exit 1
+fi
+echo "PASS: next block names the command"
+
 echo
 echo "=== Test 5: auto-complete logic ==="
 _tp_status=()
@@ -270,6 +284,33 @@ if [ "$outcome" != "success" ]; then
 	exit 1
 fi
 echo "PASS: No-op plus Succeeded is a successful run"
+
+echo
+echo "=== Test: aba_abort --next reaches the progress dialog ==="
+_tmpdir=$(mktemp -d)
+_fifo="$_tmpdir/progress"
+mkfifo "$_fifo"
+exec 8<>"$_fifo"
+export ABA_PROGRESS_FIFO="$_fifo"
+( aba_abort --next "aba mon" "install stopped" >/dev/null 2>&1 ) || true
+_got=""
+while read -t 0.1 -r -u 8 _line; do
+	_got="${_got}${_line}"$'\n'
+done
+exec 8>&-
+rm -rf "$_tmpdir"
+unset ABA_PROGRESS_FIFO
+if ! printf '%s' "$_got" | grep -q 'NEXT|aba mon'; then
+	echo "FAIL: aba_abort did not emit NEXT|aba mon"
+	echo "$_got"
+	exit 1
+fi
+if ! printf '%s' "$_got" | grep -q 'ERROR|install stopped'; then
+	echo "FAIL: aba_abort did not emit ERROR"
+	echo "$_got"
+	exit 1
+fi
+echo "PASS: aba_abort --next emits NEXT and ERROR"
 
 echo
 echo "======================================="

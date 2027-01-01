@@ -358,7 +358,7 @@ if [ ! "$upgrade_already_running" ]; then
 	if [ ! "$opt_skip_day2" ]; then
 		aba_progress "DONE|ug_preflight"
 		aba_info "Running 'aba day2' to apply mirror resources, signatures, and catalog sources ..."
-		"$ABA_ROOT/scripts/day2.sh" || exit 1
+		"$ABA_ROOT/scripts/day2.sh" --skip-manifests || exit 1
 	else
 		aba_progress "DONE|ug_preflight"
 		aba_warn "--skip-day2 specified. Skipping day2 configuration — upgrade may fail without signatures or mirror configuration."
@@ -388,25 +388,37 @@ if [ ! "$upgrade_already_running" ]; then
 	fi
 
 	# Read ClusterVersion.
-	# Return 0 and set _cv_upgradeable / _cv_upg_msg when Upgradeable=False.
-	# Return 1 when the object was read and that condition is not False.
+	# Return 0 and set _cv_upgradeable / _cv_upg_msg when Upgradeable=False
+	# blocks this update.
+	# Return 1 when the object was read and that condition is not False, or
+	# it is False but this is a patch update without an unmanaged override.
 	# Return 2 when oc or jq could not be read. A previous reason stays.
 	# The message is stored for the abort text. It is not inspected.
 	_cv_read_upgradeable() {
-		local json reason
+		local json reason unmanaged
 		json=$(oc get clusterversion version -o json 2>/dev/null) || return 2
 		[ -n "$json" ] || return 2
 		reason=$(printf '%s\n' "$json" | jq -r '.status.conditions[] | select(.type=="Upgradeable" and .status=="False") | .reason // "unknown"' 2>/dev/null) || return 2
 		if [ -z "$reason" ]; then
 			return 1
 		fi
+		# On Upgradeable=False the CVO allows a patch update. The exception is
+		# an unmanaged entry in spec.overrides: the CVO blocks on it up to
+		# 4.21 and only warns from 4.22. Stop for it on every version.
+		if [ "$(_ver_minor "$current_ver")" = "$(_ver_minor "$target_ver")" ]; then
+			unmanaged=$(printf '%s\n' "$json" | jq -r '[.spec.overrides[]? | select(.unmanaged == true)] | length' 2>/dev/null) || return 2
+			if [ "$unmanaged" = 0 ]; then
+				aba_debug "Patch update: Upgradeable=False blocks only minor or major updates"
+				return 1
+			fi
+		fi
 		_cv_upgradeable=$reason
 		_cv_upg_msg=$(printf '%s\n' "$json" | jq -r '.status.conditions[] | select(.type=="Upgradeable" and .status=="False") | .message // ""' 2>/dev/null) || _cv_upg_msg=""
 		return 0
 	}
 
-	# try_cmd stops when this returns 0. Upgradeable=False and an unreadable
-	# API both return 1 so the same wait covers both.
+	# try_cmd stops when this returns 0. A blocking Upgradeable=False and an
+	# unreadable API both return 1 so the same wait covers both.
 	_cv_upgradeable_ready() {
 		local rc=0
 		_cv_read_upgradeable || rc=$?
@@ -414,7 +426,8 @@ if [ ! "$upgrade_already_running" ]; then
 	}
 
 	# Warn, wait out a transient Upgradeable=False, or abort.
-	# --force is the only bypass and does not wait.
+	# A patch update passes (see _cv_read_upgradeable). Otherwise --force is
+	# the only bypass and does not wait.
 	# Do not --auto-yes here: ask=false must not bypass admin-ack /
 	# Upgradeable=False gates. Use --force to proceed intentionally.
 	# Do not decide this by reading oc output. Matching
@@ -422,7 +435,7 @@ if [ ! "$upgrade_already_running" ]; then
 	# "context deadline exceeded", "connection refused", a TLS handshake
 	# error) is too weak and can break when the wording changes.
 	# try_cmd re-reads ClusterVersion every 15 seconds (13 attempts, 3 minutes).
-	# Anything still False when that wait ends, including AdminAckRequired,
+	# Anything still blocking when that wait ends, including AdminAckRequired,
 	# is a hard stop.
 	# Usage: cluster_upgrade_upgradeable_gate [delay_seconds] [attempts]
 	cluster_upgrade_upgradeable_gate() {
@@ -470,7 +483,7 @@ if [ ! "$upgrade_already_running" ]; then
 	fi
 
 	# Re-reads ClusterVersion. A False that clears is the post-day2 API blip.
-	# A False that remains is a hard stop. See cluster_upgrade_upgradeable_gate.
+	# A blocking False that remains is a hard stop. See cluster_upgrade_upgradeable_gate.
 	cluster_upgrade_upgradeable_gate
 
 	# Pre-flight: check if target version is an available upgrade.
@@ -529,7 +542,7 @@ if [ ! "$upgrade_already_running" ]; then
 			echo
 			aba_info "The 'cincinnati-operator' package is available in OperatorHub."
 			if ask "Install OSUS (OpenShift Update Service) now before upgrading (recommended)"; then
-				"$ABA_ROOT/scripts/day2-config-osus.sh" || exit 1
+				"$ABA_ROOT/scripts/day2-config-osus.sh" --skip-manifests || exit 1
 				osus_upstream=$(oc get clusterversion version \
 					-o jsonpath='{.spec.upstream}' 2>/dev/null) || true
 				if [ "$osus_upstream" ]; then
@@ -598,9 +611,64 @@ if [ ! "$upgrade_already_running" ]; then
 		upgrade_cmd="$upgrade_cmd --allow-not-recommended"
 	fi
 
+	# Every non-paused pool is updated and healthy. An oc failure, an empty list
+	# or an unknown state is not ready. oc errors stay visible: they are the cause.
+	_mcp_ready() {
+		local json
+		json=$(oc get mcp -o json --request-timeout=20s) || return 1
+		printf '%s\n' "$json" | jq -e '
+			def cond($t): [.status.conditions[]? | select(.type == $t) | .status][0];
+			(.items | length) > 0
+			and all(.items[] | select(.spec.paused != true); cond("Updated") == "True" and cond("Updating") == "False" and cond("Degraded") != "True")
+		' >/dev/null
+	}
+
+	# Names of the non-paused pools where condition $1 is True, space separated.
+	_mcp_with() {
+		oc get mcp -o json --request-timeout=20s \
+			| jq -r --arg t "$1" '[.items[] | select(.spec.paused != true) | select(any(.status.conditions[]?; .type == $t and .status == "True")) | .metadata.name] | join(" ")'
+	}
+
+	# A degraded pool does not heal by waiting, so it ends the wait too.
+	_mcp_settled() {
+		_mcp_ready || [ -n "$(_mcp_with Degraded)" ]
+	}
+
+	# Not "! _mcp_ready": a failed read is no proof that a rollout started.
+	_mcp_rolling() {
+		[ -n "$(_mcp_with Updating)" ]
+	}
+
+	aba_progress "START|ug_trigger"
+
+	# day2 can re-apply IDMS/ITMS and roll the pools. An upgrade that starts
+	# meanwhile mixes two node rollouts.
+	if [ -n "$opt_force" ]; then
+		aba_warn "--force specified: not waiting for MachineConfigPools to finish updating"
+	else
+		# Any wait failure, except "no rollout started", stops the upgrade: after
+		# Ctrl-C the pools can be ready, but the user asked to stop.
+		_mcp_rc=0
+		if [ ! "$opt_skip_day2" ] && image_source_is_mirror; then
+			# Right after an IDMS change the pools still show the old Updated=True.
+			aba_wait_show "Checking whether day2 started a MachineConfigPool rollout" 5 60 _mcp_rolling || _mcp_rc=$?
+			# Timeout (1): no rollout started.
+			if [ "$_mcp_rc" -eq 1 ]; then _mcp_rc=0; fi
+		fi
+		if [ "$_mcp_rc" -eq 0 ]; then
+			_mcp_settled || aba_wait_show "Waiting for MachineConfigPools to finish updating" 15 1800 _mcp_settled || _mcp_rc=$?
+		fi
+		if [ "$_mcp_rc" -ne 0 ] || ! _mcp_ready; then
+			_mcp_bad=$(_mcp_with Degraded) || _mcp_bad=""
+			aba_abort "Upgrade not started: MachineConfigPools are not ready, or the wait was interrupted." \
+				${_mcp_bad:+"Degraded: $_mcp_bad"} \
+				"Check with: $(aba_cmd run --cmd "'oc get mcp'")" \
+				"Re-run '$(aba_cmd upgrade --to "$target_ver")' when all pools show UPDATED=True."
+		fi
+	fi
+
 	# Execute upgrade (retry twice if the cluster needs time to settle after day2).
 	# Always retry on any failure — do not parse oc output (reasons vary).
-	aba_progress "START|ug_trigger"
 	aba_info "Triggering cluster upgrade: $current_ver → $target_ver ..."
 	aba_debug "Running: $upgrade_cmd"
 	_upgrade_rc=1
@@ -701,7 +769,7 @@ if [ "$cv_ver" = "$target_ver" ] && [ "$cv_prog" = "False" ]; then
 	aba_success "Upgrade complete! Cluster is now at version $target_ver"
 	oc adm upgrade status 2>/dev/null || oc get clusterversion 2>/dev/null
 	echo
-	aba_info "Next step: run '$(aba_cmd day2)' to update CatalogSources for v$(_ver_minor "$target_ver")"
+	aba_info "Next step: run '$(aba_cmd day2)' to update CatalogSources for v$(_ver_minor "$target_ver") and apply custom manifests"
 	exit 0
 fi
 
@@ -714,6 +782,6 @@ aba_info "To monitor the upgrade, run:"
 aba_info "  oc adm upgrade status"
 aba_info "  oc get clusterversion"
 echo
-aba_info "After upgrade completes, run '$(aba_cmd day2)' to update CatalogSources for v$(_ver_minor "$target_ver")"
+aba_info "After upgrade completes, run '$(aba_cmd day2)' to update CatalogSources for v$(_ver_minor "$target_ver") and apply custom manifests"
 
 exit 0

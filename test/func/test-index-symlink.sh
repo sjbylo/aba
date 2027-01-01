@@ -26,7 +26,7 @@ else
 	_fail "a file inside .index would be committed"
 fi
 
-WORK=$(mktemp -d /tmp/aba-index-link.XXXXXX)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/aba-index-link.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 
 # Same shape as a clone: the directory exists and is empty of catalog files.

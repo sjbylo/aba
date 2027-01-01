@@ -791,6 +791,7 @@ e2e_wait_cluster_available $SNO remote
 # Operators can flap after heavy deployments (OSUS, service mesh) on SNO.
 e2e_wait_cluster_ready $SNO remote 2400
 
+# For a minor update (this suite always uses a cross-minor pair),
 # Upgradeable=False is a property of this cluster, not of the version pair.
 # A recommended 4.21 → 4.22 update is often True. Read the condition the same
 # way aba does, after the cluster is ready, and follow it:

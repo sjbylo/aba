@@ -19,6 +19,13 @@ export ABA_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ABA_ROOT"
 source scripts/include_all.sh
 
+# The auto-allocation cases edit the dnsmasq marker. A password prompt
+# sits until sudo gives up, and the rest of the suite sees that as a failure.
+if ! sudo -n true; then
+	echo "sudo -n failed: passwordless sudo is required to edit the dnsmasq marker"
+	exit 1
+fi
+
 _pass=0
 _fail=0
 _total=0

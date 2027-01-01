@@ -96,7 +96,11 @@ else
 	op_count="No"
 fi
 
-sed -e "s/<VERSION>/$VER/g" -e "s/<PRIMARY_CLIS>/$s_primary/g" -e "s/<SECONDARY_CLIS>/$s_secondary/g" -e "s/<DATETIME>/$d/g" -e "s/<SIZE>/$bundle_size/g" -e "s/<DISK_NEEDED>/$disk_needed/g" -e "s/<ABA_VERSION>/$aba_ver/g" -e "s/<VENDOR>/$vendor_display/g" -e "s/<OP_COUNT>/$op_count/g" < "$TEMPLATES_DIR/README.txt" > "$WORK_BUNDLE_DIR/README.txt"
+# Title comes from go.sh. A hand-run make without TITLE keeps the short name.
+# '|' is the sed delimiter, so a title that contains it (or \ or &) is escaped.
+title="${TITLE:-$NAME}"
+title_sed=$(printf '%s\n' "$title" | sed -e 's/[\\&|]/\\&/g')
+sed -e "s/<VERSION>/$VER/g" -e "s/<PRIMARY_CLIS>/$s_primary/g" -e "s/<SECONDARY_CLIS>/$s_secondary/g" -e "s/<DATETIME>/$d/g" -e "s/<SIZE>/$bundle_size/g" -e "s/<DISK_NEEDED>/$disk_needed/g" -e "s/<ABA_VERSION>/$aba_ver/g" -e "s/<VENDOR>/$vendor_display/g" -e "s/<OP_COUNT>/$op_count/g" -e "s|<TITLE>|$title_sed|g" < "$TEMPLATES_DIR/README.txt" > "$WORK_BUNDLE_DIR/README.txt"
 
 # Insert test results into the <TEST_RESULTS> placeholder (strip the markdown header, leading blank lines, and prepend "  - " to each line to match the doc style)
 test_body=$(grep -v '^## ' "$WORK_TEST_LOG" | sed '/./,$!d' | sed 's/^/  - /')

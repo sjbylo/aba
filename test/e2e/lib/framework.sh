@@ -1592,6 +1592,23 @@ e2e_snapshot_file_remote() {
 
 # --- e2e_run_must_fail ------------------------------------------------------
 #
+# The suite-level FAIL line has no command output. This is the notice that
+# carries it when a command was required to fail and it exited 0.
+_e2e_notify_must_fail_succeeded() {
+    local description="$1" cmd="$2" out="$3"
+    (
+        echo "UNEXPECTED SUCCESS: command was required to fail"
+        echo "Suite: ${_E2E_SUITE_NAME:-?}"
+        echo "Test: ${_E2E_CURRENT_TEST:-$description}"
+        echo "Command: $cmd"
+        echo ""
+        echo "--- Last 20 lines of output ---"
+        echo ""
+        tail -20 "$out" 2>/dev/null
+    ) | _e2e_notify_stdin "UNEXPECTED SUCCESS: $description"
+    wait
+}
+
 # Assert that a command fails (non-zero exit). If the command succeeds, this
 # is treated as a test failure.
 #
@@ -1611,10 +1628,12 @@ e2e_run_must_fail() {
     _e2e_summary "  $(_e2e_Yellow "[EXPECT-FAIL]") $(_e2e_White "$description") $(_e2e_Yellow "[$USER@$(hostname -s):$PWD]")"
     _e2e_summary "  $(_e2e_Dim "$cmd")"
 
-    local ret=0
-    ( trap - INT; set -e; eval "$cmd" ) < /dev/null 2>&1 | tee -a "$_lf"; ret=${PIPESTATUS[0]}
+    local ret=0 _out
+    _out=$(mktemp)
+    ( trap - INT; set -e; eval "$cmd" ) < /dev/null 2>&1 | tee -a "$_lf" "$_out"; ret=${PIPESTATUS[0]}
 
     if [ $ret -ne 0 ]; then
+        rm -f "$_out"
         _e2e_log "  OK: command failed as expected ($(_e2e_exit_info $ret))"
         _e2e_log_and_print "  $(_e2e_green "[EXPECT-FAIL] OK: failed as expected ($(_e2e_exit_info $ret))")"
         _e2e_summary "  $(_e2e_Green "[EXPECT-FAIL] OK ($(_e2e_exit_info $ret))")"
@@ -1622,6 +1641,8 @@ e2e_run_must_fail() {
     else
         _e2e_log_and_print "  $(_e2e_red "EXPECTED FAILURE but command succeeded: $description")"
         _e2e_summary "  $(_e2e_Red "UNEXPECTED SUCCESS: $description -- aborting suite")"
+        _e2e_notify_must_fail_succeeded "$description" "$cmd" "$_out"
+        rm -f "$_out"
         if [ -n "$_E2E_CURRENT_TEST" ]; then
             test_end 1
         fi
@@ -1652,12 +1673,14 @@ e2e_run_must_fail_remote() {
     _e2e_summary "  $(_e2e_Yellow "[EXPECT-FAIL]") $(_e2e_Magenta "$description")"
     _e2e_summary "  $(_e2e_Dim "($cmd)")"
 
-    local ret=0
+    local ret=0 _out
+    _out=$(mktemp)
     _essh -n "$INTERNAL_BASTION" -- \
         ". \$HOME/.bash_profile; $cmd" \
-        2>&1 | tee -a "$_lf"; ret=${PIPESTATUS[0]}
+        2>&1 | tee -a "$_lf" "$_out"; ret=${PIPESTATUS[0]}
 
     if [ $ret -ne 0 ]; then
+        rm -f "$_out"
         _e2e_log "  OK: command failed as expected ($(_e2e_exit_info $ret))"
         _e2e_log_and_print "  $(_e2e_green "[EXPECT-FAIL] OK: failed as expected ($(_e2e_exit_info $ret))")"
         _e2e_summary "  $(_e2e_Green "[EXPECT-FAIL] OK ($(_e2e_exit_info $ret))")"
@@ -1665,6 +1688,8 @@ e2e_run_must_fail_remote() {
     else
         _e2e_log_and_print "  $(_e2e_red "EXPECTED FAILURE but command succeeded: $description")"
         _e2e_summary "  $(_e2e_Red "UNEXPECTED SUCCESS: $description -- aborting suite")"
+        _e2e_notify_must_fail_succeeded "$description" "$cmd" "$_out"
+        rm -f "$_out"
         if [ -n "$_E2E_CURRENT_TEST" ]; then
             test_end 1
         fi

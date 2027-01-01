@@ -250,6 +250,8 @@ _disk_sync_level=""
 _disk_load_summary=""
 _disk_load_short=false
 _disk_load_level=""
+# Shown even when free space is comfortable. Empty when the size is unknown.
+_estimate_size=""
 _upgrade_needs_platform=false
 if [ -n "$_upgrade_to" ] && [ "$_upgrade_to" != "$_ver" ] && [ "$_excl_platform" = "true" ]; then
 	_upgrade_needs_platform=true
@@ -492,6 +494,7 @@ _prepare_disk_summaries() {
 	eval "$est"
 	local content="${estimate_bytes:-0}"
 	[ "$content" -gt 0 ] || return 0
+	_estimate_size="~$(_fmt_disk "$content")"
 
 	local cache_root archive_dir cache_have cache_need
 	cache_root=$(_cache_root)
@@ -603,6 +606,7 @@ shell)
 	printf 'disk_load_summary=%q\n' "$_disk_load_summary"
 	echo "disk_load_short=$_disk_load_short"
 	echo "disk_load_level=$_disk_load_level"
+	printf 'estimate_size=%q\n' "$_estimate_size"
 	;;
 
 preflight)
@@ -616,6 +620,9 @@ preflight)
 
 op)
 	# Compact operation-specific summary (called by reg-save.sh / reg-sync.sh / reg-load.sh)
+	if [ -n "$_estimate_size" ]; then
+		aba_info "Estimated size: $_estimate_size"
+	fi
 	if [ "$_op" = "load" ]; then
 		# Load reads from transfer archive metadata, not config
 		if _ti_out=$("$ABA_ROOT/scripts/transfer-info.sh" --shell 2>/dev/null); then

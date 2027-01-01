@@ -38,6 +38,7 @@ if [[ "$STEP_NAME" == 00-* ]]; then
 	cat <<BANNER
 ================================================================================
   BUNDLE BUILD: $BUNDLE_NAME
+  Title:        ${TITLE:-$NAME}
   OCP Version:  $VER
   Bundle Type:  $NAME
   Operators:    ${OP_SETS:-none (release)}
@@ -51,7 +52,7 @@ if [[ "$STEP_NAME" == 00-* ]]; then
 ================================================================================
 BANNER
 else
-	echo "================ Step: $STEP_NAME | $BUNDLE_NAME | $(date) ================"
+	echo "================ Step: $STEP_NAME | $BUNDLE_NAME | ${TITLE:-$NAME} | $(date) ================"
 fi
 
 # Notification helper

@@ -64,7 +64,7 @@ capture_plans() {
 	local workflow="$1"
 	shift
 	local tmpfile
-	tmpfile=$(mktemp "/tmp/test-plans-${workflow}.XXXXXX")
+	tmpfile=$(mktemp "${TMPDIR:-/tmp}/test-plans-${workflow}.XXXXXX")
 	ABA_PROGRESS_FIFO="$tmpfile" bash scripts/progress-plan.sh "$workflow" "$@" 2>/dev/null
 	echo "$tmpfile"
 }
@@ -165,7 +165,7 @@ test_plan_unknown() {
 # Test install conditional: with .available, no PLANs should be emitted
 test_plan_install_cached() {
 	local tmpdir
-	tmpdir=$(mktemp -d /tmp/test-cached-install.XXXXXX)
+	tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/test-cached-install.XXXXXX")
 	touch "$tmpdir/.available"
 	local tmpfile="$tmpdir/plans"
 	( cd "$tmpdir" && ABA_PROGRESS_FIFO="$tmpfile" bash "$OLDPWD/scripts/progress-plan.sh" install 2>/dev/null )
@@ -289,7 +289,7 @@ _plan_lines() {
 # A set FIFO must stay absent: the child does not submit its own plan.
 _child_plan() {
 	local script="$1" label="$2" sentinel out rc
-	sentinel=$(mktemp /tmp/plan-sentinel.XXXXXX)
+	sentinel=$(mktemp "${TMPDIR:-/tmp}/plan-sentinel.XXXXXX")
 	rm -f "$sentinel"
 	out=$(cd /tmp && ABA_PROGRESS_FIFO="$sentinel" bash "$root/scripts/$script" plan)
 	rc=$?
@@ -319,7 +319,7 @@ _from_tmp() {
 	( cd /tmp && ABA_PROGRESS_FIFO="$dest" bash "$root/scripts/progress-plan.sh" "$@" 2>/dev/null )
 }
 
-day2_fifo=$(mktemp /tmp/test-day2-fifo.XXXXXX)
+day2_fifo=$(mktemp "${TMPDIR:-/tmp}/test-day2-fifo.XXXXXX")
 _from_tmp "$day2_fifo" day2
 if [ "$(_plan_lines "$day2_fifo")" = "$day2_stdout" ]; then
 	pass "day2 plan matches day2.sh plan"
@@ -328,7 +328,7 @@ else
 fi
 rm -f "$day2_fifo"
 
-save_fifo=$(mktemp /tmp/test-save-fifo.XXXXXX)
+save_fifo=$(mktemp "${TMPDIR:-/tmp}/test-save-fifo.XXXXXX")
 _from_tmp "$save_fifo" save
 if [ "$(_plan_lines "$save_fifo")" = "$save_stdout" ]; then
 	pass "save plan matches reg-save.sh plan"
@@ -337,7 +337,7 @@ else
 fi
 rm -f "$save_fifo"
 
-bundle_fifo=$(mktemp /tmp/test-bundle-fifo.XXXXXX)
+bundle_fifo=$(mktemp "${TMPDIR:-/tmp}/test-bundle-fifo.XXXXXX")
 _from_tmp "$bundle_fifo" bundle
 bundle_expect=$(printf '%s\n' "PLAN|bnd_preflight|Validate configuration|2" "$save_stdout" "PLAN|bnd_cli_wait|Verify CLI tools|3" "PLAN|bnd_pack|Pack bundle|10")
 if [ "$(_plan_lines "$bundle_fifo")" = "$bundle_expect" ]; then
@@ -349,7 +349,7 @@ else
 fi
 rm -f "$bundle_fifo"
 
-up_fifo=$(mktemp /tmp/test-up-fifo.XXXXXX)
+up_fifo=$(mktemp "${TMPDIR:-/tmp}/test-up-fifo.XXXXXX")
 _from_tmp "$up_fifo" cluster-upgrade
 up_ids=$(_plan_lines "$up_fifo" | cut -d'|' -f2 | tr '\n' ' ')
 if [ "$up_ids" = "ug_preflight ug_trigger ug_progress " ] && ! grep -q 'ug_day2\|PLAN|access|' "$up_fifo"; then
@@ -359,7 +359,7 @@ else
 fi
 rm -f "$up_fifo"
 
-up2_fifo=$(mktemp /tmp/test-up2-fifo.XXXXXX)
+up2_fifo=$(mktemp "${TMPDIR:-/tmp}/test-up2-fifo.XXXXXX")
 _from_tmp "$up2_fifo" cluster-upgrade --with-day2
 up2_expect=$(printf '%s\n' "PLAN|ug_preflight|Preflight checks|2" "$day2_stdout" "PLAN|ug_trigger|Trigger upgrade|5" "PLAN|ug_progress|Check upgrade progressing|70")
 if [ "$(_plan_lines "$up2_fifo")" = "$up2_expect" ]; then

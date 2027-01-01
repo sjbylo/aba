@@ -130,7 +130,7 @@ assert_make_would_rebuild() {
 # Setup: Create a mock ABA repo with controlled timestamps
 # ─────────────────────────────────────────────────────────────────────────────
 
-TEST_DIR=$(mktemp -d /tmp/test-primed-XXXXXX)
+TEST_DIR=$(mktemp -d "${TMPDIR:-/tmp}/test-primed-XXXXXX")
 trap "rm -rf $TEST_DIR" EXIT
 
 echo "=== Test: --primed bundle scenarios ==="

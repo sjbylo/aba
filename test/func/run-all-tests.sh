@@ -2,6 +2,7 @@
 # Test runner - runs all functional tests and reports results
 #
 # Usage: test/func/run-all-tests.sh [--unit|--integration|--all|--env]
+#        [--host HOST]... [--hosts H1,H2] [--dry-run] [--force]
 #
 #   --unit          Fast tests, no downloads, no side effects
 #   --integration   Slower tests, may download files, still safe
@@ -9,34 +10,149 @@
 #   --env           Tests requiring special environment (E2E pools, remote
 #                   hosts, root/sudo, tmux, s390x). NEVER run automatically
 #                   -- these touch real infrastructure.
+#   --host HOST     Run the suite on HOST. Repeat for each machine.
+#                   A name with no dot gets .example.com. user@host is kept.
+#                   This machine is the dispatcher and is not a worker.
+#                   A host with an e2e-suite tmux session is refused.
+#   --hosts H1,H2   Same as repeating --host.
+#   --dry-run       Print which host would run which test. No SSH.
+#   --force         Run even when a named host has an e2e suite session.
+#
+# With no host, every test runs on this machine, as before.
 
 cd "$(dirname "$0")/../.."
 
+FUNC_MODE="--all"
+FUNC_HOSTS=()
+FUNC_SHARD=
+FUNC_FORCE=0
+FUNC_DRY=0
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--unit|--integration|--all|--env)
+			FUNC_MODE="$1"
+			;;
+		--host)
+			if [ -z "${2:-}" ]; then
+				echo "Error: --host needs a name" >&2
+				exit 1
+			fi
+			FUNC_HOSTS+=("$2")
+			shift
+			;;
+		--hosts)
+			if [ -z "${2:-}" ]; then
+				echo "Error: --hosts needs a comma-separated list" >&2
+				exit 1
+			fi
+			IFS=',' read -r -a _func_host_list <<< "$2"
+			for _func_host in "${_func_host_list[@]}"; do
+				_func_host="${_func_host// /}"
+				[ -n "$_func_host" ] && FUNC_HOSTS+=("$_func_host")
+			done
+			shift
+			;;
+		--shard)
+			if [ -z "${2:-}" ]; then
+				echo "Error: --shard needs a file" >&2
+				exit 1
+			fi
+			FUNC_SHARD="$2"
+			shift
+			;;
+		--force)
+			FUNC_FORCE=1
+			;;
+		--dry-run)
+			FUNC_DRY=1
+			;;
+		-h|--help)
+			sed -n '3,21p' "$0"
+			exit 0
+			;;
+		--*)
+			echo "Error: unknown option $1" >&2
+			exit 1
+			;;
+		*)
+			FUNC_HOSTS+=("$1")
+			;;
+	esac
+	shift
+done
+
+if [ -n "$FUNC_SHARD" ] && [ ${#FUNC_HOSTS[@]} -gt 0 ]; then
+	echo "Error: --shard is the list a worker runs. Do not combine it with --host." >&2
+	exit 1
+fi
+
+# A dispatch does not rewrite this checkout. Each worker rewrites its own copy.
+if [ ${#FUNC_HOSTS[@]} -eq 0 ]; then
+# aba in this checkout. ~/bin/aba is another tree, and a remote shell may
+# not have ~/bin on PATH. Do not put the repo root on PATH: ./install
+# would shadow /usr/bin/install.
+_aba_bin=$(mktemp -d "${TMPDIR:-/tmp}/aba-func-bin.XXXXXX")
+ln -s "$PWD/aba" "$_aba_bin/aba"
+export PATH="$_aba_bin:$PATH"
+
 # These tests are OpenShift. A checkout aba.conf may say okd, or omit the
-# key, and ocp_version may be an OKD string. Write distribution=ocp for the
-# run. An OKD version fails OpenShift verification and is not on the
+# key, and ocp_version may be an OKD string. A remote copy has no aba.conf
+# until the sync includes it: the file is gitignored. Write distribution=ocp
+# for the run. An OKD version fails OpenShift verification and is not on the
 # OpenShift CDN, so replace it with the published stable version for that
-# major.minor. Put the original file back on exit.
+# major.minor. Put the original file back on exit. A file this run created
+# is removed.
 _ABA_CONF="$PWD/aba.conf"
 _ABA_CONF_BAK=
+_ABA_CONF_CREATED=
+_IMAGES_CONF_CREATED=
 _aba_ocp_version_ok() {
 	[[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]
 }
 _restore_aba_conf() {
-	if [ -n "${_ABA_CONF_BAK:-}" ] && [ -f "$_ABA_CONF_BAK" ]; then
+	if [ "${_ABA_CONF_CREATED:-}" = 1 ]; then
+		rm -f "$_ABA_CONF"
+	elif [ -n "${_ABA_CONF_BAK:-}" ] && [ -f "$_ABA_CONF_BAK" ]; then
 		cp -a "$_ABA_CONF_BAK" "$_ABA_CONF"
+	fi
+	if [ -n "${_ABA_CONF_BAK:-}" ]; then
 		rm -f "$_ABA_CONF_BAK"
 	fi
+	if [ "${_IMAGES_CONF_CREATED:-}" = 1 ]; then
+		rm -f "$PWD/images.conf"
+	fi
+	rm -rf "${_aba_bin:-}"
 }
 trap _restore_aba_conf EXIT
+if [ ! -f "$_ABA_CONF" ]; then
+	_ABA_CONF_CREATED=1
+	# example.com is the lab domain. The template leaves it as a marker.
+	if ! domain=example.com "$PWD/scripts/j2" "$PWD/templates/aba.conf.j2" > "$_ABA_CONF"; then
+		echo "Error: could not create aba.conf" >&2
+		exit 1
+	fi
+	# The suite does not sit at a prompt. The template asks first.
+	if grep -q '^ask=' "$_ABA_CONF"; then
+		sed -i 's/^ask=.*/ask=false/' "$_ABA_CONF"
+	else
+		printf 'ask=false\n' >> "$_ABA_CONF"
+	fi
+fi
+if [ ! -f "$PWD/images.conf" ] && [ -f "$PWD/templates/images.conf" ]; then
+	cp "$PWD/templates/images.conf" "$PWD/images.conf"
+	_IMAGES_CONF_CREATED=1
+fi
 if [ -f "$_ABA_CONF" ]; then
 	_dist=$(grep '^distribution=' "$_ABA_CONF" | tail -1 | cut -d= -f2 | awk '{print $1}')
 	_ver=$(grep '^ocp_version=' "$_ABA_CONF" | tail -1 | cut -d= -f2 | awk '{print $1}')
+	_ch=$(grep '^ocp_channel=' "$_ABA_CONF" | tail -1 | cut -d= -f2 | awk '{print $1}')
 	_fix_dist=0
 	_fix_ver=0
+	_fix_ch=0
 	[ "$_dist" = "ocp" ] || _fix_dist=1
 	_aba_ocp_version_ok "$_ver" || _fix_ver=1
-	if [ "$_fix_dist" = 1 ] || [ "$_fix_ver" = 1 ]; then
+	[ -n "$_ch" ] || _fix_ch=1
+	if [ "$_fix_dist" = 1 ] || [ "$_fix_ver" = 1 ] || [ "$_fix_ch" = 1 ]; then
 		_ABA_CONF_BAK=$(mktemp)
 		cp -a "$_ABA_CONF" "$_ABA_CONF_BAK"
 		if [ "$_fix_dist" = 1 ]; then
@@ -72,22 +188,43 @@ if [ -f "$_ABA_CONF" ]; then
 			fi
 			echo "Func suite: ocp_version ${_ver:-<unset>} is not an OpenShift version; using ${_stable} for this run"
 		fi
+		if [ "$_fix_ch" = 1 ]; then
+			if grep -q '^ocp_channel=' "$_ABA_CONF"; then
+				sed -i -E 's/^(ocp_channel=)[^[:space:]]*/\1stable/' "$_ABA_CONF"
+			else
+				printf 'ocp_channel=stable\n' >> "$_ABA_CONF"
+			fi
+			echo "Func suite: ocp_channel was empty; using stable for this run"
+		fi
 	fi
 fi
+fi
 
-mode="${1:---all}"
+mode="$FUNC_MODE"
 
-# Acquire lock to prevent multiple test runs
-TEST_LOCK_FILE="$HOME/.aba/test-runner.lock"
-mkdir -p "$HOME/.aba"
+# A dry run only prints the split. A worker on another machine takes
+# its own lock when it starts.
+if [ "$FUNC_DRY" != 1 ]; then
+	TEST_LOCK_FILE="$HOME/.aba/test-runner.lock"
+	mkdir -p "$HOME/.aba"
 
-exec 200>"$TEST_LOCK_FILE"
-if ! flock -n 200; then
-	echo "Error: Another test run is already in progress." >&2
-	echo "Wait for it to complete, or remove: $TEST_LOCK_FILE" >&2
-	exit 1
+	exec 200>"$TEST_LOCK_FILE"
+	if ! flock -n 200; then
+		echo "Error: Another test run is already in progress." >&2
+		echo "Wait for it to complete, or remove: $TEST_LOCK_FILE" >&2
+		exit 1
+	fi
 fi
 # Lock automatically released when script exits
+
+# Each test gets a private temp directory. mktemp with no path uses it.
+# The directory is removed when that test exits. A crashed run leaves the
+# previous tree; this process holds the lock, so nothing else is using it.
+# A dry run must not remove a suite that is already using this directory.
+if [ "$FUNC_DRY" != 1 ]; then
+	rm -rf /tmp/aba-func
+	mkdir -p /tmp/aba-func
+fi
 
 # Color output helpers
 RED='\033[0;31m'
@@ -97,20 +234,50 @@ NC='\033[0m' # No Color
 
 run_test() {
 	local test_file="$1"
-	local test_name=$(basename "$test_file" .sh)
-	
+	local _meta="${2:-}"
+	local test_name
+	local _test_tmp
+	local _rc
+	local _t0 _secs _snap1 _snap2 _wrote _sha _isolated _tools
+	test_name=$(basename "$test_file" .sh)
+
 	echo ""
 	echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 	echo "Running: $test_name"
 	echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-	
-	if "$test_file"; then
-		echo -e "${GREEN}✓ PASSED${NC}: $test_name"
-		return 0
-	else
-		echo -e "${RED}✗ FAILED${NC}: $test_name"
-		return 1
+
+	_snap1=$(func_snap)
+	_t0=$(date +%s)
+	_test_tmp=$(mktemp -d "/tmp/aba-func/${test_name}.XXXXXX") || return 1
+	_rc=0
+	TMPDIR="$_test_tmp" "$test_file" || _rc=$?
+	rm -rf "$_test_tmp"
+	_secs=$(( $(date +%s) - _t0 ))
+	_snap2=$(func_snap)
+	_wrote=0
+	[ "$_snap1" = "$_snap2" ] || _wrote=1
+	_tools=0
+	func_shared_tool "$test_file" && _tools=1
+	_isolated=0
+	if [ "$_wrote" = 0 ] && [ "$_tools" = 0 ]; then
+		_isolated=1
 	fi
+	if [ "${FUNC_LANE:-}" = parallel ] && [ "$_wrote" = 1 ] && [ "$_rc" -eq 0 ]; then
+		echo -e "${RED}✗ FAILED${NC}: $test_name wrote shared files while running beside other tests (${_secs}s)"
+		_rc=1
+		_isolated=0
+	elif [ "$_rc" -eq 0 ]; then
+		echo -e "${GREEN}✓ PASSED${NC}: $test_name (${_secs}s)"
+	else
+		echo -e "${RED}✗ FAILED${NC}: $test_name (${_secs}s)"
+	fi
+	_sha=$(func_sha "$test_file")
+	if [ -n "$_meta" ]; then
+		printf '%s %s %s %s %s\n' "$_rc" "$_wrote" "$_secs" "$_sha" "$_isolated" > "$_meta"
+	else
+		func_ledger_record "$test_file" "$_sha" "$_secs" "$_isolated"
+	fi
+	return "$_rc"
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -119,6 +286,9 @@ run_test() {
 unit_tests=(
 	# Architecture / lint
 	test/func/test-shipped-file-hygiene.sh
+	test/func/test-func-lane.sh
+	test/func/test-func-remote-shard.sh
+	test/func/test-e2e-stop-hold.sh
 	test/func/test-no-aba-root-in-registry-scripts.sh
 	test/func/test-aba-root-only-in-aba-sh.sh
 	test/func/test-aba-root-walk.sh
@@ -224,6 +394,8 @@ unit_tests=(
 	test/func/test-quay-tarball-pin.sh
 	test/func/test-sigstore-registries.sh
 	test/func/test-omr-image.sh
+	test/func/test-mirror-save-best-effort.sh
+	test/func/test-bundle-download-abort.sh
 	test/func/test-omr-rhel.sh
 	test/func/test-reg-stale-report.sh
 	test/func/test-reg-generate-password.sh
@@ -248,7 +420,9 @@ unit_tests=(
 	test/func/test-day2-waves.sh
 	test/func/test-day2-wait-gate-abort.sh
 	test/func/test-day2-catalog-retry-wait.sh
+	test/func/test-day2-osus-skip.sh
 	test/func/test-upgrade-cv-reread.sh
+	test/func/test-upgrade-mcp-gate.sh
 	test/func/test-operator-sets.sh
 	test/func/test-catalog-index-format.sh
 	test/func/test-index-symlink.sh
@@ -266,9 +440,11 @@ unit_tests=(
 
 	# Progress events
 	test/func/test-progress-events.sh
+	test/func/test-tui-progress.sh
 
 	# CLI tools
 	test/func/test-extra-clis.sh
+	test/func/test-sweep-dead-temps.sh
 )
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -336,6 +512,13 @@ env_tests=(
 	test/func/test-tui-version-tips-spot.sh  # TUI version menu vs fetch_* tips (tmux)
 )
 
+# shellcheck source=test/func/lib/func-remote.sh
+source test/func/lib/func-remote.sh
+if [ ${#FUNC_HOSTS[@]} -gt 0 ]; then
+	func_remote_dispatch
+	exit $?
+fi
+
 passed=0
 failed=0
 skipped=0
@@ -347,46 +530,81 @@ echo ""
 echo "Working directory: $PWD"
 echo "Test mode: $mode"
 
+# shellcheck source=test/func/lib/func-lane.sh
+source test/func/lib/func-lane.sh
+
 run_category() {
 	local label="$1"
 	shift
 	local -n tests_ref=$1
+	local _parallel="${2:-0}"
+	local -a _batch=()
 
 	echo ""
 	echo "┌────────────────────────────────────────────────────────┐"
 	printf "│  %-55s│\n" "$label"
 	echo "└────────────────────────────────────────────────────────┘"
 
+	_flush_lane() {
+		[ "${#_batch[@]}" -eq 0 ] && return 0
+		func_run_parallel "${_batch[@]}"
+		_batch=()
+	}
+
 	for test in "${tests_ref[@]}"; do
-		if [ -f "$test" ]; then
-			if run_test "$test"; then
-				passed=$(( passed + 1 ))
-			else
-				failed=$(( failed + 1 ))
-			fi
-		else
+		if [ ! -f "$test" ]; then
 			echo -e "${YELLOW}⊘ SKIPPED${NC}: $test (not found)"
 			skipped=$(( skipped + 1 ))
+			continue
+		fi
+		if [ "$_parallel" = 1 ] && func_ledger_isolated "$test"; then
+			_batch+=("$test")
+			if [ "${#_batch[@]}" -eq 4 ]; then
+				_flush_lane
+			fi
+			continue
+		fi
+		if [ "$_parallel" = 1 ]; then
+			_flush_lane
+		fi
+		if run_test "$test"; then
+			passed=$(( passed + 1 ))
+		else
+			failed=$(( failed + 1 ))
 		fi
 	done
+	if [ "$_parallel" = 1 ]; then
+		_flush_lane
+	fi
 }
 
-# Run unit tests
-if [ "$mode" = "--unit" ] || [ "$mode" = "--all" ]; then
-	run_category "UNIT TESTS (fast, no side effects)" unit_tests
-fi
+if [ -n "$FUNC_SHARD" ]; then
+	shard_tests=()
+	while IFS= read -r _shard_line || [ -n "$_shard_line" ]; do
+		case "$_shard_line" in
+			''|\#*) continue ;;
+		esac
+		shard_tests+=("$_shard_line")
+	done < "$FUNC_SHARD"
+	run_category "SHARD" shard_tests
+else
+	# Run unit tests
+	if [ "$mode" = "--unit" ] || [ "$mode" = "--all" ]; then
+		run_category "UNIT TESTS (fast, no side effects)" unit_tests 1
+	fi
 
-# Run integration tests
-if [ "$mode" = "--integration" ] || [ "$mode" = "--all" ]; then
-	run_category "INTEGRATION TESTS (may take several minutes)" integration_tests
-fi
+	# Run integration tests
+	if [ "$mode" = "--integration" ] || [ "$mode" = "--all" ]; then
+		run_category "INTEGRATION TESTS (may take several minutes)" integration_tests
+	fi
 
-# Run environment-specific tests (only when explicitly requested)
-if [ "$mode" = "--env" ]; then
-	echo ""
-	echo -e "${YELLOW}⚠  WARNING: Environment tests touch real infrastructure (E2E pools, remote hosts).${NC}"
-	echo -e "${YELLOW}   Only run these when no E2E tests are active and the target hosts are available.${NC}"
-	run_category "ENVIRONMENT TESTS (real infrastructure)" env_tests
+	# Run environment-specific tests (only when explicitly requested)
+	if [ "$mode" = "--env" ]; then
+		echo ""
+		echo -e "${YELLOW}⚠  WARNING: Environment tests touch real infrastructure (E2E pools, remote hosts).${NC}"
+		echo -e "${YELLOW}   Only run these when no E2E tests are active and the target hosts are available.${NC}"
+		run_category "ENVIRONMENT TESTS (real infrastructure)" env_tests
+	fi
 fi
 
 # Summary

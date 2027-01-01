@@ -1848,6 +1848,22 @@ _cluster_execute() {
 			fi
 		done <<< "$cl_macs"
 	fi
+	# Direct and proxy installs download the release. Mirror installs use images already stored.
+	if [[ "${cl_connection:-}" == "direct" || "${cl_connection:-}" == "proxy" || ( -z "${cl_connection:-}" && "$_TUI_MODE" == "DIRECT" ) ]]; then
+		local _isc="$ABA_ROOT/mirror/data/imageset-config.yaml"
+		local platform_bytes=0 _est=""
+		if [[ -s "$_isc" ]]; then
+			_est=$("$ABA_ROOT/scripts/estimate-isc-size.sh" --shell --isc "$_isc" --arch "${ABA_ARCH:-amd64}" 2>/dev/null) || _est=""
+			if [[ -n "$_est" ]]; then
+				eval "$_est"
+			fi
+			if [[ "${platform_bytes:-0}" -gt 0 ]]; then
+				local _gb=$((1024 * 1024 * 1024))
+				local _n=$(( (platform_bytes + _gb - 1) / _gb ))
+				summary+="\n  Estimated size: ~${_n} GB\n"
+			fi
+		fi
+	fi
 	while :; do
 		dlg --backtitle "$(ui_backtitle)" --title "$TUI2_TITLE_CLUSTER_INSTALL" \
 			--yes-label "$TUI2_BTN_INSTALL" \

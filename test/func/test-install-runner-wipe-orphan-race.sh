@@ -22,7 +22,7 @@ fail=0
 _pass() { pass=$(( pass + 1 )); printf "  \033[32mPASS\033[0m  %s\n" "$*"; }
 _fail() { fail=$(( fail + 1 )); printf "  \033[31mFAIL\033[0m  %s\n" "$*"; }
 
-WORKDIR=$(mktemp -d /tmp/test-install-wipe-orphan.XXXXXX)
+WORKDIR=$(mktemp -d "${TMPDIR:-/tmp}/test-install-wipe-orphan.XXXXXX")
 # install deletes ~/.aba/runner. Point HOME here so the real ./install
 # wipes this runner and cannot touch the developer's ~/.aba.
 export HOME="$WORKDIR/home"

@@ -20,7 +20,7 @@ fail=0
 _pass() { pass=$(( pass + 1 )); printf "  \033[32mPASS\033[0m  %s\n" "$*"; }
 _fail() { fail=$(( fail + 1 )); printf "  \033[31mFAIL\033[0m  %s\n" "$*"; }
 
-WORK=$(mktemp -d /tmp/aba-bundle-tar.XXXXXX)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/aba-bundle-tar.XXXXXX")
 REPO=$WORK/repo
 TAR=$WORK/bundle.tar
 ERR=$WORK/stderr.log

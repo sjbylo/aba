@@ -11,7 +11,7 @@ _pass() { pass=$(( pass + 1 )); printf '  \033[32mPASS\033[0m  %s\n' "$*"; }
 _fail() { fail=$(( fail + 1 )); printf '  \033[31mFAIL\033[0m  %s\n' "$*"; }
 
 LIST=$ROOT/scripts/rpm-list.sh
-WORK=$(mktemp -d /tmp/aba-rpm-list.XXXXXX)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/aba-rpm-list.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 
 # A note, a blank line, and a comment-only line must not become packages.

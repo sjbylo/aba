@@ -25,6 +25,10 @@ EOF
 	exit 0
 fi
 
+# aba upgrade passes --skip-manifests: it needs only the mirror config here.
+opt_skip_manifests=
+[ "${1:-}" = "--skip-manifests" ] && opt_skip_manifests=1
+
 [ -n "${ABA_ROOT:-}" ] || { echo "Always run aba, abatui or make commands. Otherwise set/export ABA_ROOT first" >&2; exit 1; }
 source "$ABA_ROOT/scripts/include_all.sh"
 
@@ -120,7 +124,9 @@ aba_info "- Apply any/all idms/itms resource files under aba/mirror/data/working
 aba_info "- For fully disconnected environments, disable online public catalog sources."
 aba_info "- Install any CatalogSources found under working-dir/cluster-resources."
 aba_info "- Apply any release image signatures found under working-dir/cluster-resources."
-aba_info "- Apply any user-provided custom manifests from day2-custom-manifests/ directory."
+if [ ! "${opt_skip_manifests:-}" ]; then
+	aba_info "- Apply any user-provided custom manifests from day2-custom-manifests/ directory."
+fi
 echo
 
 aba_progress "START|credentials"
@@ -788,9 +794,16 @@ fi
 
 # Nothing to apply is a No-op, not a success. An empty file is not a manifest.
 if find "$PWD/day2-custom-manifests" -type f \( -name '*.yaml' -o -name '*.yml' \) -size +0c -print -quit 2>/dev/null | grep -q .; then
-	aba_progress "START|manifests"
-	apply_custom_manifests
-	aba_progress "DONE|manifests"
+	# Custom waves can change workloads or nodes, and their gates can wait long.
+	# During an upgrade they run after it, from aba day2.
+	if [ "${opt_skip_manifests:-}" ]; then
+		aba_info "Custom manifests are not applied during an upgrade. Run '$(aba_cmd day2)' after it completes to apply them."
+		aba_progress "NOOP|manifests"
+	else
+		aba_progress "START|manifests"
+		apply_custom_manifests
+		aba_progress "DONE|manifests"
+	fi
 else
 	aba_info "No custom manifests to apply (day2-custom-manifests/ is optional)"
 	aba_progress "NOOP|manifests"

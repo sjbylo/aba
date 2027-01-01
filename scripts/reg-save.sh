@@ -125,7 +125,8 @@ aba_debug "Removed any stale aba-transfer.tar from data/"
 
 # Abort early if imageset has no active content — oc-mirror would fail with "no images to copy"
 if ! sed -n '/^mirror:/,$ p' data/imageset-config.yaml 2>/dev/null | grep -q '^  [^#]'; then
-	aba_abort "Nothing to save — the imageset has no active (uncommented) image sections." \
+	aba_abort --next "aba -d mirror save" \
+		"Nothing to save — the imageset has no active (uncommented) image sections." \
 		"Enable at least one section in aba.conf (excl_platform, excl_operators) or add images to images.conf."
 fi
 
@@ -249,6 +250,7 @@ replace-value-conf -q -n last_action -v "save" -f "$HOME/.aba/mirror/$(basename 
 replace-value-conf -q -n last_action_at -v "$(date '+%Y-%m-%d %H:%M:%S')" -f "$HOME/.aba/mirror/$(basename "$PWD")/state.sh"
 
 if [ ! "${_ABA_BUNDLE_MODE:-}" ] && [ "$_is_upgrade" ]; then
+	aba_progress "THEN|aba -d mirror load"
 	aba_info "Upgrade: ${ocp_version} → ${ocp_upgrade_to}"
 	echo
 	aba_info "Next: copy all *.tar files to the disconnected host:"
@@ -260,6 +262,7 @@ if [ ! "${_ABA_BUNDLE_MODE:-}" ] && [ "$_is_upgrade" ]; then
 	aba_info "  cp /transfer-media/*.tar ~/aba/mirror/data/"
 	aba_info "  aba -d mirror load → aba -d <cluster> day2 → aba -d <cluster> upgrade --to ${ocp_upgrade_to}"
 elif [ ! "${_ABA_BUNDLE_MODE:-}" ]; then
+	aba_progress "THEN|aba tar --out /path/to/portable/media/"
 	aba_info "Next steps — choose one:"
 	echo
 	aba_info "  Option A: Create a portable install bundle (first-time transfer only)"

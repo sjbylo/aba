@@ -1,5 +1,6 @@
 ╔══════════════════════════════════════════════════════════════════════╗
-   ABA Install Bundle for OpenShift v<VERSION>                        
+   ABA Install Bundle for OpenShift v<VERSION>
+   Title:    <TITLE>
    Created: <DATETIME>                                                
    Size:     <SIZE>
    ABA:      v<ABA_VERSION>

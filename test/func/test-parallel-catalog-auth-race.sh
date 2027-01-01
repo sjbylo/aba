@@ -39,7 +39,7 @@ OCP_MAJOR=$(echo "$ocp_version" | cut -d. -f1-2)
 CATALOGS=(redhat-operator certified-operator community-operator)
 
 # --- Backup ---
-_bak=$(mktemp -d /tmp/test-1227-bak.XXXXXX)
+_bak=$(mktemp -d "${TMPDIR:-/tmp}/test-1227-bak.XXXXXX")
 trap '_restore_all; rm -rf "$_bak"' EXIT
 
 _backup_all() {
@@ -139,7 +139,7 @@ _info "Runs create-containers-auth.sh 10x in parallel to widen the race window"
 export regcreds_dir=$HOME/.aba/mirror/mirror
 
 # Back up auth files
-_auth_bak=$(mktemp -d /tmp/test-1227-auth.XXXXXX)
+_auth_bak=$(mktemp -d "${TMPDIR:-/tmp}/test-1227-auth.XXXXXX")
 [ -f ~/.docker/config.json ] && cp ~/.docker/config.json "$_auth_bak/" || true
 [ -f ~/.containers/auth.json ] && cp ~/.containers/auth.json "$_auth_bak/" || true
 [ -f "$regcreds_dir/pull-secret-full.json" ] && cp "$regcreds_dir/pull-secret-full.json" "$_auth_bak/" || true
@@ -152,7 +152,7 @@ for attempt in $(seq 1 $auth_race_runs); do
 
 	# Run 10 instances in parallel
 	pids=()
-	tmpdir=$(mktemp -d /tmp/test-1227-out.XXXXXX)
+	tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/test-1227-out.XXXXXX")
 	for i in $(seq 1 10); do
 		scripts/create-containers-auth.sh >"$tmpdir/$i.out" 2>"$tmpdir/$i.err" &
 		pids+=($!)

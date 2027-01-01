@@ -19,7 +19,7 @@ _pass() { pass=$(( pass + 1 )); printf "  \033[32mPASS\033[0m  %s\n" "$*"; }
 _fail() { fail=$(( fail + 1 )); printf "  \033[31mFAIL\033[0m  %s\n" "$*"; }
 
 export RUN_ONCE_DIR
-RUN_ONCE_DIR=$(mktemp -d /tmp/test-run-once-conc.XXXXXX)
+RUN_ONCE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/test-run-once-conc.XXXXXX")
 trap 'rm -rf "$RUN_ONCE_DIR"' EXIT
 
 _hist() { echo "$RUN_ONCE_DIR/$1/history"; }

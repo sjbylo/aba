@@ -86,13 +86,13 @@ while [[ $# -gt 0 ]]; do
 			This keeps a download grace window after publish without leaving
 			backups forever. Skip with --dev (no NAS).
 
-			Bundle types:
-			  release   OCP release images only (no operators)
-			  ocp       OCP + common operators
-			  mesh3     OCP + Service Mesh v3
-			  opp       OCP + ODF + Security + ACM
-			  virt      OCP + ODF + Virtualization
-			  ai        OCP + GPU + AI (RHOAI)
+			Bundle types (--name is the short name; the title is written into README.txt):
+			  release   OpenShift only, no Operators
+			  ocp       OpenShift + useful day-2 Operators
+			  mesh3     OpenShift + Service Mesh v3 Operators
+			  opp       OpenShift + ACM, ACS, and ODF Operators
+			  virt      OpenShift + OCP Virtualization + ODF
+			  ai        OpenShift + OpenShift AI + GPU Operators
 
 			Examples:
 			  $(basename "$0")                        # build all bundles (production)
@@ -181,16 +181,17 @@ int_up
 
 echo "Starting $0 at $(date)"
 
-# Define bundle types: name, operator sets, tests to run
-#   op_sets                          name       tests (space-separated test module names)
-arr_op_sets=();				arr_name=();	arr_tests=();
-arr_op_sets+=(" ");			arr_name+=(release);	arr_tests+=("");
-arr_op_sets+=("ocp");			arr_name+=(ocp);	arr_tests+=("ocp");
-arr_op_sets+=("ocp mesh3");		arr_name+=(mesh3);	arr_tests+=("ocp mesh3");
-arr_op_sets+=("ocp odf sec acm");	arr_name+=(opp);	arr_tests+=("odf acm acs");
-arr_op_sets+=("ocp odf virt");		arr_name+=(virt);	arr_tests+=("odf virt mtv");
-#arr_op_sets+=("ocp odf sec");		arr_name+=(sec);	arr_tests+=("odf acs");
-arr_op_sets+=("ocp gpu ai");		arr_name+=(ai);		arr_tests+=("ai");
+# Define bundle types: operator sets, short name, tests, title.
+# The short name is the directory suffix. The title is what README.txt and the build log show.
+#   op_sets                          name       tests                         title
+arr_op_sets=();				arr_name=();	arr_tests=();			arr_title=();
+arr_op_sets+=(" ");			arr_name+=(release);	arr_tests+=("");			arr_title+=("OpenShift only, no Operators");
+arr_op_sets+=("ocp");			arr_name+=(ocp);	arr_tests+=("ocp");			arr_title+=("OpenShift + useful day-2 Operators");
+arr_op_sets+=("ocp mesh3");		arr_name+=(mesh3);	arr_tests+=("ocp mesh3");		arr_title+=("OpenShift + Service Mesh v3 Operators");
+arr_op_sets+=("ocp odf sec acm");	arr_name+=(opp);	arr_tests+=("odf acm acs");		arr_title+=("OpenShift + ACM, ACS, and ODF Operators");
+arr_op_sets+=("ocp odf virt");		arr_name+=(virt);	arr_tests+=("odf virt mtv");		arr_title+=("OpenShift + OCP Virtualization + ODF");
+#arr_op_sets+=("ocp odf sec");		arr_name+=(sec);	arr_tests+=("odf acs");			arr_title+=("OpenShift + ACS and ODF");
+arr_op_sets+=("ocp gpu ai");		arr_name+=(ai);		arr_tests+=("ai");			arr_title+=("OpenShift + OpenShift AI + GPU Operators");
 
 export OC_MIRROR_CACHE=$HOME
 export PLAIN_OUTPUT=1
@@ -257,6 +258,7 @@ do
 		op_sets=${arr_op_sets[$i]}
 		name=${arr_name[$i]}
 		tests=${arr_tests[$i]}
+		title=${arr_title[$i]}
 		bundle_name="${ver}-$name"
 
 		# --name filter: skip bundle types that don't match
@@ -279,16 +281,16 @@ do
 			echo "REPLACE: will rebuild $bundle_name (existing NAS dir kept until publish)"
 		fi
 
-		echo "Running: make VER=$ver NAME=$name OP_SETS=\"$op_sets\" TESTS=\"$tests\" BUNDLE_VENDOR=$BUNDLE_VENDOR"
+		echo "Running: make VER=$ver NAME=$name TITLE=\"$title\" OP_SETS=\"$op_sets\" TESTS=\"$tests\" BUNDLE_VENDOR=$BUNDLE_VENDOR"
 		sleep 1
-		if ! time make VER="$ver" NAME="$name" OP_SETS="$op_sets" TESTS="$tests"; then
+		if ! time make VER="$ver" NAME="$name" TITLE="$title" OP_SETS="$op_sets" TESTS="$tests"; then
 			echo "##################################################" >&2
-			echo "FAILED: bundle $bundle_name ($op_sets) at $(date)" >&2
+			echo "FAILED: bundle $bundle_name ($title) at $(date)" >&2
 			echo "##################################################" >&2
 			_build_log="$WORK_DIR/bundle-build.log"
 			echo "Showing last 20 log lines:" >&2
 			tail -20 "$_build_log" 2>/dev/null >&2
-			[ "$NOTIFY" ] && echo -e "FAILED: bundle $bundle_name ($op_sets)\n\n$(tail -20 "$_build_log" 2>/dev/null)" | notify.sh "Bundle FAILED: $bundle_name at $(date)"
+			[ "$NOTIFY" ] && echo -e "FAILED: bundle $bundle_name ($title)\n\n$(tail -20 "$_build_log" 2>/dev/null)" | notify.sh "Bundle FAILED: $bundle_name at $(date)"
 			echo "Quitting $0 at $(date)"
 			exit 1
 		fi
@@ -303,7 +305,7 @@ do
 			echo "DEV MODE: skipping marker cleanup — work dirs preserved"
 		fi
 
-		echo "=== Bundle $bundle_name completed at $(date) ==="
+		echo "=== Bundle $bundle_name ($title) completed at $(date) ==="
 		if [ "${BUNDLE_DEV_MODE:-}" == "1" ]; then
 			read -p "Press Enter to continue to the next bundle..."
 		fi

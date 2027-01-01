@@ -47,6 +47,7 @@ ack-mq-controller AWS Controllers for Kubernetes - Amazon MQ alpha
 ack-mwaa-controller AWS Controllers for Kubernetes - Amazon Managed Workflows for Apache Airflow alpha
 ack-mwaaserverless-controller AWS Controllers for Kubernetes - Amazon MWAA Serverless alpha
 ack-networkfirewall-controller AWS Controllers for Kubernetes - Amazon Network Firewall alpha
+ack-networkmanager-controller AWS Controllers for Kubernetes - Amazon Network Manager alpha
 ack-opensearchserverless-controller AWS Controllers for Kubernetes - Amazon OpenSearchServerless alpha
 ack-opensearchservice-controller AWS Controllers for Kubernetes - Amazon OpenSearch Service alpha
 ack-organizations-controller AWS Controllers for Kubernetes - Amazon Organizations alpha
@@ -120,7 +121,6 @@ coherence-operator Coherence Kubernetes Operator stable
 community-kubevirt-hyperconverged KubeVirt HyperConverged Cluster Operator stable
 community-trivy-operator Community Trivy Operator stable
 community-windows-machine-config-operator Community Windows Machine Config Operator preview
-commvault-operator Commvault for OpenShift alpha
 customized-user-remediation Customized User Remediation Operator - Community Edition alpha
 dapr-kubernetes-operator Dapr Control Plane Operator alpha
 dash0-operator Dash0 Operator stable-v0
@@ -135,7 +135,7 @@ dns-operator DNS Operator stable
 dotvirt-operator dotvirt operator stable-v0
 dx-delivery-operator DX Delivery Operator alpha
 dynatrace-operator Dynatrace Operator alpha
-ea-hub EA-Hub stable
+ea-hub E20E-Hub stable
 eclipse-amlen-operator eclipse-amlen-operator alpha
 eclipse-che Eclipse Che stable
 ecr-secret-operator ECR Secret Operator alpha
@@ -200,7 +200,7 @@ konflux-operator Konflux stable-v0.2
 konveyor-operator Konveyor Operator konveyor-0.11
 korrel8r Korrel8r stable
 krkn-operator-acm Krkn Operator ACM stable-acm
-krkn-operator Krkn Operator stable-ocp-1.1
+krkn-operator Krkn Operator stable-ocp-1.2
 kruize-operator Kruize Operator alpha
 kuadrant-operator Kuadrant Operator stable
 kubebrowser KubeBrowser Operator fast

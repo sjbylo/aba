@@ -28,7 +28,7 @@ _TUI_PROGRESS_LOADED=1
 # ============================================================
 
 declare -A _tp_status _tp_text _tp_real_done _tp_weight
-declare -a _tp_order _tp_errors _tp_details _tp_nexts _tp_failed
+declare -a _tp_order _tp_errors _tp_details _tp_nexts _tp_thens _tp_failed
 _tp_prompt_msg=""
 _tp_abort=""
 _tp_aba_exited=0
@@ -99,6 +99,7 @@ _tp_reset_state() {
 	_tp_errors=()
 	_tp_details=()
 	_tp_nexts=()
+	_tp_thens=()
 	_tp_failed=()
 	_tp_prompt_msg=""
 	_tp_abort=""
@@ -167,6 +168,7 @@ _tp_parse_event() {
 		ERROR)       _tp_errors+=("${arg1:-$id}") ;;
 		DETAIL)      _tp_details+=("${arg1:-$id}") ;;
 		NEXT)        _tp_nexts+=("${arg1:-$id}") ;;
+		THEN)        _tp_thens+=("${arg1:-$id}") ;;
 		ABORT)       _tp_abort="${arg1:-$id}" ;;
 		PROMPT)      _tp_prompt_msg="${id}${arg1:+|$arg1}" ;;
 		PROMPT_DONE) _tp_prompt_msg="" ;;
@@ -630,9 +632,9 @@ _tp_show_error() {
 		done
 	fi
 	if [ "${#_tp_nexts[@]}" -gt 0 ]; then
-		_msg="${_msg}\n  Possible next steps:\n"
+		_msg="${_msg}\n  Next:\n"
 		for line in "${_tp_nexts[@]}"; do
-			_msg="${_msg}    • ${line}\n"
+			_msg="${_msg}    ${line}\n"
 		done
 	fi
 	_msg="${_msg}\n  Press 'View Output' for full output.\n"
@@ -655,16 +657,34 @@ _tp_show_error() {
 	done
 }
 
+# One command per line. Empty when the script did not send one.
+_tp_next_block() {
+	local _line _block=""
+	[ "${#_tp_nexts[@]}" -eq 0 ] && return 0
+	_block="\n  Next:\n"
+	for _line in "${_tp_nexts[@]}"; do
+		_block="${_block}    ${_line}\n"
+	done
+	printf '%s' "$_block"
+}
+
 _tp_show_abort() {
 	local _title="${1:-ABA}"
 	local _why="${_tp_abort:-Aborted.}"
-	_tp_dlg --backtitle "$(ui_backtitle)" --title " ${_title}: Aborted " --msgbox "\n  $_why\n" 8 60 || true
+	local _extra _h
+	_extra=$(_tp_next_block)
+	_h=$(( 8 + ${#_tp_nexts[@]} ))
+	_tp_dlg --backtitle "$(ui_backtitle)" --title " ${_title}: Aborted " \
+		--msgbox "\n  $_why\n${_extra}" "$_h" 60 || true
 }
 
 _tp_show_stopped() {
 	local _title="${1:-ABA}"
+	local _extra _h
+	_extra=$(_tp_next_block)
+	_h=$(( 8 + ${#_tp_nexts[@]} ))
 	_tp_dlg --backtitle "$(ui_backtitle)" --title " ${_title}: Stopped " \
-		--msgbox "\n  Stopped before all steps finished.\n" 8 56 || true
+		--msgbox "\n  Stopped before all steps finished.\n${_extra}" "$_h" 60 || true
 }
 
 # Bracket field mixedgauge uses: 14 columns, status centered in the 12-wide gap.
@@ -705,9 +725,13 @@ _tp_show_success() {
 		printf -v _row '%-38s%s' "$text" "$_bracket"
 		_body="${_body}${_row}\n"
 	done
+	if [ "${#_tp_thens[@]}" -gt 0 ]; then
+		_body="${_body}\n  Next: ${_tp_thens[0]}\n"
+	fi
 	_body="${_body}\n  All steps completed successfully.\n "
 
 	_height=$(( ${#_tp_order[@]} + 8 ))
+	[ "${#_tp_thens[@]}" -gt 0 ] && _height=$(( _height + 2 ))
 	[ "$_height" -lt 12 ] && _height=12
 
 	while true; do
