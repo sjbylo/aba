@@ -1,4 +1,11 @@
-## [Unreleased](https://github.com/sjbylo/aba/compare/v1.5.1...HEAD)
+## [Unreleased](https://github.com/sjbylo/aba/compare/v1.5.2...HEAD)
+
+---
+
+## [1.5.2](https://github.com/sjbylo/aba/releases/tag/v1.5.2) - 2027-01-02
+
+An upgrade waits for the nodes to settle, a patch update proceeds when Upgradeable=False, and a failed VMware create is retried.
+
 
 ### Changed
 
