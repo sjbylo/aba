@@ -12,6 +12,7 @@ export ABA_ROOT
 
 TEMPLATES = $(ABA_ROOT)/templates
 SCRIPTS   = $(ABA_ROOT)/scripts
+include $(TEMPLATES)/cli-arg.mk
 name     ?= standard	# def. cluster name
 type     ?=		# cluster type (sno|compact|standard), empty = use existing or template default
 #light    ?=		# by def. do not create light install bundle
@@ -125,7 +126,7 @@ mirror: aba.conf  ## Create a named mirror directory, e.g. aba mirror --name mym
 
 .PHONY: cluster
 cluster:  aba.conf  ## Initialize install dir and install OpenShift with your optional choice of topology (type), e.g. aba cluster --name mycluster [--type sno|compact|standard] [--step <step>] [--starting-ip <ip>] [--api-vip <ip>] [--ingress-vip <ip>] [--image-source <mirror|proxy|direct|name>]
-	$(SCRIPTS)/setup-cluster.sh name=$(name) type=$(type) target=$(target) starting_ip=$(starting_ip) ports=$(ports) ingress_vip=$(ingress_vip) image_source=$(image_source) master_cpu_count=$(master_cpu_count) master_mem=$(master_mem) worker_cpu_count=$(worker_cpu_count) worker_mem=$(worker_mem) data_disk=$(data_disk) api_vip=$(api_vip) num_workers=$(num_workers) num_masters=$(num_masters) vlan=$(vlan) ssh_key_file=$(ssh_key_file)
+	$(SCRIPTS)/setup-cluster.sh name=$(name) type=$(type) target=$(target) starting_ip=$(call cli_arg,starting_ip) ports=$(call cli_arg,ports) ingress_vip=$(call cli_arg,ingress_vip) image_source=$(call cli_arg,image_source) master_cpu_count=$(call cli_arg,master_cpu_count) master_mem=$(call cli_arg,master_mem) worker_cpu_count=$(call cli_arg,worker_cpu_count) worker_mem=$(call cli_arg,worker_mem) data_disk=$(call cli_arg,data_disk) api_vip=$(call cli_arg,api_vip) num_workers=$(call cli_arg,num_workers) num_masters=$(call cli_arg,num_masters) vlan=$(call cli_arg,vlan) ssh_key_file=$(call cli_arg,ssh_key_file)
 
 #FIXME: Remove? Use -a
 .PHONY: ask

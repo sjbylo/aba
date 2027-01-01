@@ -295,6 +295,7 @@ unit_tests=(
 	test/func/test-symlinks-exist.sh
 	test/func/test-hv-conf-resolve.sh
 	test/func/test-hv-conf-make.sh
+	test/func/test-cluster-flag-origin.sh
 	test/func/test-preflight-check.sh
 	test/func/test-externalized-targets.sh
 
