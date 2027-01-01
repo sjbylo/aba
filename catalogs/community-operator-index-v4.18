@@ -118,7 +118,6 @@ coherence-operator Coherence Kubernetes Operator stable
 community-kubevirt-hyperconverged KubeVirt HyperConverged Cluster Operator stable
 community-trivy-operator Community Trivy Operator stable
 community-windows-machine-config-operator Community Windows Machine Config Operator preview
-commvault-operator Commvault for OpenShift alpha
 customized-user-remediation Customized User Remediation Operator - Community Edition alpha
 dapr-kubernetes-operator Dapr Control Plane Operator alpha
 dash0-operator Dash0 Operator stable-v0
