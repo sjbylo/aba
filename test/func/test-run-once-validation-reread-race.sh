@@ -70,7 +70,7 @@ for i in $(seq 1 $ITERATIONS); do
 
     # Now launch N concurrent waiters — all should return 0
     pids=()
-    results_dir=$(mktemp -d /tmp/validation-race-XXXXXX)
+    results_dir=$(mktemp -d "${TMPDIR:-/tmp}/validation-race-XXXXXX")
 
     for j in $(seq 1 $CONCURRENCY); do
         (
@@ -130,7 +130,7 @@ for i in $(seq 1 $ITERATIONS); do
 
     # Launch concurrent callers mimicking ensure_oc_mirror()
     pids=()
-    results_dir=$(mktemp -d /tmp/ensure-race-XXXXXX)
+    results_dir=$(mktemp -d "${TMPDIR:-/tmp}/ensure-race-XXXXXX")
 
     for j in $(seq 1 $CONCURRENCY); do
         (

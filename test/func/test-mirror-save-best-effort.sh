@@ -45,7 +45,7 @@ if [ "$FAIL" = checksum ] && [[ $out == *.tar.gz ]]; then gzip < /dev/null > "$o
 [ -n "$quiet" ] || printf "%s\n" "stub curl error for ${out##*/}" 2 3 4 5 6 >&2
 exit 22'
 
-# $1 reg_vendor, $2 failing download (quay, checksum, docker, omr or none), $3 --arch
+# $1 reg_vendor, $2 failing download (quay, checksum, docker, omr or none), $3 --arch, $4 bundle strict
 _save() {
 	rm -rf "$tmp/home/.aba" "$tmp"/aba/mirror/{quay,docker,omr}
 	echo "reg_vendor=$1" > "$tmp/aba/mirror/mirror.conf"
@@ -54,7 +54,7 @@ _save() {
 		touch "$tmp/aba/mirror/quay/mirror-registry-amd64.tar.gz"
 	fi
 	out=$(HOME="$tmp/home" RUN_ONCE_DIR="$tmp/home/.aba/runner" PATH="$tmp/bin:$PATH" \
-		ABA_CLI_ARCH='' ABA_ARCH="${3:-}" OMR_IMAGE=omr.example/image:v3 FAIL="$2" make -s -C "$tmp/aba/mirror" arch=x86_64 \
+		ABA_CLI_ARCH='' ABA_BUNDLE_STRICT="${4:-}" ABA_ARCH="${3:-}" OMR_IMAGE=omr.example/image:v3 FAIL="$2" make -s -C "$tmp/aba/mirror" arch=x86_64 \
 		-o status-preflight -o data/imageset-config.yaml save 2>&1)
 	rc=$?
 }
@@ -87,6 +87,27 @@ if [ "$rc" -eq 0 ] && _has 'stub podman error' && _has 'Warning: OMR registry im
 	_ok "vendor omr: another --arch does not need the image of this host"
 else
 	_fail "vendor omr with --arch s390x rc=$rc out=[$out]"
+fi
+
+_save omr omr s390x 1
+if [ "$rc" -ne 0 ] && _has 'stub podman error' && _has 'Error: OMR registry image' && ! _has STUB-SAVE-RAN; then
+	_ok "bundle: another --arch stops when the OMR image failed"
+else
+	_fail "bundle with --arch s390x rc=$rc out=[$out]"
+fi
+
+_save quay docker '' 1
+if [ "$rc" -ne 0 ] && _has 'stub podman error' && _has 'Error: Docker registry image' && ! _has STUB-SAVE-RAN; then
+	_ok "bundle: a failed Docker download stops save"
+else
+	_fail "bundle docker rc=$rc out=[$out]"
+fi
+
+_save quay omr '' 1
+if [ "$rc" -ne 0 ] && _has 'stub podman error' && _has 'Error: OMR registry image' && ! _has STUB-SAVE-RAN; then
+	_ok "bundle: a failed OMR download stops save when the vendor is quay"
+else
+	_fail "bundle omr with vendor quay rc=$rc out=[$out]"
 fi
 
 _save quay docker

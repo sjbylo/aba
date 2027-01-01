@@ -82,6 +82,11 @@ if ! exit_unless_install_finished "$ret"; then
 		echo_yellow "[ABA] Stuck pods may be blocking progress. Run '$(aba_cmd unstick)' to detect and restart them."
 	fi
 	echo_yellow "[ABA] If the problem persists, check the output above for clues."
+	if [ "$ret" -eq 6 ] || [ "$ret" -eq 7 ]; then
+		aba_progress "NEXT|$(aba_cmd unstick)"
+	else
+		aba_progress "NEXT|$(aba_cmd mon)"
+	fi
 
 	exit $ret
 fi
@@ -129,5 +134,14 @@ if [ ! -f ~/.aba_first_cluster_success ]; then
 
 	touch ~/.aba_first_cluster_success
 fi
+
+case "${image_source:-}" in
+	direct|proxy)
+		aba_progress "THEN|$(aba_cmd login)"
+		;;
+	*)
+		aba_progress "THEN|$(aba_cmd day2)"
+		;;
+esac
 
 exit 0

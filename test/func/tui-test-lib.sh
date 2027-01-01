@@ -237,10 +237,12 @@ _TUI_TEST_NAME="$(basename "${BASH_SOURCE[1]:-unknown}" .sh)"
 _TUI_RUN_DIR="/tmp/tui-test/${_TUI_TEST_NAME}-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$_TUI_RUN_DIR"
 
-# Prune old screenshot dirs for this test, keeping the 3 most recent
+# Prune old screenshot dirs for this test, keeping the 3 most recent.
+# Shortcuts from the previous run sit next to those dirs and go with them.
 _tui_old_dirs=$(ls -dt /tmp/tui-test/${_TUI_TEST_NAME}-* 2>/dev/null | tail -n +4)
 [ -n "$_tui_old_dirs" ] && rm -rf $_tui_old_dirs
 unset _tui_old_dirs
+find /tmp/tui-test -maxdepth 1 -type l -name "${_TUI_TEST_NAME}-*" -delete 2>/dev/null || true
 
 # --- Per-host exclusive lock ---
 # Only one TUI test may run against a given host at a time.
@@ -1176,7 +1178,7 @@ tui_deploy_code() {
 		cli/Makefile rpms/
 		CHANGELOG.md LICENSE Troubleshooting.md README.md VERSION AGENTS.md)
 	local _tar _hash _old_hash
-	_tar=$(mktemp /tmp/tui-deploy.XXXXXX.tar.gz)
+	_tar=$(mktemp "${TMPDIR:-/tmp}/tui-deploy.XXXXXX.tar.gz")
 
 	# Build tarball from disk using git ls-files (respects .gitignore)
 	git ls-files --cached --others --exclude-standard -- "${_paths[@]}" \
@@ -1887,11 +1889,11 @@ tui_assert_appears() {
 
 # Save a screenshot (capture) to a file for debugging.
 # Files go into $_TUI_RUN_DIR for per-run isolation.
-# A symlink /tmp/tui-test-<label>.txt points to the latest for quick access.
+# The shortcut stays inside /tmp/tui-test so /tmp itself is not filled.
 tui_screenshot() {
 	local label="${1:-screenshot}"
 	local file="$_TUI_RUN_DIR/${label}.txt"
-	local link="/tmp/tui-test-${label}.txt"
+	local link="/tmp/tui-test/${_TUI_TEST_NAME}-${label}.txt"
 	tui_capture > "$file"
 	# A blank pane is a redraw gap. Do not keep it or point the symlink at it.
 	if _tui_pane_blank "$file"; then
@@ -2183,6 +2185,7 @@ tui_summary() {
 		;;
 	esac
 	echo "========================================"
+	find /tmp/tui-test -maxdepth 1 -type l -name "${_TUI_TEST_NAME}-*" -delete 2>/dev/null || true
 	[ "$_TUI_FAIL" -eq 0 ]
 }
 

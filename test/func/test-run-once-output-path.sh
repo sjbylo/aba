@@ -17,8 +17,8 @@ _pass() { pass=$(( pass + 1 )); printf "  \033[32mPASS\033[0m  %s\n" "$*"; }
 _fail() { fail=$(( fail + 1 )); printf "  \033[31mFAIL\033[0m  %s\n" "$*"; }
 
 export RUN_ONCE_DIR
-RUN_ONCE_DIR="$(mktemp -d /tmp/aba-run-once-output.XXXXXX)"
-TEST_DIR="$(mktemp -d /tmp/aba-run-once-output-files.XXXXXX)"
+RUN_ONCE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/aba-run-once-output.XXXXXX")"
+TEST_DIR="$(mktemp -d "${TMPDIR:-/tmp}/aba-run-once-output-files.XXXXXX")"
 HOLD_PID=""
 ID=""
 COUNT=""

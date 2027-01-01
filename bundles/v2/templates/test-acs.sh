@@ -9,7 +9,7 @@ echo_step "Checking operator rhacs-operator in package manifest"
 oc get packagemanifests | grep rhacs-operator
 
 # RHACS 5.0.2 rejects a new Central while the built-in edit or admin
-# role can create centrals (RHSB-2026-022). OLMv0 adds that permission
+# role can create centrals. OLMv0 adds that permission
 # when it installs the operator, and it puts the label back if removed
 # by hand. This is the switch OLM itself honors. Set it before the
 # operator is installed. OpenShift 5.1 does this for new clusters.

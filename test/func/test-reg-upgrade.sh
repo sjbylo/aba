@@ -13,7 +13,7 @@ fail=0
 _ok() { pass=$((pass + 1)); printf '  PASS  %s\n' "$*"; }
 _fail() { fail=$((fail + 1)); printf '  FAIL  %s\n' "$*"; }
 
-WORK=$(mktemp -d /tmp/aba-reg-upgrade.XXXXXX)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/aba-reg-upgrade.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 export HOME=$WORK/home
 mkdir -p "$HOME"

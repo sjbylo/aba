@@ -285,6 +285,10 @@ cmd_stop() {
 		_stop_pid_file "$E2E_DISPATCHER_PID" "Dispatcher" "$E2E_DISPATCH_STATE"
 		_stop_pid_file "$E2E_DAEMON_PID" "Daemon" "$E2E_DAEMON_META"
 		rm -f "$E2E_ACTIVE_POOLS"
+		# The keep-alive cron starts a dead daemon. A full stop stays
+		# stopped until ./run.sh run removes this file.
+		mkdir -p "$HOME/tmp"
+		: > "$HOME/tmp/e2e-keep-alive.hold"
 	fi
 
 	# Kill orphaned setup-infra.sh processes on bastion

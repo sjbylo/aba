@@ -137,7 +137,8 @@ endif
 # PID in temp name prevents collision between concurrent make processes.
 # On curl failure or checksum mismatch: retries once. On second failure: exits 1.
 define atomic-download
-	@_sum_name="$(if $(3),$(3),$@)"; \
+	@$(SCRIPTS)/sweep-dead-temps.sh; \
+	_sum_name="$(if $(3),$(3),$@)"; \
 	_tmp=.$@.tmp.$$$$; \
 	rm -f $$_tmp $$_tmp.sha256; \
 	for _try in 1 2 3; do \
@@ -165,7 +166,8 @@ endef
 # Usage: $(call optional-download,DOWNLOAD_URL,SHA256SUM_URL[,SUM_NAME])
 # SUM_NAME defaults to $@; checksum lines may use an optional "./" prefix (RHACS).
 define optional-download
-	@_tmp=.$@.tmp.$$$$; \
+	@$(SCRIPTS)/sweep-dead-temps.sh; \
+	_tmp=.$@.tmp.$$$$; \
 	rm -f $$_tmp $$_tmp.sha256 $@; \
 	if ! curl -f $(CURL_PROGRESS) -o $$_tmp -L $(1); then \
 		echo "[ABA] Download failed for $@"; \
@@ -457,6 +459,7 @@ $(opm_tar_rhel9):
 # virtctl: no RH CDN / no per-binary checksum — one-shot.
 $(virtctl_file):
 	@echo [ABA] Resolving kubevirt stable version for virtctl
+	@$(SCRIPTS)/sweep-dead-temps.sh
 	@_ver=$$(curl -f -sL https://storage.googleapis.com/kubevirt-prow/release/kubevirt/kubevirt/stable.txt) || \
 		{ echo "[ABA] Failed to resolve kubevirt stable version for $@"; \
 		  if [ "$(SOFT_EXTRA)" = "1" ]; then echo "[ABA] Skipping (optional CLI)"; exit 0; fi; exit 1; }; \
@@ -475,6 +478,7 @@ $(virtctl_file):
 # argocd: RH Content Gateway (newest stable). Inline (URL resolved at runtime).
 $(argocd_tar_file):
 	@echo [ABA] Resolving latest OpenShift GitOps CLI version
+	@$(SCRIPTS)/sweep-dead-temps.sh
 	@_ver=$$(curl -f -sL $(argocd_cgw_index) | \
 		grep -oE '[0-9]+\.[0-9]+\.[0-9]+/' | tr -d '/' | sort -V | tail -1) || true; \
 	if [ -z "$$_ver" ]; then \

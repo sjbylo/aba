@@ -921,6 +921,20 @@ restore_host_clis() {
 	true'
 }
 
+# A scratch tree holds rootless podman storage. Those files belong to the
+# subuid, so a normal rm leaves the large directory in ~/tmp.
+_rm_scratch() {
+	local d
+	for d in "$@"; do
+		[ -e "$d" ] || continue
+		if command -v podman >/dev/null 2>&1; then
+			podman unshare rm -rf "$d" || rm -rf "$d" || true
+		else
+			rm -rf "$d" || true
+		fi
+	done
+}
+
 phase_arch() {
 	log "=== Phase 13: s390x bundle, load, and ISO from the bundle binaries ==="
 	# A dropped SSH can leave the downloaded CLIs in the stash.
@@ -934,7 +948,10 @@ phase_arch() {
 	r "if [ -x ~/aba-from-bundle/aba/aba ]; then cd ~/aba-from-bundle/aba && ./aba -y -d bundle-mirror uninstall --yes --delete-data; fi; true"
 	r "podman rm -f registry-${ARCH_REG_PORT} >/dev/null 2>&1; true"
 	r "rm -rf ~/aba-from-bundle ~/aba-s390x-bundle.tar ~/aba-bundle-data"
-	rm -rf "$HOME"/tmp/aba-arch-bundle.* 2>/dev/null || true
+	for d in "$HOME"/tmp/aba-arch-bundle.*; do
+		[ -e "$d" ] || continue
+		_rm_scratch "$d"
+	done
 
 	check_disks || true
 	[ "$ABORT" -eq 1 ] && return
@@ -1228,7 +1245,7 @@ sudo systemctl restart dnsmasq
 	if [ "$arch_ok" -eq 1 ]; then
 		r "cd ~/aba-from-bundle/aba && ./aba -y -d bundle-mirror uninstall --yes --delete-data; true"
 		r "rm -rf ~/aba-from-bundle ~/aba-s390x-bundle.tar ~/aba-bundle-data"
-		rm -rf "$work"
+		_rm_scratch "$work"
 	else
 		ABORT=1
 		log "  Left $work, ~/aba-from-bundle, and the registry on port ${ARCH_REG_PORT}"

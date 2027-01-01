@@ -69,7 +69,7 @@ assert_order() {
 
 # --- Setup ---
 
-TMPDIR_BASE=$(mktemp -d /tmp/test-bundle-sort.XXXXXX)
+TMPDIR_BASE=$(mktemp -d "${TMPDIR:-/tmp}/test-bundle-sort.XXXXXX")
 trap 'rm -rf "$TMPDIR_BASE"' EXIT
 
 # Bundle type names (same as go.sh)

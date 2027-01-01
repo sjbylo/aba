@@ -235,7 +235,7 @@ else
 	_fail "OKD upgrade aborts (rc ${_rc:-0})"
 fi
 
-_ps="$(mktemp /tmp/aba-okd-ps.XXXXXX)"
+_ps="$(mktemp "${TMPDIR:-/tmp}/aba-okd-ps.XXXXXX")"
 rm -f "$_ps"
 if dist_pull_secret_ensure "$_ps" && jq -e '.auths.fake.auth' "$_ps" >/dev/null; then
 	_pass "OKD writes a placeholder pull secret when none is required"
@@ -244,7 +244,7 @@ else
 fi
 rm -f "$_ps"
 ops=virt
-_ps="$(mktemp -u /tmp/aba-okd-ps.XXXXXX)"
+_ps="$(mktemp -u "${TMPDIR:-/tmp}/aba-okd-ps.XXXXXX")"
 if dist_pull_secret_ensure "$_ps"; then
 	_fail "OKD refuses a missing pull secret when operators are selected"
 else
@@ -253,7 +253,7 @@ fi
 [ ! -e "$_ps" ] || _fail "OKD did not leave a secret file behind"
 unset ops
 
-_sig=$(mktemp -d /tmp/aba-okd-sig.XXXXXX)
+_sig=$(mktemp -d "${TMPDIR:-/tmp}/aba-okd-sig.XXXXXX")
 mkdir -p "$_sig/data/working-dir/signatures"
 touch "$_sig/data/working-dir/signatures/5.0.0-okd-scos.6-sha256-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 _ref="$(cd "$_sig" && dist_release_image_ref 5.0.0-okd-scos.6)"
@@ -264,7 +264,7 @@ else
 fi
 rm -rf "$_sig"
 
-_txt=$(mktemp /tmp/aba-okd-rel.XXXXXX)
+_txt=$(mktemp "${TMPDIR:-/tmp}/aba-okd-rel.XXXXXX")
 _dig=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 cat > "$_txt" <<EOF
 Name:           4.22.0-okd-scos.10
@@ -324,7 +324,7 @@ if [ -z "$(dist_oc_mirror_flags)" ]; then
 else
 	_fail "OpenShift oc-mirror flags stay empty"
 fi
-_ps="$(mktemp -u /tmp/aba-ocp-ps.XXXXXX)"
+_ps="$(mktemp -u "${TMPDIR:-/tmp}/aba-ocp-ps.XXXXXX")"
 if dist_pull_secret_ensure "$_ps"; then
 	_fail "OpenShift does not invent a pull secret"
 else
@@ -338,7 +338,7 @@ fi
 
 # Flag path: a copy of the tree, so the real aba.conf is not edited.
 echo "=== image set template ==="
-_isc="$(mktemp -d /tmp/aba-isc.XXXXXX)"
+_isc="$(mktemp -d "${TMPDIR:-/tmp}/aba-isc.XXXXXX")"
 git show HEAD:templates/imageset-config.yaml.j2 > "$_isc/old.j2"
 env ARCH=amd64 ocp_channel=stable ocp_version=4.22.22 ocp_ver_major=4.22 \
 	ocp_upgrade_to= release_ref= has_operators=false \
@@ -368,7 +368,7 @@ rm -rf "$_isc"
 echo "=== --distribution flag ==="
 _restore_aba_conf
 _before="$(sha256sum "$ROOT/aba.conf" | awk '{print $1}')"
-WORK="$(mktemp -d /tmp/aba-dist-flag.XXXXXX)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/aba-dist-flag.XXXXXX")"
 cleanup() { _restore_aba_conf; rm -rf "$WORK"; }
 trap cleanup EXIT
 

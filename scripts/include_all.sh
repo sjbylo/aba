@@ -247,7 +247,8 @@ aba_success() {
 # TUI progress reporting.
 # No-op unless the TUI sets ABA_PROGRESS_FIFO before launching the command.
 # Events: PLAN|id|text, START|id, DONE|id, NOOP|id, FAIL|id, ERROR|id|msg,
-#          DETAIL|msg, NEXT|msg, ABORT|msg, PROMPT|msg, PROMPT_DONE
+#          DETAIL|msg, NEXT|msg, THEN|msg, ABORT|msg, PROMPT|msg, PROMPT_DONE
+# NEXT is the command to run after a failure. THEN is the command after success.
 # NOOP|id marks a planned step that had nothing to do. The dialog shows No-op.
 aba_progress() {
 	[ -n "${ABA_PROGRESS_FIFO:-}" ] || return 0
@@ -300,16 +301,20 @@ aba_debug() {
 }
 
 aba_abort() {
-	# Usage: aba_abort [--tag TAG] "message" ["detail" ...]
+	# Usage: aba_abort [--tag TAG] [--next CMD] "message" ["detail" ...]
 	# Prints error + details to stderr, then exits 1.
 	# --tag TAG writes TAG to ~/.aba/.abort-tag so callers (e.g. TUI) can
 	# identify the error category without parsing message strings.
 	# Known tags: upgrade-path (config mismatch, not an infra problem)
+	# --next CMD is the one command to run next. The progress dialog shows it.
 	local _tag=""
+	local _next=""
 	local _args=()
 	while [[ $# -gt 0 ]]; do
 		if [[ "$1" == "--tag" ]]; then
 			_tag="$2"; shift 2
+		elif [[ "$1" == "--next" ]]; then
+			_next="$2"; shift 2
 		elif [[ "$1" == "--rc" ]]; then
 			shift 2  # ignored (Make eats exit codes)
 		else
@@ -329,6 +334,9 @@ aba_abort() {
 	for line in "${_args[@]}"; do
 		echo_red "[ABA]        $line" >&2
 	done
+	if [ -n "$_next" ]; then
+		echo_red "[ABA]        Next: $_next" >&2
+	fi
 	echo >&2
 
 	# Append to trace file
@@ -343,6 +351,9 @@ aba_abort() {
 	sleep 1
 
 	# Emit structured error for TUI progress dialog
+	if [ -n "$_next" ]; then
+		aba_progress "NEXT|$_next"
+	fi
 	[ -n "${ABA_PROGRESS_FIFO:-}" ] && aba_progress "ERROR|$main_msg"
 
 	exit 1

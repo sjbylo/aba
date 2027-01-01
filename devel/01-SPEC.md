@@ -181,6 +181,10 @@ see https://access.redhat.com/solutions/7087353).
 
 State backup in `~/.aba/clusters/` is not affected.
 
+### A bundle download must succeed
+
+`aba bundle` stops, and does not write the archive, when the Quay tarball, the Docker registry image, the OMR image, or the image save failed. `aba bundle --arch` uses the same rule. The disconnected host has no way to fetch that file. A partial archive fails there, and the operator has to create the bundle again on the connected host. `aba bundle --light` and `excl_platform` still omit release archives on purpose. `aba save` alone still continues when the Docker image is missing, or when the OMR image for another architecture is missing.
+
 ### Bundle content rules
 
 `backup.sh` controls what goes into bundles (`aba tar`, `aba bundle`).

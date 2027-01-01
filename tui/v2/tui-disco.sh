@@ -313,8 +313,10 @@ Navigation:
 				;;
 			"$TUI2_DISCO_TAG_LOAD")
 				if [[ "$load_avail" == "false" ]]; then
+					local _sz
+					_sz=$(_mirror_size_clause)
 					dlg --backtitle "$(ui_backtitle)" --title "$TUI2_TITLE_MIRROR_REQUIRED" \
-						--yesno "Mirror registry is not installed.\n\nA mirror will be installed first, then images will be loaded.\n\nContinue?" 0 0
+						--yesno "Mirror registry is not installed.\n\nA mirror will be installed first, then images will be loaded.${_sz}\n\nContinue?" 0 0
 					if [[ $? -eq 0 ]]; then
 						_mirror_config_review && _tui_install_mirror "Install Mirror" && disco_load_images
 					fi

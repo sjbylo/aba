@@ -13,7 +13,7 @@ fail=0
 _pass() { pass=$(( pass + 1 )); printf '  PASS  %s\n' "$*"; }
 _fail() { fail=$(( fail + 1 )); printf '  FAIL  %s\n' "$*"; }
 
-WORK=$(mktemp -d /tmp/aba-vm-startup.XXXXXX)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/aba-vm-startup.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 REPO=$WORK/repo
 CL=$REPO/vm1

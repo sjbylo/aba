@@ -10,7 +10,7 @@ fail=0
 _pass() { pass=$(( pass + 1 )); printf "  \033[32mPASS\033[0m  %s\n" "$*"; }
 _fail() { fail=$(( fail + 1 )); printf "  \033[31mFAIL\033[0m  %s\n" "$*"; }
 
-_tmp=$(mktemp -d /tmp/aba-clean-gate.XXXXXX)
+_tmp=$(mktemp -d "${TMPDIR:-/tmp}/aba-clean-gate.XXXXXX")
 trap 'rm -rf "$_tmp"' EXIT
 
 echo "=== test-cluster-clean-gate ==="

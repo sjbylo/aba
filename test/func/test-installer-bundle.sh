@@ -11,7 +11,7 @@ fail=0
 _pass() { pass=$(( pass + 1 )); printf '  PASS  %s\n' "$*"; }
 _fail() { fail=$(( fail + 1 )); printf '  FAIL  %s\n' "$*"; }
 
-WORK=$(mktemp -d /tmp/aba-installer-bundle.XXXXXX)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/aba-installer-bundle.XXXXXX")
 _prev=$HOME/.aba/.previous.backup
 _prev_mtime=
 [ -f "$_prev" ] && _prev_mtime=$(stat -c %Y "$_prev")

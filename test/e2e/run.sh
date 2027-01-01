@@ -346,6 +346,9 @@ _is_daemon_alive() {
 }
 
 if [ "$CLI_COMMAND" = "run" ] && [ -z "${_E2E_DAEMONIZED:-}" ]; then
+	# A full stop left this file so the keep-alive cron would not start
+	# the daemon again. An explicit run is what clears it.
+	rm -f "$HOME/tmp/e2e-keep-alive.hold"
 
 	# --- If a daemon is already running, inject suites into its queue ---------
 	if _is_daemon_alive; then

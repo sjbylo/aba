@@ -195,7 +195,12 @@ _print_fs_snapshot() {
 _cleanup_non_mirror_local() {
 	# Bins, oc-mirror, the agent cache, and ~/tmp are a 3/10 draw.
 	# CLI tarballs and mirror archives are not.
+	# Download temps are .name.tmp.<pid>. *.tar.gz does not match them.
+	# Files only: an extract directory uses a similar name and must stay.
 	rm -f ~/aba/cli/*.tar.gz
+	if [ -d ~/aba/cli ]; then
+		find ~/aba/cli -maxdepth 1 -type f -name '.*.tmp.*' -delete
+	fi
 
 	# When switching between --user root and --user steve (or any user), the
 	# OTHER user's home may still contain large archives from a previous run.
@@ -209,6 +214,10 @@ _cleanup_non_mirror_local() {
 			echo "  Cleaning stale mirror archives in $_h ..."
 			sudo rm -rf "$_h/aba/mirror/data/mirror_"*.tar
 			sudo rm -rf "$_h/aba/cli/"*.tar.gz
+			# steve cannot see /root. The test has to run as root.
+			if sudo test -d "$_h/aba/cli"; then
+				sudo find "$_h/aba/cli" -maxdepth 1 -type f -name '.*.tmp.*' -delete
+			fi
 		fi
 	done
 }
@@ -549,6 +558,9 @@ _runner_cleanup() {
 	fi
 	# Drop lock last -- dispatcher waits for lock clear before treating .rc as final
 	rm -f "$LOCK_FILE"
+	if [ -n "${_E2E_SSH_CONTROL_DIR:-}" ]; then
+		rm -rf "$_E2E_SSH_CONTROL_DIR"
+	fi
 }
 trap '_runner_cleanup' EXIT
 

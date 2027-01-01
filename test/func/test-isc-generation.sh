@@ -27,7 +27,7 @@ _planted=""
 # already on this machine would add more, so it is set aside until the end.
 _stash_deps() {
 	local f base
-	_deps_aside_dir=$(mktemp -d /tmp/test-isc-deps-XXXXXX)
+	_deps_aside_dir=$(mktemp -d "${TMPDIR:-/tmp}/test-isc-deps-XXXXXX")
 	shopt -s nullglob
 	for f in "$ABA_ROOT"/.index/*-operator-deps-v* "$ABA_ROOT"/catalogs/*-operator-deps-v*; do
 		[ -f "$f" ] || continue
@@ -150,7 +150,7 @@ _isc=""
 
 generate_isc() {
 	local tmpdir
-	tmpdir=$(mktemp -d /tmp/test-isc-XXXXXX)
+	tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/test-isc-XXXXXX")
 	_cleanup_files+=("$tmpdir")
 
 	# Build a test aba.conf
@@ -668,7 +668,7 @@ if [ -z "$_def" ]; then
 	FAIL=$(( FAIL + 1 ))
 	echo "  FAIL: v${OCP_MAJOR} index is missing cluster-logging"
 else
-	_blk=$(mktemp /tmp/test-isc-blk-XXXXXX)
+	_blk=$(mktemp "${TMPDIR:-/tmp}/test-isc-blk-XXXXXX")
 	_cleanup_files+=("$_blk")
 	# Print the ISC lines of one package entry, so a check on cluster-logging
 	# does not match loki-operator (same channels) in the same set.

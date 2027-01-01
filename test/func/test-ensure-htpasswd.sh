@@ -11,7 +11,7 @@ fail=0
 _pass() { pass=$(( pass + 1 )); printf '  \033[32mPASS\033[0m  %s\n' "$*"; }
 _fail() { fail=$(( fail + 1 )); printf '  \033[31mFAIL\033[0m  %s\n' "$*"; }
 
-WORK=$(mktemp -d /tmp/aba-ensure-htpasswd.XXXXXX)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/aba-ensure-htpasswd.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 
 # shellcheck source=scripts/reg-common.sh

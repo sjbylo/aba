@@ -23,7 +23,7 @@ _pass() { pass=$(( pass + 1 )); printf '  \033[32mPASS\033[0m  %s\n' "$*"; }
 _fail() { fail=$(( fail + 1 )); printf '  \033[31mFAIL\033[0m  %s\n' "$*"; }
 
 ORIG_HOME=$HOME
-WORK=$(mktemp -d /tmp/aba-flag-effects.XXXXXX)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/aba-flag-effects.XXXXXX")
 SANDBOX_HOME=$WORK/home
 REPO=$WORK/repo
 SECRET=$WORK/pull-secret.json

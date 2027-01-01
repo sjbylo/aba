@@ -11,7 +11,7 @@ fail=0
 _ok() { pass=$((pass + 1)); printf '  PASS  %s\n' "$*"; }
 _fail() { fail=$((fail + 1)); printf '  FAIL  %s\n' "$*"; }
 
-WORK=$(mktemp -d /tmp/aba-leaf-reissue.XXXXXX)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/aba-leaf-reissue.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 export HOME=$WORK/home
 mkdir -p "$HOME" "$WORK/bin"
@@ -193,6 +193,26 @@ else
 fi
 unset rc
 
+if ! reg_omr_local_supported; then
+	echo "=== omr ==="
+	_gate_name="func-omr-leaf-$$"
+	_gate_dir="$ROOT/$_gate_name"
+	rm -rf "$_gate_dir"
+	_rc=0
+	if ! "$ROOT/aba" -y mirror --name "$_gate_name" >/dev/null 2>&1; then
+		_fail "could not create a mirror directory for aba install"
+	else
+		_out=$("$ROOT/aba" -y -d "$_gate_name" --vendor omr install 2>&1) || _rc=$?
+		if [ "$_rc" -ne 0 ] \
+			&& printf '%s\n' "$_out" | grep -F -q 'OMR 3 runs only on RHEL 9 or RHEL 10.' \
+			&& [ ! -f "$_gate_dir/.available" ]; then
+			_ok "aba install refuses OMR on this host"
+		else
+			_fail "aba install rc=$_rc available=$([ -f "$_gate_dir/.available" ] && echo yes || echo no) out=[${_out:-empty}]"
+		fi
+	fi
+	rm -rf "$_gate_dir"
+else
 echo "=== omr ==="
 
 reg_host=leaf-a.example.com
@@ -482,6 +502,8 @@ if [ "$retry_rc" -ne 0 ] && ! grep -q '^uninstall ' "$WORK/args"; then
 	_ok "an unrelated install failure does not uninstall"
 else
 	_fail "unrelated failure: rc=$retry_rc args=[$(cat "$WORK/args" 2>/dev/null)]"
+fi
+
 fi
 
 echo "=== regcreds and a running registry ==="

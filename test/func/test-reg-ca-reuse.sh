@@ -28,7 +28,7 @@ fail=0
 _ok() { pass=$((pass + 1)); printf '  PASS  %s\n' "$*"; }
 _fail() { fail=$((fail + 1)); printf '  FAIL  %s\n' "$*"; }
 
-WORK=$(mktemp -d /tmp/aba-ca-reuse.XXXXXX)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/aba-ca-reuse.XXXXXX")
 DOCKER_NAME=aba-ca-reuse-docker
 DOCKER_PORT=5521
 QUAY_PORT=5523

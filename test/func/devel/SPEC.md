@@ -654,7 +654,7 @@ skipped — this is different from a test file exiting 0 with "SKIP".
 
 **`tui_screenshot "label"`** — Captures the current screen to a text file
 in the run directory (`$_TUI_RUN_DIR/<label>.txt`) and creates a symlink
-at `/tmp/tui-test-<label>.txt` for quick access. Prints the file path.
+at `/tmp/tui-test/<test>-<label>.txt` for quick access. Prints the file path.
 
 The library automatically prunes old screenshot directories, keeping the
 3 most recent runs per test. This prevents disk fill-up during repeated
@@ -663,7 +663,7 @@ testing.
 ```bash
 tui_screenshot "cl-02-network"
 # Creates: /tmp/tui-test/test-tui-cluster-20261030-160618/cl-02-network.txt
-# Symlink: /tmp/tui-test-cl-02-network.txt → (latest screenshot)
+# Symlink: /tmp/tui-test/test-tui-cluster-cl-02-network.txt → (latest screenshot)
 ```
 
 **`tui_summary`** — Prints the PASS/FAIL counts and screenshot directory.

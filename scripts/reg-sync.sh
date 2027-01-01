@@ -136,7 +136,8 @@ aba_progress "START|sync"
 
 # Abort early if imageset has no active content — oc-mirror would fail with "no images to copy"
 if ! sed -n '/^mirror:/,$ p' data/imageset-config.yaml 2>/dev/null | grep -q '^  [^#]'; then
-	aba_abort "Nothing to sync — the imageset has no active (uncommented) image sections." \
+	aba_abort --next "aba -d mirror sync" \
+		"Nothing to sync — the imageset has no active (uncommented) image sections." \
 		"Enable at least one section in aba.conf (excl_platform, excl_operators) or add images to images.conf."
 fi
 
@@ -214,15 +215,18 @@ if [ ! "${ABA_SUPPRESS_WARNINGS:-}" ]; then
 
 	if have_installed_clusters=$(echo ../*/.install-complete) && [ "$have_installed_clusters" != "../*/.install-complete" ]; then
 		if [ "$_is_upgrade" ]; then
+			aba_progress "THEN|aba -d <cluster> day2"
 			aba_info "Next steps for upgrade ($ocp_version → $ocp_upgrade_to):"
 			aba_info "  1. aba -d <cluster> day2       (apply updated CatalogSources/IDMS)"
 			aba_info "  2. aba -d <cluster> upgrade --to $ocp_upgrade_to"
 		else
+			aba_progress "THEN|aba -d <cluster> day2"
 			aba_info "Next steps:"
 			aba_info "  a) Install a new cluster:  aba cluster --name <name> --type <sno|compact|standard>"
 			aba_info "  b) Update an existing cluster:  aba -d <cluster> day2"
 		fi
 	else
+		aba_progress "THEN|aba cluster --name <name> --type sno"
 		aba_info "Next: aba cluster --name <name> --type <sno|compact|standard> (or run abatui)"
 		aba_info "Run 'aba cluster --help' for more information about installing clusters."
 	fi

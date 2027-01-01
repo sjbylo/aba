@@ -7,6 +7,10 @@ cd "$ABA_ROOT" || exit 1
 
 aba_debug "Starting: $0 $* in $PWD"
 
+# save warns and continues when Docker is missing, and when the OMR image
+# for another architecture is missing. A bundle has to carry every installer.
+export ABA_BUNDLE_STRICT=1
+
 # Wait for all CLI tarballs with retry-on-failure.
 # run_once caches failures, so a bare --wait after a transient network error
 # returns the stale error instantly.  Reset + backoff lets curl re-attempt.

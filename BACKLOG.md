@@ -69,7 +69,7 @@ actually change.  Options:
 ## #B1: TUI confirm dialog: show estimated mirror size
 
 **Severity:** LOW
-**Status:** Planned
+**Status:** Done
 **Added:** 2026-10-31
 
 **Problem:** Before sync/save/load, the TUI confirmation dialog shows OCP
@@ -3967,7 +3967,7 @@ A short script walks `bmc_host_list`, logs in, reads the first System id, calls 
 
 **Root cause:** `_OMR_IMAGE` in `scripts/include_all.sh` and `OMR_IMAGE` in `templates/Makefile.mirror` both default to the quay.io development image. `podman pull` in the Makefile does not pass a pull-secret file, which that public image did not need.
 
-**Implemented:** `_OMR_IMAGE` and `OMR_IMAGE` now default to `registry.redhat.io/openshift/mirror-registry-rhel9:v3.0`. The tag is the one published for this release, not the immovable `3.0.0` digest tag. Pull and save are unchanged: `podman pull`, then `podman save` to `omr-image.tgz`, then copy `/mirror-registry` out of the image. The binary from that image reports `mirror-registry 3.0.0` and still accepts the flags the omr install path already passes (`-data-dir`, `-hostname`, `-port`, `-init-user`, `-init-password-stdin`, `-image-archive`, `-auto-approve`, `-purge`). `podman pull` uses the same registry.redhat.io login already used for catalog images. The image is also published on the Red Hat catalog: https://catalog.redhat.com/en/software/containers/openshift/mirror-registry-rhel9/6a6a281d9b745f0cf84bfeac#get-this-image. `mirror_registry_url` is still the Quay 2.0.13 pin (#B121).
+**Implemented:** `_OMR_IMAGE` and `OMR_IMAGE` now default to `registry.redhat.io/openshift/mirror-registry-rhel9:v3.0`. The tag is the one published for this release, not the immovable `3.0.0` digest tag. Pull and save are unchanged: `podman pull`, then `podman save` to `omr-image.tgz`, then copy `/mirror-registry` out of the image. The binary from that image reports `mirror-registry 3.0.0` and still accepts the flags the omr install path already passes (`-data-dir`, `-hostname`, `-port`, `-init-user`, `-init-password-stdin`, `-image-archive`, `-auto-approve`, `-purge`). `podman pull` uses the same registry.redhat.io login already used for catalog images. The image is also published on the Red Hat catalog: https://catalog.redhat.com/en/software/containers/openshift/mirror-registry-rhel9/6a6a281d9b745f0cf84bfeac#get-this-image. `mirror_registry_url` is still the Quay 2.0.14 pin (#B121).
 
 **Workaround:** None. The default is the official image.
 
@@ -4181,19 +4181,19 @@ Two smaller faults in the same change, same script and `bmc_power_off`:
 
 ---
 
-## #B121: Revisit the Quay 2.0.13 pin once OMR v3 is the installer we use
+## #B121: Revisit the Quay 2.0.14 pin once OMR v3 is the installer we use
 
 **Severity:** LOW
 **Status:** Planned
 **Added:** 2026-11-24
 
-**Problem:** `https://mirror.openshift.com/pub/cgw/mirror-registry/latest` now publishes mirror-registry 3.0.0. That binary is the OMR installer. It rejects the Ansible flags the Quay install and uninstall scripts still pass (`-v`, `--quayHostname`, `--quayRoot`, `--quayStorage`, `--sqliteStorage`, `--autoApprove`). ABA pins the Quay download to 2.0.13 so those commands keep working. The pin is a stopgap. It leaves two installer CLIs in the tree, and a cache check that exists only because `latest` moved.
+**Problem:** `https://mirror.openshift.com/pub/cgw/mirror-registry/latest` now publishes mirror-registry 3.0.0. That binary is the OMR installer. It rejects the Ansible flags the Quay install and uninstall scripts still pass (`-v`, `--quayHostname`, `--quayRoot`, `--quayStorage`, `--sqliteStorage`, `--autoApprove`). ABA pins the Quay download to 2.0.14 so those commands keep working. The pin is a stopgap. It leaves two installer CLIs in the tree, and a cache check that exists only because `latest` moved.
 
-**Root cause:** `templates/Makefile.mirror` sets `mirror_registry_url` to `.../mirror-registry/2.0.13`. `scripts/quay-tarball-pin.sh` deletes a cached tarball when its checksum is not that pin, and only when `mirror.conf` says `reg_vendor=quay`. The Makefile target then clears `mirror:reg:download:quay` and `mirror:reg:install`, because Make and `run_once` both keep a file that is already present. `ensure_quay_registry` and `start_all_registry_downloads` call that target before the Quay download. `docker` and `omr` files are left alone. The OMR path already speaks the 3.0 flags.
+**Root cause:** `templates/Makefile.mirror` sets `mirror_registry_url` to `.../mirror-registry/2.0.14`. `scripts/quay-tarball-pin.sh` deletes a cached tarball when its checksum is not that pin, and only when `mirror.conf` says `reg_vendor=quay`. The Makefile target then clears `mirror:reg:download:quay` and `mirror:reg:install`, because Make and `run_once` both keep a file that is already present. `ensure_quay_registry` and `start_all_registry_downloads` call that target before the Quay download. `docker` and `omr` files are left alone. The OMR path already speaks the 3.0 flags.
 
 **Proposed fix:** After OMR v3 is the installer ABA actually uses (#B39, #B111, and the `auto` choice in #B87), delete this stopgap and simplify the Quay path.
 
-- Drop the 2.0.13 URL pin and `scripts/quay-tarball-pin.sh`.
+- Drop the 2.0.14 URL pin and `scripts/quay-tarball-pin.sh`.
 - Stop resetting those two `run_once` ids just to replace a stale tarball.
 - Point the Quay install, uninstall, and remote install at the 3.0 CLI, or fold that vendor into `omr`, so one installer remains.
 - Keep a cached 3.0 tarball when it is the release we intend to run. Do not keep a second copy of the old Ansible flags "just in case."

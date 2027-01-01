@@ -11,7 +11,7 @@
 #   - Reset clears all per-vendor run-once IDs
 #   - Idempotency: re-runs are no-ops
 #
-# Category: integration (downloads real files, ~60-90s)
+# Category: integration (downloads real files once each)
 # =============================================================================
 
 set -uo pipefail
@@ -209,25 +209,50 @@ else
 fi
 
 # ─────────────────────────────────────────────────────────────────────────
-_log "Section 7: download-registries downloads all three"
+_log "Section 7: download-registries is the three vendor files"
 
-rm -f mirror/quay/mirror-registry-*.tar.gz mirror/mirror-registry
-rm -f mirror/docker/docker-reg-image-${ARCH}.tgz mirror/omr/omr-image-${ARCH}.tgz
-
+# Sections 4-6 already fetched each file. Deleting them here fetched the
+# Quay tarball a second time. Move them aside so the dry-run still has to
+# name every artifact, then put the same bytes back.
+_q7=$(md5sum mirror/quay/mirror-registry-*.tar.gz 2>/dev/null | awk '{print $1}')
+_d7=$(md5sum "mirror/docker/docker-reg-image-${ARCH}.tgz" 2>/dev/null | awk '{print $1}')
+_o7=$(md5sum "mirror/omr/omr-image-${ARCH}.tgz" 2>/dev/null | awk '{print $1}')
+_hold7=$(mktemp -d)
+mv mirror/quay/mirror-registry-*.tar.gz "$_hold7/" || true
+mv "mirror/docker/docker-reg-image-${ARCH}.tgz" "$_hold7/" || true
+mv "mirror/omr/omr-image-${ARCH}.tgz" "$_hold7/" || true
+_plan7=$(make -C mirror -n --no-print-directory download-registries 2>&1 || true)
+mv "$_hold7"/mirror-registry-*.tar.gz mirror/quay/ || true
+mv "$_hold7/docker-reg-image-${ARCH}.tgz" mirror/docker/ || true
+mv "$_hold7/omr-image-${ARCH}.tgz" mirror/omr/ || true
+rm -rf "$_hold7"
+if printf '%s\n' "$_plan7" | grep -q 'mirror-registry-' \
+	&& printf '%s\n' "$_plan7" | grep -q "docker-reg-image-${ARCH}" \
+	&& printf '%s\n' "$_plan7" | grep -q "omr-image-${ARCH}"; then
+	_ok "download-registries dry-run names all three artifacts"
+else
+	_fail "download-registries dry-run did not name all three artifacts"
+fi
 make -sC mirror download-registries 2>&1
-
-_all_present=true
-ls mirror/quay/mirror-registry-*.tar.gz >/dev/null 2>&1 || { _fail "Quay tarball missing after download-registries"; _all_present=false; }
-[ -f mirror/docker/docker-reg-image-${ARCH}.tgz ] || { _fail "Docker image missing after download-registries"; _all_present=false; }
-[ -f mirror/omr/omr-image-${ARCH}.tgz ] || { _fail "OMR image missing after download-registries"; _all_present=false; }
-[[ "$_all_present" == "true" ]] && _ok "download-registries created all three files"
+_q7b=$(md5sum mirror/quay/mirror-registry-*.tar.gz 2>/dev/null | awk '{print $1}')
+_d7b=$(md5sum "mirror/docker/docker-reg-image-${ARCH}.tgz" 2>/dev/null | awk '{print $1}')
+_o7b=$(md5sum "mirror/omr/omr-image-${ARCH}.tgz" 2>/dev/null | awk '{print $1}')
+if [ -n "$_q7" ] && [ "$_q7" = "$_q7b" ] && [ "$_d7" = "$_d7b" ] && [ "$_o7" = "$_o7b" ]; then
+	_ok "download-registries kept the three files and did not fetch them again"
+else
+	_fail "download-registries changed a vendor file that was already present"
+fi
 
 # ─────────────────────────────────────────────────────────────────────────
 _log "Section 8: mirror-registry (install path) — Quay only + extract"
 
-rm -f mirror/quay/mirror-registry-*.tar.gz mirror/mirror-registry
-rm -f mirror/docker/docker-reg-image-${ARCH}.tgz mirror/omr/omr-image-${ARCH}.tgz
-scripts/run-once.sh -r -i "mirror:reg:download:quay" 2>/dev/null || true
+# The tarball from section 4 stays. Extract uses it. The other two vendors
+# are hidden so this target cannot be credited for creating them.
+_q8=$(md5sum mirror/quay/mirror-registry-*.tar.gz 2>/dev/null | awk '{print $1}')
+_hold8=$(mktemp -d)
+mv "mirror/docker/docker-reg-image-${ARCH}.tgz" "$_hold8/" || true
+mv "mirror/omr/omr-image-${ARCH}.tgz" "$_hold8/" || true
+rm -f mirror/mirror-registry
 scripts/run-once.sh -r -i "mirror:reg:install" 2>/dev/null || true
 
 make -sC mirror mirror-registry 2>&1
@@ -237,18 +262,27 @@ if [ -f mirror/mirror-registry ]; then
 else
 	_fail "mirror-registry binary NOT extracted"
 fi
+_q8b=$(md5sum mirror/quay/mirror-registry-*.tar.gz 2>/dev/null | awk '{print $1}')
+if [ -n "$_q8" ] && [ "$_q8" = "$_q8b" ]; then
+	_ok "mirror-registry extracted the tarball already on disk"
+else
+	_fail "mirror-registry replaced the Quay tarball"
+fi
 
-if [ -f mirror/docker/docker-reg-image-${ARCH}.tgz ]; then
+if [ -f "mirror/docker/docker-reg-image-${ARCH}.tgz" ]; then
 	_fail "Docker image downloaded by mirror-registry target (should NOT be)"
 else
 	_ok "Docker image correctly skipped by mirror-registry target"
 fi
 
-if [ -f mirror/omr/omr-image-${ARCH}.tgz ]; then
+if [ -f "mirror/omr/omr-image-${ARCH}.tgz" ]; then
 	_fail "OMR image downloaded by mirror-registry target (should NOT be)"
 else
 	_ok "OMR image correctly skipped by mirror-registry target"
 fi
+mv "$_hold8/docker-reg-image-${ARCH}.tgz" mirror/docker/ || true
+mv "$_hold8/omr-image-${ARCH}.tgz" mirror/omr/ || true
+rm -rf "$_hold8"
 
 # ─────────────────────────────────────────────────────────────────────────
 _log "Section 9: Install then save — no re-download of Quay tarball"

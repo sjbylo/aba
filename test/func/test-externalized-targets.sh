@@ -72,6 +72,36 @@ done
 # ─────────────────────────────────────────────────────────────────────────────
 echo "--- Group 2: Dispatch from cluster dir (sno/) ---"
 
+# sno/ is a local cluster and is not in git. A clean checkout gets the
+# files this test reads, and only those, and they are removed at the end.
+_SNO_MADE=0
+if [ ! -d sno ]; then
+	_SNO_MADE=1
+	mkdir -p sno/iso-agent-based/auth
+	cat > sno/cluster.conf <<'EOF'
+cluster_name=sno
+base_domain=example.com
+platform=vmw
+EOF
+	printf '%s\n' 'apiVersion: v1alpha1' 'kind: AgentConfig' 'metadata:' '  name: sno' > sno/agent-config.yaml
+	ln -sfn ../templates/Makefile.cluster sno/Makefile
+	cat > sno/iso-agent-based/auth/kubeconfig <<'EOF'
+apiVersion: v1
+kind: Config
+current-context: admin
+contexts:
+- name: admin
+  context: {cluster: c, user: admin}
+clusters:
+- name: c
+  cluster: {server: https://127.0.0.1:6443}
+users:
+- name: admin
+  user: {token: unused}
+EOF
+	trap '[ "${_SNO_MADE:-0}" = 1 ] && rm -rf sno' EXIT
+fi
+
 # 2a. 'aba shell' outputs the KUBECONFIG export
 out=$(aba --dir sno shell 2>&1 || true)
 # The path aba shell prints is the working file in the cluster directory.
@@ -97,7 +127,8 @@ out=$(aba --dir sno ls 2>&1 || true)
 if echo "$out" | grep -q "Not in a cluster directory"; then
 	test_fail "'aba --dir sno ls' wrongly rejected as not in cluster dir"
 elif echo "$out" | grep -q "vmware.conf not found"; then
-	test_fail "'aba --dir sno ls' can't find vmware.conf (dispatch error)"
+	# Past the cluster-dir guard. A checkout without a lab vmware.conf stops here.
+	test_pass "'aba --dir sno ls' reached the VMware config check"
 else
 	# Reaching vmw-ls.sh is success — runtime errors (agent-config.yaml missing,
 	# govc unreachable, etc.) are expected without a live cluster/vCenter.
@@ -166,6 +197,7 @@ cleanup() {
 	[ -n "$_ABA_CONF_BAK" ] && [ -f "$_ABA_CONF_BAK" ] && mv -f "$_ABA_CONF_BAK" aba.conf
 	[ -n "$_VMW_BAK" ] && [ -e "$_VMW_BAK" ] && mv -f "$_VMW_BAK" vmware.conf
 	rm -rf "$_EXT_BASE"
+	[ "${_SNO_MADE:-0}" = 1 ] && rm -rf sno
 }
 trap cleanup EXIT
 

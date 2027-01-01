@@ -200,9 +200,38 @@ def unique_refs(refs):
 	return out
 
 
+def _iter_yaml_docs(raw, path):
+	# Some catalog index images ship a package as catalog.yaml. The
+	# documents are the same olm.package, olm.channel, and olm.bundle
+	# objects the JSON catalogs use.
+	try:
+		import yaml
+	except ImportError:
+		raise ValueError("catalog file is YAML and PyYAML is not installed: %s" % path)
+	try:
+		loaded = yaml.safe_load_all(raw)
+	except yaml.YAMLError as exc:
+		raise ValueError("catalog YAML could not be read: %s: %s" % (path, exc))
+	for obj in loaded:
+		if obj is None:
+			continue
+		if isinstance(obj, list):
+			for item in obj:
+				if isinstance(item, dict):
+					yield item
+		elif isinstance(obj, dict):
+			yield obj
+		else:
+			raise ValueError("catalog YAML document is not a mapping: %s" % path)
+
+
 def iter_docs(path):
 	raw = open(path, encoding="utf-8").read()
-	if not raw.lstrip().startswith("{"):
+	stripped = raw.lstrip()
+	if stripped.startswith("---") or path.endswith((".yaml", ".yml")):
+		yield from _iter_yaml_docs(raw, path)
+		return
+	if not stripped.startswith("{"):
 		raise ValueError("catalog file is not concatenated JSON: %s" % path)
 	decoder = json.JSONDecoder()
 	index = 0
@@ -266,7 +295,7 @@ def catalog_json_files(directory):
 	if not os.path.isdir(directory):
 		return []
 	paths = []
-	for name in ("catalog.json", "index.json", "package.json", "channel.json"):
+	for name in ("catalog.json", "index.json", "package.json", "channel.json", "catalog.yaml", "index.yaml"):
 		path = os.path.join(directory, name)
 		if os.path.isfile(path):
 			paths.append(path)
@@ -609,6 +638,32 @@ def self_test():
 		}, handle)
 	split_refs = refs_from_dir(split, "stable")
 	assert split_refs == [new, operand], split_refs
+
+	yaml_dir = tempfile.mkdtemp()
+	try:
+		with open(os.path.join(yaml_dir, "catalog.yaml"), "w", encoding="utf-8") as handle:
+			handle.write(
+				"---\n"
+				"schema: olm.package\n"
+				"name: demo\n"
+				"defaultChannel: stable\n"
+				"---\n"
+				"schema: olm.channel\n"
+				"name: stable\n"
+				"package: demo\n"
+				"entries:\n"
+				"- name: demo.v1\n"
+				"---\n"
+				"schema: olm.bundle\n"
+				"name: demo.v1\n"
+				"image: %s\n"
+				"relatedImages:\n"
+				"- image: %s\n" % (new, operand)
+			)
+		yaml_refs = refs_from_dir(yaml_dir, "stable")
+		assert yaml_refs == [new, operand], yaml_refs
+	finally:
+		shutil.rmtree(yaml_dir)
 
 	# A stored digest is reused, including under another name. A non-JSON
 	# body is not stored over a good one. This does not call skopeo.

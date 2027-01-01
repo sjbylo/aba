@@ -29,6 +29,10 @@ Usage:
   (air-gapped) environment. The 'bundle' command also writes the provided args (channel, version, operators ...)
   to 'aba.conf'. Need more control? Use 'aba save' & then 'aba tar' commands to create an 'install bundle'.
 
+  The archive is not written if a download failed. The disconnected host cannot fetch a missing
+  installer or image, so the bundle would fail there and you would have to create it again on this
+  host. --arch does not change that. --light still leaves the image archives out on purpose.
+
 Example of fully disconnected mode (air-gapped):
 
   Create install bundle:

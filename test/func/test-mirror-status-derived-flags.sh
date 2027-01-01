@@ -67,6 +67,17 @@ get_key() {
 	echo "$output" | grep "^${key}=" | cut -d= -f2- | sed 's/^"//; s/"$//'
 }
 
+# sed exits 0 when the line is absent, so "sed || echo" never writes it.
+# A checkout with no mirror.conf has no ocp_upgrade_to line to replace.
+_set_line() {
+	local file="$1" key="$2" val="$3"
+	if grep -q "^#\\{0,1\\}${key}=" "$file"; then
+		sed -i "s/^#\\{0,1\\}${key}=.*/${key}=${val}/" "$file"
+	else
+		printf '%s=%s\n' "$key" "$val" >> "$file"
+	fi
+}
+
 run_status() {
 	cd "$_tmp/mirror" && ABA_ROOT="$_tmp" bash scripts/mirror-status.sh --shell 2>/dev/null
 }
@@ -168,8 +179,7 @@ echo "--- upgrade_needs_platform ---"
 # No upgrade target → false
 setup_mirror_dir
 write_isc 0
-sed -i "s/^#\{0,1\}ocp_upgrade_to=.*/ocp_upgrade_to=/" "$_tmp/mirror/mirror.conf" 2>/dev/null || \
-	echo "ocp_upgrade_to=" >> "$_tmp/mirror/mirror.conf"
+_set_line "$_tmp/mirror/mirror.conf" ocp_upgrade_to ""
 out=$(run_status)
 if [ "$(get_key "$out" upgrade_needs_platform)" = "false" ]; then
 	_pass "No upgrade target → upgrade_needs_platform=false"
@@ -181,8 +191,7 @@ fi
 setup_mirror_dir
 write_isc 0
 sed -i "s/^excl_platform=.*/excl_platform=false/" "$_tmp/aba.conf"
-sed -i "s/^#\{0,1\}ocp_upgrade_to=.*/ocp_upgrade_to=4.22.1/" "$_tmp/mirror/mirror.conf" 2>/dev/null || \
-	echo "ocp_upgrade_to=4.22.1" >> "$_tmp/mirror/mirror.conf"
+_set_line "$_tmp/mirror/mirror.conf" ocp_upgrade_to "4.22.1"
 out=$(run_status)
 if [ "$(get_key "$out" upgrade_needs_platform)" = "false" ]; then
 	_pass "Upgrade target + platform included → upgrade_needs_platform=false"
@@ -194,8 +203,7 @@ fi
 setup_mirror_dir
 write_isc 0
 sed -i "s/^excl_platform=.*/excl_platform=true/" "$_tmp/aba.conf"
-sed -i "s/^#\{0,1\}ocp_upgrade_to=.*/ocp_upgrade_to=4.22.1/" "$_tmp/mirror/mirror.conf" 2>/dev/null || \
-	echo "ocp_upgrade_to=4.22.1" >> "$_tmp/mirror/mirror.conf"
+_set_line "$_tmp/mirror/mirror.conf" ocp_upgrade_to "4.22.1"
 out=$(run_status)
 if [ "$(get_key "$out" upgrade_needs_platform)" = "true" ]; then
 	_pass "Upgrade target + platform excluded → upgrade_needs_platform=true"
@@ -208,8 +216,7 @@ setup_mirror_dir
 write_isc 0
 sed -i "s/^excl_platform=.*/excl_platform=true/" "$_tmp/aba.conf"
 _cur_ver=$(grep "^ocp_version=" "$_tmp/aba.conf" | cut -d= -f2 | sed 's/[[:space:]]*#.*//')
-sed -i "s/^#\{0,1\}ocp_upgrade_to=.*/ocp_upgrade_to=$_cur_ver/" "$_tmp/mirror/mirror.conf" 2>/dev/null || \
-	echo "ocp_upgrade_to=$_cur_ver" >> "$_tmp/mirror/mirror.conf"
+_set_line "$_tmp/mirror/mirror.conf" ocp_upgrade_to "$_cur_ver"
 out=$(run_status)
 if [ "$(get_key "$out" upgrade_needs_platform)" = "false" ]; then
 	_pass "Upgrade target == current → upgrade_needs_platform=false"

@@ -779,8 +779,10 @@ Navigation:
 			if [[ "$_TUI_INET" == "no" ]]; then
 				dlg --backtitle "$(ui_backtitle)" --msgbox "$TUI2_MSG_NO_INTERNET" 0 0
 			elif ! mirror_available; then
+				local _sz
+				_sz=$(_mirror_size_clause)
 				dlg --backtitle "$(ui_backtitle)" --title "$TUI2_TITLE_MIRROR_REQUIRED" \
-					--yesno "Mirror registry is not installed.\n\nA mirror will be installed first, then images will be synced.\n\nContinue?" 0 0
+					--yesno "Mirror registry is not installed.\n\nA mirror will be installed first, then images will be synced.${_sz}\n\nContinue?" 0 0
 				if [[ $? -eq 0 ]]; then
 					_mirror_config_review && _tui_install_mirror "Install Mirror" && mirror_sync
 				fi

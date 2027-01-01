@@ -209,7 +209,10 @@ _progress_plan-sync:
 # image, or a missing Docker image, only warns. Those two waits must not
 # stop save. The Quay wait stays fatal. With reg_vendor=omr the OMR image is
 # the selected registry, so a missing image stops save. Not with --arch for
-# another architecture: that bundle does not contain this host's image.
+# another architecture: that save does not ship this host's image.
+# aba bundle exports ABA_BUNDLE_STRICT. The disconnected host cannot fetch a
+# missing installer, so a partial archive fails there and has to be created
+# again. Save stops instead of writing that archive.
 # A failed download prints the end of its log, so the reason is visible.
 # A curl TLS error alone is 6 lines.
 save: _progress_plan-save .init .rpmsext                                                 status-preflight data/imageset-config.yaml  ## Save images from the Internet to aba/mirror/data/mirror_000001.tar. Use --retry [count] to retry after failure.
@@ -224,11 +227,16 @@ save: _progress_plan-save .init .rpmsext                                        
 ifneq ($(arch),aarch64)
 	@[ -f $(MR_TARBALL) ] || { echo "[ABA] Error: $(MR_TARBALL) download failed. Cannot create bundle without the Quay mirror-registry installer."; exit 1; }
 endif
+ifeq ($(ABA_BUNDLE_STRICT),1)
+	@[ -f $(DOCKER_REG_FILE) ] || { $(SCRIPTS)/run-once.sh -e -i "mirror:reg:download:docker" | tail -15 >&2; echo "[ABA] Error: Docker registry image download failed. Cannot create the bundle without it."; exit 1; }
+	@[ -f $(OMR_FILE) ] || { $(SCRIPTS)/run-once.sh -e -i "mirror:reg:download:omr" | tail -15 >&2; echo "[ABA] Error: OMR registry image $(OMR_IMAGE) download failed. Cannot create the bundle without it."; exit 1; }
+else
 	@[ -f $(DOCKER_REG_FILE) ] || { $(SCRIPTS)/run-once.sh -e -i "mirror:reg:download:docker" | tail -15 >&2; echo "[ABA] Warning: Docker registry image not available (docker.io may not be reachable). Bundle will not include Docker registry support."; }
 ifeq ($(_REGISTRY_PREREQ) $(or $(ABA_ARCH),$(MR_ARCH)),$(OMR_FILE) $(MR_ARCH))
 	@[ -f $(OMR_FILE) ] || { $(SCRIPTS)/run-once.sh -e -i "mirror:reg:download:omr" | tail -15 >&2; echo "[ABA] Error: OMR registry image $(OMR_IMAGE) download failed. Cannot create bundle without it because reg_vendor=omr in mirror.conf."; exit 1; }
 else
 	@[ -f $(OMR_FILE) ] || { $(SCRIPTS)/run-once.sh -e -i "mirror:reg:download:omr" | tail -15 >&2; echo "[ABA] Warning: OMR registry image not available. Bundle will not include OMR registry support."; }
+endif
 endif
 	$(SCRIPTS)/reg-save.sh          $(retry)
 	@# A failed oc-mirror save deletes mirror_*.tar and leaves this marker.
@@ -313,14 +321,18 @@ download-omr-image: $(OMR_FILE)
 download-registries: download-quay-tarball download-docker-image download-omr-image
 
 # Pin the Quay (Ansible) installer. "latest" is mirror-registry 3.0.0, which
-# is the OMR binary and does not accept --quayHostname. 2.0.13 is the newest
-# 2.x that still accepts those flags, and it continues a reinstall when the
-# init user is already in the kept database. Do not float this to latest.
-mirror_registry_url = https://mirror.openshift.com/pub/cgw/mirror-registry/2.0.13
+# is the OMR binary and does not accept --quayHostname. 2.0.14 is the newest
+# 2.x. Its install and upgrade commands still accept --quayHostname. Do not
+# float this to latest.
+mirror_registry_url = https://mirror.openshift.com/pub/cgw/mirror-registry/2.0.14
 
 $(MR_TARBALL): ## Download the mirror-registry tarball for $(MR_ARCH)
 	mkdir -p $(dir $@)
 	echo [ABA] "Downloading $(mirror_registry_url)/$(MR_TARBALL_NAME) ..."
+	bytes=$$(curl -fsIL "$(mirror_registry_url)/$(MR_TARBALL_NAME)" | awk 'tolower($$1)=="content-length:" { gsub(/\r/,""); n=$$2 } END { print n }'); \
+	if [ -n "$$bytes" ] && [ "$$bytes" -gt 0 ] 2>/dev/null; then \
+		echo "[ABA] Estimated size: ~$$(( ($$bytes + 1073741823) / 1073741824 )) GB"; \
+	fi
 ifeq ($(arch),aarch64)
 	curl -fL $(CURL_PROGRESS) -o $@ $(mirror_registry_url)/$(MR_TARBALL_NAME) || { \
 		echo "[ABA] ERROR: Failed to download $(MR_TARBALL_NAME)" ; \
@@ -376,7 +388,14 @@ uninstall-docker-registry:
 mirror.conf: .init                                    ## Create the mirror.conf file.
 	$(SCRIPTS)/create-mirror-conf.sh -f $(force)
 
-install: _progress_plan-install .available
+# The image file is a prerequisite of .available, and that recipe adds DNS
+# before the installer runs. Refuse an unsupported OMR host first, so aba
+# install does not download the image and does not change DNS. save and
+# bundle do not use this target: a RHEL 8 host can still fetch OMR for a
+# bundle that will run on RHEL 9 or 10.
+install: _progress_plan-install mirror.conf
+	@$(SCRIPTS)/reg-install.sh --os-gate
+	@$(MAKE) --no-print-directory .available
 
 .PHONY: _progress_plan-install
 _progress_plan-install:

@@ -23,6 +23,23 @@ case "$vendor" in
 	*) aba_abort "Unknown registry vendor '$vendor'. Valid values: quay, docker, $_OMR_VENDOR, existing" ;;
 esac
 
+# Called by the install target before the image prerequisite and before DNS.
+# save and bundle never pass this flag, so they still download OMR on RHEL 8.
+if [ "${1:-}" = "--os-gate" ]; then
+	if [ "$vendor" = "$_OMR_VENDOR" ]; then
+		# shellcheck source=reg-common.sh
+		source "$ABA_ROOT/scripts/reg-common.sh"
+		if [ -n "${reg_ssh_key:-}" ]; then
+			if [ ! "${reg_ssh_user:-}" ]; then reg_ssh_user=$(whoami); fi
+			_ssh="ssh -i $reg_ssh_key -F $ssh_conf_file $reg_ssh_user@$reg_host"
+			reg_omr_require_remote
+		else
+			reg_omr_require_local
+		fi
+	fi
+	exit 0
+fi
+
 # Make's registry prerequisite (tar extract or image download) has finished.
 aba_progress "DONE|reg_prep"
 
